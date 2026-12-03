@@ -4,6 +4,12 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.104.1
+
+**Reinstall Flow to receive this change.**
+
+- Before starting a worker or reviewer, Flow checks that its saved claim is still current. If the claim changed or disappeared during setup, Flow skips the launch. If a launch fails, Flow checks again before releasing the claim.
+
 ## 0.104.0
 
 **Reinstall Flow to receive this change.**
