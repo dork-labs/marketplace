@@ -4,6 +4,12 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.104.2
+
+**Nothing to reinstall.** Only Flow's own test tools changed.
+
+- Flow's tests now run on vitest 5, which closes a code-injection advisory in vitest's mock runner (`@vitest/mocker` before 4.1.12). The tinypool override from 0.104.1 is gone, since vitest 5 no longer uses tinypool, and `ws` (under jsdom) moves to 8.23.1. `npm audit` is clean.
+
 ## 0.104.1
 
 **No reinstall needed.** This changes only the tools used to test Flow, not what Flow runs.
