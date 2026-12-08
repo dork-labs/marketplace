@@ -4,6 +4,12 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.104.1
+
+**No reinstall needed.** This changes only the tools used to test Flow, not what Flow runs.
+
+- The test runner's worker pool, tinypool, moves to 2.2.0, past two critical advisories (GHSA-5gmw-xhrv-c9v3 and GHSA-85c8-ppgw-ccpr). Flow's tests run on it; nothing that ships with Flow does.
+
 ## 0.104.0
 
 **Reinstall Flow to receive this change.**
