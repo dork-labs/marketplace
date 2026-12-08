@@ -191,7 +191,7 @@ describe('one component, two entry points', () => {
 describe('Settings → Flow and "Only for these repos"', () => {
   /** One kept-out Claude account whose repo is client-app, and DorkOS with no rule for it. */
   function movable(
-    putRecord: ReturnType<typeof vi.fn>,
+    putRecord: MigrationDeps['putRecord'],
     onlyProjects: { root: string; name: string }[] | null = null
   ): MigrationDeps {
     return {
