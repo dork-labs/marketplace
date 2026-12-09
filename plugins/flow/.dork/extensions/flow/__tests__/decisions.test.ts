@@ -667,7 +667,6 @@ describe('answering', () => {
 
     it.each([
       'security-label-missing',
-      'security-label-stale',
       'security-label-unverified',
       'security-path-unlabelled',
       'files-unreadable',
@@ -678,12 +677,6 @@ describe('answering', () => {
       expect(whyOf(coordinator).length).toBeLessThanOrEqual(300);
       expect(whyOf(coordinator)).toMatch(/can't tell who added the label/i);
       expect(whyOf(coordinator)).toMatch(/solo repo.*promise/i);
-    });
-
-    it('says the label has to come off and go back on after new commits', async () => {
-      const { coordinator } = setup({ stops: { ship: 'auto' } });
-      await coordinator.sync([plan({ a: refusedRun('security-label-stale') })]);
-      expect(whyOf(coordinator)).toMatch(/take it off and add it back/);
     });
 
     it('says shipping is not enough on a security path', async () => {
@@ -730,11 +723,7 @@ describe('answering', () => {
         expect(said).not.toMatch(/agent/i);
         expect(said).toMatch(/merge it yourself/i);
       }
-      // The label is already on: adding it again does nothing.
-      expect(armMessage({ armRefused: { reason: 'security-label-stale', detail: 'x' } })).toMatch(
-        /take the label off and add it back/
-      );
-      // The label can't help when flow can't date the head.
+      // The label can't help when flow can't tell that a person added it.
       expect(
         armMessage({ armRefused: { reason: 'security-label-unverified', detail: 'x' } })
       ).toMatch(/Merge it yourself/);
@@ -744,7 +733,7 @@ describe('answering', () => {
       expect(
         armMessage({
           armHandedToDrain: true,
-          armRefused: { reason: 'security-label-stale', detail: 'An agent must not add it' },
+          armRefused: { reason: 'security-label-unverified', detail: 'An agent must not add it' },
         })
       ).not.toMatch(/agent/i);
     });

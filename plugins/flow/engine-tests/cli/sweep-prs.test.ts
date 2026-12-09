@@ -214,14 +214,22 @@ describe('flow sweep', () => {
     expect(after.b.armRefusal).toMatchObject({ reason: 'security-label-missing' });
   });
 
-  it('a moved head is not armed: the labels predate it, and the reason says so', async () => {
-    const { forge, armed } = forgeFor([open(2)], {
+  it('a security label from before a push still counts: a push never asks for it again', async () => {
+    const { forge } = forgeFor([open(2)], {
       2: { files: ['src/a.ts'], labelledAt: { 'security-reviewed': BEFORE, 'qa-go': AFTER } },
+    });
+    const r = await flow(['sweep', '--arm'], forge, { guard: recordingGuard() });
+    expect(r.json.results).toMatchObject([{ number: 2, outcome: 'armed' }]);
+  });
+
+  it('a moved head is not armed on a QA label that predates it, and the reason says so', async () => {
+    const { forge, armed } = forgeFor([open(2)], {
+      2: { files: ['src/a.ts'], labelledAt: { 'security-reviewed': AFTER, 'qa-go': BEFORE } },
     });
     const guard = recordingGuard();
     const r = await flow(['sweep', '--arm'], forge, { guard });
     expect(r.json.results).toMatchObject([
-      { number: 2, outcome: 'not-cleared', reason: 'security-label-stale' },
+      { number: 2, outcome: 'not-cleared', reason: 'qa-label-stale' },
     ]);
     expect(r.json.results[0].detail).toMatch(/added before the head moved to ccccccc/);
     expect(guard.requests).toEqual([]);

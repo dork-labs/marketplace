@@ -894,6 +894,11 @@
           "default": true,
           "type": "boolean"
         },
+        "adversarialOn": {
+          "default": "deep-or-security",
+          "type": "string",
+          "enum": ["deep-or-security", "every-pr"]
+        },
         "rubric": {
           "default": "REVIEW.md",
           "type": "string"

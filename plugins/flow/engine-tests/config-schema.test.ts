@@ -98,6 +98,7 @@ describe('FlowConfigSchema — parsing the §9 config.json', () => {
     expect(cfg.gates.projectCompletion).toBe('advisory');
     expect(cfg.review).toEqual({
       adversarial: true,
+      adversarialOn: 'deep-or-security',
       rubric: 'REVIEW.md',
       reviewers: 1,
       designPaths: [],
@@ -350,6 +351,13 @@ describe('FlowConfigSchema — the adversarial review block', () => {
     expect(review.adversarial).toBe(true);
     expect(review.rubric).toBe('REVIEW.md');
     expect(review.reviewers).toBe(1);
+  });
+
+  it('reviews only where it pays by default, and every PR when asked', () => {
+    expect(FlowConfigSchema.parse({}).review.adversarialOn).toBe('deep-or-security');
+    const all = FlowConfigSchema.parse({ review: { adversarialOn: 'every-pr' } });
+    expect(all.review.adversarialOn).toBe('every-pr');
+    expect(FlowConfigSchema.safeParse({ review: { adversarialOn: 'some' } }).success).toBe(false);
   });
 
   it('a partial override keeps the other review defaults', () => {

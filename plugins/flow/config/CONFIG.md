@@ -238,7 +238,7 @@ they are easy to confuse because both are called `review`:
 
 | Block          | When it fires                          | What it controls                                                          |
 | -------------- | -------------------------------------- | ------------------------------------------------------------------------- |
-| `review`       | in VERIFY, **before** the PR is opened | The adversarial machine review: on/off, which rubric, how many reviewers. |
+| `review`       | in VERIFY, **before** the PR is opened | The adversarial machine review: on/off, which PRs (`adversarialOn`: `deep-or-security` or `every-pr`), which rubric, how many reviewers. |
 | `gates.review` | **after** a human approves             | The auto-merge ladder: CI, conflicts, re-approval.                        |
 
 `review.rubric` (default `REVIEW.md`) is a **path to a file**, not the rubric
@@ -352,7 +352,7 @@ and in `config.local.json`:
 | `preArm[].wait`, `.workflow` | `"workflow"`, a workflow file name | Dispatches `gh workflow run <workflow> --ref <pr-branch> -f sha=<reviewed commit> -f nonce=<random>` and waits for that one run. The workflow must take `sha` and `nonce` inputs, put the nonce in its `run-name`, and fail unless it checked out `sha`. |
 | `preArm[].timeout` | minutes 1–360, `30` | How long the check may take before flow refuses. |
 | `securityPaths.globs`, `.pattern` | globs, `[]`; a regular expression, `null` | This repo's security paths, matched as written and also in any case like the built-ins (the pattern with the `i` and `u` flags, or just `i`; write it in plain ASCII). Package manifests, lockfiles and `.agents/flow/config.json` always count, in any case, and `.github/workflows/**` and `.github/actions/**` do too while any `wait: workflow` entry exists. |
-| `securityPaths.label` | label, `security-reviewed` | The label that says a person has looked. Flow only reads it, and never creates, adds or removes it. It counts only when a person added it after the PR's head arrived, so after a push a person takes it off and adds it back: adding it while it's on records nothing. `docs/security-label.mdx` has the steps. |
+| `securityPaths.label` | label, `security-reviewed` | The label that says a person has looked. Flow only reads it, and never creates, adds or removes it. It counts once a person added it; a later push doesn't undo it, so flow never asks for it again. `docs/security-label.mdx` has the steps. |
 | `securityPaths.labelOn` | `"every-pr"` or `"security-paths"`, `"every-pr"` | Which PRs need the label before an agent may arm them. `every-pr`: all of them. `security-paths`: only those that touch a security path, so an agent arms any other PR on a clean review and GitHub merges it when the required checks pass, as before 0.86.0. Then the default branch must require at least one check besides `security-gate` and `security-review` (none, or none flow can read, refuses `no-required-checks`); agent and editor settings, `.github/**`, `REVIEW.md` and the configured rubric, `.gitattributes`, `scripts/`, Makefiles and task files, Dockerfiles, git hooks, CI-scope configs and every submodule count as security paths too (`scripts/land/label-on.ts` has the list), and your `globs` can add to them but never remove them; a PR that is or ever was `review:deep` still needs both labels. Read only from the default branch, so a PR that changes it, a security path itself, still needs the label. `flow status` and the Flow panel say when it's on. A misled agent can merge a bad change that passes the checks and stays off the path list: only a GitHub ruleset is a real boundary. DorkOS's own repos never set it. |
 | `securityPaths.reviewer` | handle, `null` | Who flow names on a new PR that touches a security path (by the default branch's list), that flow means to arm, or when it cannot tell. Set it in `config.local.json`. |
 | `reviewer` | handle, `null` | Who flow names on any other new PR. Set it in `config.local.json`. A handle is `user`, `@user` or `org/team`. |
@@ -372,7 +372,7 @@ Before every arm (`flow pr --arm`, `flow sweep`, `flow review --approve` with
    method must be squash, and flow arms with no method flag because the queue
    sets it. With no queue, the repository and its rulesets must allow squash,
    and flow arms with `--squash`. Settings it can't read refuse;
-5. it has no `securityPaths.label`, or the newest add wasn't a person's, or it was added before the head arrived. This holds for every PR, whatever it touches, because `--arm` and `drain.armAutoMerge` prove no review. With `securityPaths.labelOn: "security-paths"`, an agent's arm needs it only on a security path or a PR that is or was `review:deep`, and refuses unless the default branch requires a check besides Security's. The one exception is a person's `flow review --approve`, which needs the label only on a security path, unless it hands the arm to the drain, whose re-arm needs it on every PR. A PR labelled `review:deep` needs `security-deep-reviewed` under the same rules on any arm;
+5. it has no `securityPaths.label`, or the newest add wasn't a person's. A push never asks for it again. This holds for every PR, whatever it touches, because `--arm` and `drain.armAutoMerge` prove no review. With `securityPaths.labelOn: "security-paths"`, an agent's arm needs it only on a security path or a PR that is or was `review:deep`, and refuses unless the default branch requires a check besides Security's. The one exception is a person's `flow review --approve`, which needs the label only on a security path, unless it hands the arm to the drain, whose re-arm needs it on every PR. A PR labelled `review:deep` needs `security-deep-reviewed` under the same rules on any arm;
 6. a release freeze is on (`flow freeze on`);
 7. it comes from a fork;
 8. it changes a dependency file (any built-in security path but flow's config)
@@ -460,12 +460,12 @@ paths the PR touches (`flow pr` reports it as `route`; `flow sweep` reads it):
 | `designLabel` | label, `design-ok` | The label that says the design read passed the current head. Flow only reads it. |
 
 **The sweep** (`flow sweep`, and every drain pass) arms each open PR that is
-cleared but unarmed: every required check green, and the security label (plus
-`qaLabel` and `designLabel` where the route needs them) added **after** the PR's
-current head arrived: the PR's last force-push when it left that head, else the
+cleared but unarmed: every required check green, a person's security label (a
+later push doesn't undo it), and `qaLabel` and `designLabel` where the route
+needs them, added **after** the PR's current head arrived: the PR's last force-push when it left that head, else the
 first check suite a push to the PR's branch made for it. These are server times
 a commit's own dates cannot move; a suite a workflow makes when a label is added
-does not count; a head whose arrival flow cannot tell is not cleared. A label from before a push covers an older commit; the
+does not count; a head whose arrival flow cannot tell is not cleared. A QA or design label from before a push covers an older commit; the
 reviewer reads the range-diff and adds it back, which is how an OK carries over
 by diff. Flow never moves a label itself. A cleared PR is armed only when the arm
 guard allows, at exactly that head; every other unarmed PR is listed with why. Like

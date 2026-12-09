@@ -2001,7 +2001,7 @@ describe('review fixes (DOR-2528 FIX-FIRST)', () => {
 
   // DOR-3724: the drain's re-arm needs the label on every PR, and the run file
   // proves no person's approval, so the person hears that now, not silence.
-  it.each(['security-label-missing', 'security-label-stale', 'security-label-unverified'] as const)(
+  it.each(['security-label-missing', 'security-label-unverified'] as const)(
     'says at approval when the drain will wait for the label: %s',
     async (slug) => {
       writeRun({

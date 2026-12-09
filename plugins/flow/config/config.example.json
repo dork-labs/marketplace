@@ -79,6 +79,7 @@
   },
   "review": {
     "adversarial": true,
+    "adversarialOn": "deep-or-security",
     "rubric": "REVIEW.md",
     "reviewers": 1,
     "designPaths": [],

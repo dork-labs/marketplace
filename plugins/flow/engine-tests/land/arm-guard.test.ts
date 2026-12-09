@@ -348,7 +348,6 @@ describe('the deep label on a review:deep PR', () => {
   });
 
   it.each([
-    ['older than the head', '2026-09-30T00:00:00Z', 'security-label-stale'],
     ['a bot added last, which reads as none', null, 'security-label-unverified'],
     ['unreadable', 'throw', 'security-label-unverified'],
   ] as const)('refuses a deep label that is %s, naming it', async (_, at, reason) => {
@@ -362,12 +361,12 @@ describe('the deep label on a review:deep PR', () => {
     const missing = await ask(deepForge([TRIGGER], fresh).forge, 'security-paths');
     expect(missing).toMatchObject({ ok: false, reason: 'security-label-missing' });
     const times = { 'security-deep-reviewed': '2026-09-30T00:00:00Z' };
-    const stale = await ask(deepForge([TRIGGER, DEEP], times).forge, 'security-paths');
-    expect(stale).toMatchObject({ ok: false, reason: 'security-label-stale' });
+    const older = await ask(deepForge([TRIGGER, DEEP], times).forge, 'security-paths');
+    expect(older.ok).toBe(true);
     expect((await ask(deepForge([TRIGGER, DEEP], fresh).forge, 'security-paths')).ok).toBe(true);
   });
 
-  it('decides again after its pre-arm checks: a deep label that went stale refuses', async () => {
+  it('decides again after its pre-arm checks: a deep label no person added refuses', async () => {
     baseLand({ preArm: [{ paths: ['src/**'], run: 'slow-suite' }] });
     const times: Record<string, string | null> = { ...fresh };
     const { forge } = deepForge([SECURITY, TRIGGER, DEEP], times);
@@ -447,14 +446,15 @@ describe('the security label on every PR', () => {
     expect(calls.some((c) => c.method === 'arm')).toBe(false);
   });
 
-  it('allows a label added after the head arrived, with the merge route', async () => {
+  it('allows a label a person added, with the merge route', async () => {
     const { forge } = fakeForge({ facts: labelled });
     expect(await ask(forge)).toMatchObject({ ok: true, merge: 'queue' });
   });
 
-  it('refuses a label older than the head', async () => {
-    const { forge } = fakeForge({ facts: labelled, labelledAt: '2026-09-30T00:00:00Z' });
-    expect(await ask(forge)).toMatchObject({ ok: false, reason: 'security-label-stale' });
+  it('allows a label added before the latest push: a push never asks for it again', async () => {
+    const { forge, calls } = fakeForge({ facts: labelled, labelledAt: '2026-09-30T00:00:00Z' });
+    expect(await ask(forge)).toMatchObject({ ok: true, merge: 'queue' });
+    expect(calls.some((c) => c.method === 'headPushedAt')).toBe(false);
   });
 
   it('refuses when the label time cannot be read, or the newest add was no person', async () => {
@@ -924,24 +924,23 @@ describe('the land config the guard obeys', () => {
   });
 });
 
-describe('the security label covers only the head it was added after', () => {
+describe('the security label counts once a person adds it, across later pushes', () => {
   // A security path from main's own list, so the dependency-queue rule stays out of it.
   const touching = { files: ['src/auth.ts'], labels: [{ name: 'security-reviewed' }] };
   beforeEach(() => baseLand({ securityPaths: { globs: ['src/auth.ts'] } }));
 
-  it('arms when the label was added after the head arrived', async () => {
+  it('arms when a person added the label, and never asks when the head arrived', async () => {
     const { forge, calls } = fakeForge({ facts: touching });
     expect((await guard(forge)).ok).toBe(true);
     expect(calls.find((c) => c.method === 'labelledAt')?.args).toEqual([7, 'security-reviewed']);
-    expect(calls.find((c) => c.method === 'headPushedAt')?.args).toEqual([7, head, 'feature']);
+    expect(calls.map((c) => c.method)).not.toContain('headPushedAt');
   });
 
-  it('refuses a label older than the head, saying it predates the head', async () => {
+  it('arms on a label older than the head: a push never asks for it again', async () => {
     const result = await guard(
-      fakeForge({ facts: touching, labelledAt: '2026-09-30T00:00:00Z' }).forge
+      fakeForge({ facts: touching, labelledAt: '2026-09-30T00:00:00Z', headPushedAt: null }).forge
     );
-    expect(result).toMatchObject({ ok: false, reason: 'security-label-stale' });
-    expect(!result.ok && result.detail).toMatch(/predates the head/);
+    expect(result.ok).toBe(true);
   });
 
   it('refuses a security path with no label, and reads no times', async () => {
@@ -949,15 +948,6 @@ describe('the security label covers only the head it was added after', () => {
     expect(await guard(forge)).toMatchObject({ ok: false, reason: 'security-path-unlabelled' });
     expect(calls.map((c) => c.method)).not.toContain('labelledAt');
     expect(calls.map((c) => c.method)).not.toContain('headPushedAt');
-  });
-
-  it.each([
-    ['unknown', null],
-    ['unreadable', 'throw'],
-    ['not offered by the forge', 'absent'],
-  ] as const)('refuses when the head arrival is %s', async (_, headPushedAt) => {
-    const result = await guard(fakeForge({ facts: touching, headPushedAt }).forge);
-    expect(result).toMatchObject({ ok: false, reason: 'security-label-unverified' });
   });
 
   it('refuses when the label time cannot be read', async () => {
@@ -975,10 +965,7 @@ describe('the security label covers only the head it was added after', () => {
     expect(calls.find((c) => c.method === 'labelledAt')?.args).toEqual([7, 'security-reviewed']);
   });
 
-  it.each([
-    ['older than the head', '2026-09-30T00:00:00Z', 'security-label-stale'],
-    ['unreadable', null, 'security-label-unverified'],
-  ] as const)(
+  it.each([['unreadable', null, 'security-label-unverified']] as const)(
     'reads the times again after its pre-arm checks: a label %s by then refuses',
     async (_, later, reason) => {
       baseLand({
@@ -1826,8 +1813,9 @@ describe('whole-string validation', () => {
 });
 
 // Security's feed cases: the transport supplies synthetic GitHub responses,
-// while the real forge timestamps and real guard decide. Git/config reads use
-// the real temporary origin above; no hosted repo is changed or armed.
+// and the real forge dates the head (the sweep reads it for QA and design).
+// The real guard arms on a person's label whatever the arrival says: a push
+// never asks for the security label again. No hosted repo is changed or armed.
 describe('activity feed proof through the real guard', () => {
   const cases = [
     {
@@ -1835,56 +1823,48 @@ describe('activity feed proof through the real guard', () => {
       feed: 'empty',
       force: 'none',
       arrival: null,
-      reason: 'security-label-unverified',
     },
     {
       name: 'cut-off feed: newest available entry left another head',
       feed: 'other',
       force: 'none',
       arrival: null,
-      reason: 'security-label-unverified',
     },
     {
       name: 'cut-off force-push timeline',
       feed: 'current',
       force: 'cut-off',
       arrival: null,
-      reason: 'security-label-unverified',
     },
     {
       name: 'force push away: feed has not caught up',
       feed: 'current',
       force: 'away',
       arrival: null,
-      reason: 'security-label-unverified',
     },
     {
-      name: 'force push to this head before the label: dates it and allows',
+      name: 'force push to this head before the label: dates it',
       feed: 'force',
       force: 'current',
       arrival: ARRIVED,
-      reason: null,
     },
     {
-      name: 'force push to this head after the label: stale and refuses',
+      name: 'force push to this head after the label',
       feed: 'late-force',
       force: 'late-current',
       arrival: '2026-10-03T00:00:00Z',
-      reason: 'security-label-stale',
     },
     {
       name: 'old suite cannot hide a head returning after the label',
       feed: 'late',
       force: 'none',
       arrival: '2026-10-03T00:00:00Z',
-      reason: 'security-label-stale',
     },
     {
-      name: 'feed unavailable on a forge: cannot arm on a label',
+      name: 'feed unavailable on a forge',
       feed: 'unavailable',
       force: 'none',
       arrival: null,
-      reason: 'security-label-unverified',
     },
   ];
 
@@ -1953,8 +1933,7 @@ describe('activity feed proof through the real guard', () => {
       { forge, pr: 7, reviewedSha: head, worktree: repo, mainCheckout: repo },
       { runProcess: realProcessRunner, ...virtualTime() }
     );
-    if (c.reason === null) expect(result).toMatchObject({ ok: true });
-    else expect(result).toMatchObject({ ok: false, reason: c.reason });
+    expect(result).toMatchObject({ ok: true });
     expect(calls.some((call) => call.method === 'arm')).toBe(false);
   });
 });

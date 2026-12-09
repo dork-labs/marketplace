@@ -443,7 +443,6 @@ describe('the label refusals name a person, and coach no agent', () => {
     securityLabelOnEveryPr: true,
     securityLabelledAt: '2026-09-02T00:00:00Z',
     deepLabelledAt: '2026-09-02T00:00:00Z',
-    headArrivedAt: '2026-09-01T00:00:00Z',
   };
   const policy: ArmPolicy = {
     securityGlobs: [],
@@ -453,12 +452,6 @@ describe('the label refusals name a person, and coach no agent', () => {
   const label = (...names: string[]) => names.map((name) => ({ name }));
   const cases: [string, string, Record<string, unknown>, boolean][] = [
     ['no label', 'security-label-missing', {}, true],
-    [
-      'a label older than the head',
-      'security-label-stale',
-      { labels: label('security-reviewed'), securityLabelledAt: '2026-08-01T00:00:00Z' },
-      true,
-    ],
     [
       'a security path with no label',
       'security-path-unlabelled',
@@ -472,15 +465,6 @@ describe('the label refusals name a person, and coach no agent', () => {
       true,
     ],
     [
-      'a deep label older than the head',
-      'security-label-stale',
-      {
-        labels: label('security-reviewed', 'review:deep', 'security-deep-reviewed'),
-        deepLabelledAt: '2026-08-01T00:00:00Z',
-      },
-      true,
-    ],
-    [
       'a file list flow cannot read',
       'files-unreadable',
       { securityLabelOnEveryPr: false, files: 'not a list' },
@@ -491,12 +475,6 @@ describe('the label refusals name a person, and coach no agent', () => {
       'security-label-unverified',
       { labels: label('security-reviewed'), securityLabelledAt: null },
       true,
-    ],
-    [
-      'a head flow cannot date',
-      'security-label-unverified',
-      { labels: label('security-reviewed'), headArrivedAt: null },
-      false,
     ],
   ];
 
@@ -512,6 +490,17 @@ describe('the label refusals name a person, and coach no agent', () => {
       /\bgh\b|--add-label|--remove-label|\bremove|take it off|\bcurl\b|\bAPI\b/i
     );
     if (addable) expect(detail).toMatch(/An agent must not add it/);
+  });
+
+  it('arms on a label a person added before the latest push: a push never asks for it again', () => {
+    const facts = {
+      ...green,
+      labels: label('security-reviewed', 'review:deep', 'security-deep-reviewed'),
+      securityLabelledAt: '2026-08-01T00:00:00Z',
+      deepLabelledAt: '2026-08-01T00:00:00Z',
+      headArrivedAt: '2026-09-01T00:00:00Z',
+    };
+    expect(decideArm(facts, policy)).toEqual({ verdict: 'ARM' });
   });
 
   it('quotes and caps PR-authored paths, so the last line always survives', () => {

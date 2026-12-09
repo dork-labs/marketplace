@@ -8,18 +8,20 @@
  * 1. it is neither armed nor in the merge queue;
  * 2. every required check passed (a check still running is not green, and a
  *    required check that never reported has not passed);
- * 3. the security label was added after the current head
- *    arrived as the PR's head (`Forge.headPushedAt`: the last force-push
- *    that left it, else the first check suite a push to the PR's branch made
- *    for it; server times a commit's own dates cannot move, and a suite a
- *    `labeled` workflow makes later does not count). A head whose arrival
- *    cannot be told is not cleared;
- * 4. the QA label likewise, when the route has a QA step (not `light`);
+ * 3. a person added the security label. A later push does not undo it: the
+ *    gate that holds re-runs on every push, so a push never asks for the
+ *    label again;
+ * 4. the QA label was added after the current head arrived as the PR's head
+ *    (`Forge.headPushedAt`: the last force-push that left it, else the first
+ *    check suite a push to the PR's branch made for it; server times a
+ *    commit's own dates cannot move, and a suite a `labeled` workflow makes
+ *    later does not count), when the route has a QA step (not `light`). A head
+ *    whose arrival cannot be told is not cleared;
  * 5. the design label likewise, when the route has a design step.
  *
- * "Carries over by diff" is a reviewer's call: after a push, the reviewer
- * reads the range-diff and adds the label again, and that new label is at the
- * new head. Flow never carries a label over by itself.
+ * For QA and design, "carries over by diff" is a reviewer's call: after a
+ * push, the reviewer reads the range-diff and adds the label again. Flow never
+ * carries a label over by itself.
  *
  * Clearance is only the sweep's question. Arming is still the arm guard's:
  * a cleared PR is armed only when `guardArm` says so, and only at the head
@@ -40,7 +42,6 @@ export type NotClearedReason =
   | 'checks-not-green'
   | 'unreadable'
   | 'security-label-missing'
-  | 'security-label-stale'
   | 'qa-label-missing'
   | 'qa-label-stale'
   | 'design-label-missing'
@@ -123,8 +124,13 @@ export function clearance(input: ClearanceFacts, labels: ReviewLabels): Clearanc
   if (red.length > 0)
     return no('checks-not-green', `required checks are not green: ${red.join(', ')}`);
   const head = input.facts.headRefOid.slice(0, 7);
-  const steps: { label: string; step: 'security' | 'qa' | 'design'; on: boolean }[] = [
-    { label: labels.security, step: 'security', on: input.route.steps.security },
+  if (
+    input.route.steps.security &&
+    (input.labelledAt[labels.security.toLowerCase()] ?? null) === null
+  ) {
+    return no('security-label-missing', `it has no "${labels.security}" label a person added`);
+  }
+  const steps: { label: string; step: 'qa' | 'design'; on: boolean }[] = [
     { label: labels.qa, step: 'qa', on: input.route.steps.qa },
     { label: labels.design, step: 'design', on: input.route.steps.design },
   ];

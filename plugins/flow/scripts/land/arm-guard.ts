@@ -4,8 +4,8 @@
  * `mergeOnApproval`, and the drain's re-arm) just before it calls the forge's
  * `arm`.
  *
- * Every arm needs the security label, added by a person after the head arrived,
- * on any PR (DOR-3724): `--arm` and `drain.armAutoMerge` are an agent's to set,
+ * Every arm needs the security label, added by a person (a later push does not
+ * undo it), on any PR (DOR-3724): `--arm` and `drain.armAutoMerge` are an agent's to set,
  * so they prove no review. The one exception is `labelRule: 'security-paths'`,
  * which only a person's `flow review --approve` passes, after the person gate.
  * On a `review:deep` PR, every arm also needs `security-deep-reviewed` by the same
@@ -28,9 +28,8 @@
  *    then `land` from the committed config on it (`base-config.ts`).
  * 2. Read the PR (`Forge.armFacts`), the checks the default branch requires,
  *    how it merges (`Forge.mergeSettings`), and the release freeze
- *    (`freeze.ts`); for a PR with the security label or a deep review, also when
- *    the label was added and when the head arrived (`Forge.labelledAt`,
- *    `Forge.headPushedAt`), so a label from an older head never counts.
+ *    (`freeze.ts`); for a PR with the security label or a deep review, also
+ *    whether a person added it (`Forge.labelledAt`).
  * 3. Decide (`arm-decision.ts`, pinned by `scripts/fixtures/arm-decisions.json`).
  * 4. Run the `land.preArm` entries the PR's files send (`pre-arm.ts`).
  *
@@ -180,10 +179,10 @@ export function policyFor(
 }
 
 /**
- * When the labels this PR's decision reads were last added, and when the head
- * arrived: read only for a label on the PR, and the deep label only on a
- * `review:deep` PR. A forge without the reads, or a read that fails, gives
- * `null`, and the decision refuses a PR that needs the label on it.
+ * When a person last added the labels this PR's decision reads: read only for
+ * a label on the PR, and the deep label only on a `review:deep` PR. A forge
+ * without the read, or a read that fails, gives `null`, and the decision
+ * refuses a PR that needs the label on it.
  */
 async function labelTimes(
   forge: Forge,
@@ -193,7 +192,6 @@ async function labelTimes(
 ): Promise<{
   securityLabelledAt: string | null;
   deepLabelledAt: string | null;
-  headArrivedAt: string | null;
 }> {
   const has = (name: string) =>
     facts.labels?.some((l) => l.name.toLowerCase() === name.toLowerCase()) ?? false;
@@ -209,10 +207,6 @@ async function labelTimes(
   return {
     securityLabelledAt: security ? await read(() => forge.labelledAt?.(pr, label)) : null,
     deepLabelledAt: deep ? await read(() => forge.labelledAt?.(pr, SECURITY_DEEP_LABEL)) : null,
-    headArrivedAt:
-      security || deep
-        ? await read(() => forge.headPushedAt?.(pr, facts.headRefOid, facts.headRefName))
-        : null,
   };
 }
 

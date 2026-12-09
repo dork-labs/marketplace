@@ -272,10 +272,8 @@ export function armMessage(json: unknown): string | undefined {
   if (PERSON_REFUSALS.has(reason)) {
     const step =
       reason === 'security-label-unverified'
-        ? "It can't tell if the security label covers this commit. Merge it yourself."
-        : reason === 'security-label-stale'
-          ? 'Read the new commits, then take the label off and add it back, or merge it yourself.'
-          : 'Read it and add the security label, or merge it yourself.';
+        ? "It can't tell that a person added the security label. Merge it yourself."
+        : 'Read it and add the security label, or merge it yourself.';
     return answer.armHandedToDrain === true
       ? `Shipped. Flow turns on auto-merge once this is settled. ${step}`
       : `Shipped, but flow didn't turn on auto-merge. ${step}`;
@@ -293,7 +291,6 @@ export function armMessage(json: unknown): string | undefined {
 /** The refusals only a person can clear: the drain asking again changes nothing. */
 const PERSON_REFUSALS: ReadonlySet<string> = new Set([
   'security-label-missing',
-  'security-label-stale',
   'security-label-unverified',
   'security-path-unlabelled',
   'files-unreadable',
