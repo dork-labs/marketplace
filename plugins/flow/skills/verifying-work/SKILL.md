@@ -38,8 +38,9 @@ finding may stay outstanding if the PR body says so.
 ## 4. Adversarial review — before the PR exists
 
 With `review.adversarial` true (the default): only a `review:deep` item or a diff touching
-a security path (all, when `review.adversarialOn` is `every-pr`); else skip it, say so,
-and let checks judge. No PR opens until it converges. Run it before the evidence.
+a security path (match `land.securityPaths` and `BUILTIN_SECURITY_GLOBS` in
+`scripts/land/arm-decision.ts`), or all when `review.adversarialOn` is `every-pr`; else
+skip it, saying so. No PR opens until it converges. Run it before the evidence.
 
 - Dispatch `review.reviewers` (default 1) fresh reviewers, **never the agent that
   implemented the change, from its own context**.
@@ -63,7 +64,7 @@ and let checks judge. No PR opens until it converges. Run it before the evidence
 - A fix made here invalidates step 2: re-run the gate before step 5.
 
 **Degradation.** Never review your own branch from your own context. The run report and
-the PR's review-status line disclose each floor:
+review-status line disclose each floor:
 
 - **No rubric file:** resolve `review.rubric` to a path and check it first. If missing,
   review on general discipline (correctness, blast radius, data loss, secrets, tests),

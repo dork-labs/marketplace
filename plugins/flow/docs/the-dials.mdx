@@ -209,7 +209,7 @@ The checkpoints between stages, under `gates`:
 <Callout type="info">
   The **review gate** (after VERIFY) is always checked: no field disables it.
   Who checks it is [How much it does on its own](#how-much-it-does-on-its-own). With
-  `review.mergeOnApproval` on, an approval arms the approved commit; a reviewer agent's needs the security label.
+  `review.mergeOnApproval` on, an approval arms the approved commit; a reviewer agent's needs the security label (re-added after a push, unless `land.headBoundGate`).
 </Callout>
 
 With `review.mergeOnApproval` off, the reviewer agent ships only once every check passed; while
@@ -231,7 +231,7 @@ The adversarial review a branch faces **before** its PR is opened, under `review
 
 Three things here are called "review", firing at three moments. `review` (this block) is the **machine** review, before the PR exists. `gates.review` is the **auto-merge** ladder, after the gate is approved. `stages.review` is the **review gate** itself, which is always checked and has no off switch.
 
-A reviewer gets the diff, the rubric and the item's intent, never the implementer's account: an agent reviewing its own branch reviews the story it remembers. Without a rubric the reviewer runs on general discipline, and the run says so.
+A reviewer gets the diff, the rubric and the item's intent, never the implementer's account: an agent reviewing its own branch reviews the story it remembers. Without a rubric it runs on general discipline and says so.
 
 Raising `reviewers` above `1` pools findings rather than polling them: **any blocking finding blocks unless it is rebutted**, whoever else missed it.
 

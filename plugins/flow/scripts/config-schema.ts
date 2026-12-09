@@ -1198,6 +1198,14 @@ export const LandSchema = z
      * from this machine's settings, not from the default branch on `origin`.
      */
     reviewer: ReviewerHandleSchema,
+    /**
+     * Whether the repository's own required checks already hold Security's
+     * sign-off to the PR's current head. `false` (default): the security label
+     * counts only when a person added it after the head arrived, so a push
+     * asks for it again. `true`: the label carries across pushes, because that
+     * check re-runs on every push. Turn it on only when such a check exists.
+     */
+    headBoundGate: z.boolean().default(false),
   })
   .strict()
   .prefault({});

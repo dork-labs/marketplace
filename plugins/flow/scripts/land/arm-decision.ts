@@ -27,13 +27,16 @@
  * | `security-label-missing` | `securityLabelOnEveryPr` is set and it has no security label, or it is `review:deep` with no deep label |
  * | `files-unreadable` | the file list is incomplete, and the PR has no security label |
  * | `security-path-unlabelled` | it touches a security path without the security label |
- * | `security-label-unverified` | it needs the security or deep label, and flow cannot tell that a person added it |
+ * | `security-label-unverified` | it needs the security or deep label, and flow cannot tell when the label was added or when the head arrived |
+ * | `security-label-stale` | it needs the security or deep label, and the label was added before the head arrived |
  *
- * The security label counts once a person has added it (`securityLabelledAt`,
- * from `Forge.labelledAt`, which reads `null` when the newest add was not a
- * person's). A later push does not undo it: the gate that holds re-runs on
- * every push, so flow never asks a person to add the label again. A label
- * on a PR that needs none is never read. `securityLabelOnEveryPr`
+ * The security label counts only when it was added after the current head
+ * arrived (`securityLabelledAt` against `headArrivedAt`, server times a
+ * commit's own dates cannot move: `Forge.labelledAt` and `Forge.headPushedAt`).
+ * A label on a PR that needs none is never read. With `headBoundGate` (from
+ * `land.headBoundGate`: the repository's own required checks hold Security's
+ * sign-off to the current head) a person's label carries across pushes, and
+ * the head's arrival is not read. `securityLabelOnEveryPr`
  * (DOR-3724) makes every PR need it, whatever it touches: the guard sets it on
  * every arm but a person's approval.
  *
@@ -227,7 +230,8 @@ export type RefusalSlug =
   | 'security-label-missing'
   | 'files-unreadable'
   | 'security-path-unlabelled'
-  | 'security-label-unverified';
+  | 'security-label-unverified'
+  | 'security-label-stale';
 
 /** The guard's answer. */
 export type ArmDecision =
@@ -407,9 +411,10 @@ export function armMergeFor(
  *   path the PR touches, both names of a rename; `null`: the list is
  *   incomplete), `reviewedSha` (the commit the review covered) and `freeze`
  *   (`null`, or the freeze marker), and, for a PR with the security label,
- *   `securityLabelledAt` (when a person last added it), ISO-8601 or `null`
- *   when unknown; and
- *   `securityLabelOnEveryPr` (`true`: this arm needs the label on any PR); and,
+ *   `securityLabelledAt` (when it was last added) and `headArrivedAt` (when
+ *   the head arrived), ISO-8601 or `null` when unknown; and
+ *   `securityLabelOnEveryPr` (`true`: this arm needs the label on any PR);
+ *   `headBoundGate` (`true`: a person's label carries across pushes); and,
  *   on a `review:deep` PR, `deepLabelledAt` (when {@link SECURITY_DEEP_LABEL} was last added).
  * @param policy - The repository's security paths and label.
  * @returns `ARM`, or a refusal with its reason.
@@ -497,7 +502,7 @@ export function decideArm(input: unknown, policy: ArmPolicy): ArmDecision {
       `it is labelled "${DEEP_REVIEW_LABEL}" and has no "${SECURITY_DEEP_LABEL}" label; flow arms it only after a person reviews its head in depth and adds that label. ${ASK_A_PERSON}`
     );
   }
-  return labelAdded(facts, 'deepLabelledAt', SECURITY_DEEP_LABEL, reviewed);
+  return labelFresh(facts, 'deepLabelledAt', SECURITY_DEEP_LABEL, reviewed);
 }
 
 /**
@@ -525,7 +530,7 @@ function decideSecurityLabel(
         `it has no "${policy.securityLabel}" label; flow arms this PR only after a person reads it and adds the label. ${ASK_A_PERSON}`
       );
     }
-    return labelAdded(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
+    return labelFresh(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
   }
   const files = Array.isArray(facts.files)
     ? facts.files.filter((f): f is string => typeof f === 'string')
@@ -537,7 +542,7 @@ function decideSecurityLabel(
         `the forge did not give the full list of changed files, so flow cannot rule out a security path; flow arms this PR only after a person reads it and adds the "${policy.securityLabel}" label. ${ASK_A_PERSON}`
       );
     }
-    return labelAdded(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
+    return labelFresh(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
   }
   const hits = securityHits(files, policy);
   if (hits === null) {
@@ -547,7 +552,7 @@ function decideSecurityLabel(
         `land.securityPaths.pattern is not a valid regular expression, so flow cannot rule out a security path; flow arms this PR only after a person reads it and adds the "${policy.securityLabel}" label. ${ASK_A_PERSON}`
       );
     }
-    return labelAdded(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
+    return labelFresh(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
   }
   if (hits.length === 0) return { verdict: 'ARM' };
   if (!labelled) {
@@ -556,25 +561,46 @@ function decideSecurityLabel(
       `it touches security paths (${listPaths(hits)}) and has no "${policy.securityLabel}" label; flow arms this PR only after a person reads it and adds the label. ${ASK_A_PERSON}`
     );
   }
-  return labelAdded(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
+  return labelFresh(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
 }
 
 /**
- * Whether a person added a label the PR needs. An unknown or unreadable time
- * refuses: `Forge.labelledAt` gives none when the newest add was not a
- * person's. When it was added, before or after the latest push, does not
- * matter: a push never asks for the label again.
+ * Whether a label a PR needs was added after the head arrived. An unknown or
+ * unreadable time on either side refuses, and so does a tie: the label has to
+ * come after the head, not with it.
  */
-function labelAdded(
+function labelFresh(
   facts: Record<string, unknown>,
   timeField: 'securityLabelledAt' | 'deepLabelledAt',
   label: string,
   head: string
 ): ArmDecision {
-  if (Number.isNaN(Date.parse(str(facts[timeField]) ?? ''))) {
+  const labelledAt = Date.parse(str(facts[timeField]) ?? '');
+  if (facts.headBoundGate === true) {
+    // The repository's own checks re-run Security's sign-off on every push.
+    if (!Number.isNaN(labelledAt)) return { verdict: 'ARM' };
     return refuse(
       'security-label-unverified',
       `flow cannot tell that a person added "${label}" to the PR at ${short(head)}; flow arms this PR only after a person reads it and adds the label. ${ASK_A_PERSON}`
+    );
+  }
+  const arrivedAt = Date.parse(str(facts.headArrivedAt) ?? '');
+  if (Number.isNaN(arrivedAt)) {
+    return refuse(
+      'security-label-unverified',
+      `flow cannot tell when ${short(head)} arrived as the head (GitHub gave no force-push, check suite or push it could date it by), so it cannot tell whether "${label}" covers it. Ask a person to merge it by hand`
+    );
+  }
+  if (Number.isNaN(labelledAt)) {
+    return refuse(
+      'security-label-unverified',
+      `flow cannot tell when a person added "${label}", so it cannot tell whether it covers ${short(head)}; flow arms this PR only after a person reads it and adds the label. ${ASK_A_PERSON}`
+    );
+  }
+  if (labelledAt <= arrivedAt) {
+    return refuse(
+      'security-label-stale',
+      `"${label}" predates the head: it was added before ${short(head)} arrived, so flow arms this PR only after a person reads the new commits and adds the label again. ${ASK_A_PERSON}`
     );
   }
   return { verdict: 'ARM' };

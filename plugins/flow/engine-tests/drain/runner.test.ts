@@ -800,8 +800,8 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
   }, 120_000);
 
   // DOR-3724: the drain's re-arm goes through the real guard with the every-PR
-  // rule, so a PR that touches no security path still needs the label.
-  it('the re-arm is refused without the security label, then arms', async () => {
+  // rule, so a PR that touches no security path still waits for the label.
+  it('the re-arm is refused without the security label at the head, then arms', async () => {
     const s2 = await toReArm();
     const before = arms().length;
     let labels: { name: string }[] = [];
@@ -827,6 +827,7 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
       allowedMethods: null,
     });
     forge.labelledAt = async () => labelledAt;
+    forge.headPushedAt = async () => '2026-10-02T00:00:00Z';
     const asked: (string | undefined)[] = [];
     armGuard = {
       requests: [],
@@ -846,10 +847,15 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
     expect(JSON.stringify(none.json)).toContain('security-label-missing');
     expect(drainOf('ACME-1').pr).toMatchObject({ armed: false, disarmedForReview: true });
 
-    // A label a person added before the head arrived still counts: a push
-    // never asks for it again, so the drain arms the reviewed commit.
+    // A label from before the head arrived.
     labels = [{ name: 'security-reviewed' }];
     labelledAt = '2026-10-01T00:00:00Z';
+    const stale = await tick();
+    expect(arms()).toHaveLength(before);
+    expect(JSON.stringify(stale.json)).toContain('security-label-stale');
+
+    // Added after the head arrived: the drain arms the reviewed commit.
+    labelledAt = '2026-10-03T00:00:00Z';
     await tick();
     expect(arms().at(-1)).toEqual({ method: 'arm', arg: [7, s2] });
     expect(new Set(asked)).toEqual(new Set([undefined]));

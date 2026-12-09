@@ -87,6 +87,9 @@
     "qaLabel": "qa-go",
     "designLabel": "design-ok"
   },
+  "land": {
+    "headBoundGate": false
+  },
   "context": {
     "perIssue": "fresh-session",
     "perStage": "fresh-subagent",

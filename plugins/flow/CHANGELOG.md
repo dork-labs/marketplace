@@ -8,9 +8,8 @@ you until you **reinstall it** (Marketplace → flow → reinstall, or re-run yo
 
 **Reinstall Flow to receive this change.**
 
-- A push no longer asks for the security label again. Once a person adds it, flow's arm guard and sweep keep counting it after later pushes; your required checks run on every push.
-- The review before a pull request opens now runs only on a `review:deep` item or a change to a security path. Every other pull request opens and its checks judge it. Set `review.adversarialOn` to `every-pr` to review them all again. A `flow drain` run still reviews every change.
-- The Flow panel no longer tells you to take the label off and add it back after new commits.
+- New `land.headBoundGate` setting (off by default). Turn it on only when your own required checks hold Security's sign-off to a pull request's current head. Then a security label a person added keeps counting after later pushes, so a push no longer asks for it again. Off, nothing changes: a label from before a push doesn't count.
+- The review before a pull request opens now runs only on a `review:deep` item or a change to a security path, matched against the same path list flow's arm guard uses. Every other pull request opens and its checks judge it. Set `review.adversarialOn` to `every-pr` to review them all again. A `flow drain` run still reviews every change.
 
 ## 0.104.3
 

@@ -1391,6 +1391,10 @@
               "type": "null"
             }
           ]
+        },
+        "headBoundGate": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "additionalProperties": false

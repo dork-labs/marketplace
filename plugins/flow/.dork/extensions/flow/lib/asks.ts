@@ -237,7 +237,9 @@ function refusedWhy(reason: string): string {
   if (reason === 'security-path-unlabelled' || reason === 'files-unreadable') {
     return `Flow won't merge this by itself: a security path may be involved. Read it and add the label, or merge it by hand. ${promise}`;
   }
-  return `Flow won't merge this by itself. Ship it to merge it; a security path, deep review or pre-arm check still needs the label or a merge by hand. ${promise}`;
+  const label =
+    reason === 'security-label-stale' ? ' Read new commits, then take it off and add it back.' : '';
+  return `Flow won't merge this by itself.${label} Ship it to merge it; a security path, deep review or pre-arm check still needs the label or a merge by hand. ${promise}`;
 }
 
 /**
