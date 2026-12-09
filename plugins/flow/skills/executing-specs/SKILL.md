@@ -13,12 +13,12 @@ Read [runtime fallbacks](../runtime-guide.md) before proceeding.
 
 Implement a spec across dependency-ordered batches, persisting progress across
 compaction and sessions. Tracker
-breadcrumbs go through the adapter at `adapter.path`. Read the prompt files beside this
+breadcrumbs go through the adapter at `adapter.path`; they never block code. Read the prompt files beside this
 skill only when their phase starts.
 
 ## Delegation Policy
 
-Shared delegation rules:
+Shared delegation rules; never end your turn while a worker runs.
 
 ### Which model a worker runs on
 

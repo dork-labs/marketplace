@@ -85,13 +85,14 @@ Evidence is config-driven, never hand-picked: follow the `EvidencePlan` that
 - **Temporal:** `evidence.temporal` `"video"` (default), `"gif"` or `"off"`.
 - **Logic:** `evidence.logic` `"test-summary"` (default), `"full-output"` or `"off"`.
 
-The format keys off whether a live session is attached now. v1 attaches links. A missing
+v1 attaches links. A missing
 capture is a reported gap; never fake proof.
 
 ## 6. Attach the evidence and open the PR
 
 Before a new PR, `flow prs --for <identifier>`; exit 5: open nothing, report why, stop.
-Request its route's review steps (`docs/open-prs.mdx`).
+Request its route's review steps (`docs/open-prs.mdx`). Every PR gets a fresh
+`security-review` helper; its findings stay private.
 
 `attachTo` (default `["pr", "tracker"]`) decides:
 
