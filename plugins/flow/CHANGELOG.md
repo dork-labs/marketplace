@@ -4,6 +4,14 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.104.3
+
+**Reinstall Flow to receive this change.** Only the instructions its agents read changed.
+
+- An agent that starts a worker now waits for it in the same turn, instead of ending its turn while the worker still runs.
+- A tracker write never holds up code. When a breadcrumb or the task mirror fails or waits for an approval, the work goes on from the files on disk.
+- Every pull request Flow opens now gets a fresh security review first, and its findings stay private.
+
 ## 0.104.2
 
 **Nothing to reinstall.** Only Flow's own test tools changed.
