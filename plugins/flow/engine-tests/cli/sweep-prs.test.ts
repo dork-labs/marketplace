@@ -228,6 +228,17 @@ describe('flow sweep', () => {
     expect(armed).toEqual([]);
   });
 
+  it('with land.headBoundGate, a security label from before a push still clears', async () => {
+    const { forge } = forgeFor([open(2)], {
+      2: { files: ['src/a.ts'], labelledAt: { 'security-reviewed': BEFORE, 'qa-go': AFTER } },
+    });
+    const r = await flow(['sweep', '--arm'], forge, {
+      guard: recordingGuard(),
+      config: { land: { headBoundGate: true } },
+    });
+    expect(r.json.results).toMatchObject([{ number: 2, outcome: 'armed' }]);
+  });
+
   it('a red required check is not armed', async () => {
     const { forge, armed } = forgeFor([open(3)], {
       3: { files: ['src/a.ts'], labelledAt: allLabels, checks: [{ name: 'ci', bucket: 'fail' }] },

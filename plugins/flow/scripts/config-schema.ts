@@ -1136,6 +1136,9 @@ export const PreArmWorkflowSchema = z
 /** One check flow runs before it arms, when the PR touches its paths. */
 export const PreArmEntrySchema = z.union([PreArmRunSchema, PreArmWorkflowSchema]);
 
+/** Which PRs VERIFY's adversarial review covers (`review.adversarialOn`). */
+export const ADVERSARIAL_ON_VALUES = ['deep-or-security', 'every-pr'] as const;
+
 /** A forge handle, or `null`. */
 const ReviewerHandleSchema = z
   .string()
@@ -1195,6 +1198,14 @@ export const LandSchema = z
      * from this machine's settings, not from the default branch on `origin`.
      */
     reviewer: ReviewerHandleSchema,
+    /**
+     * Whether the repository's own required checks already hold Security's
+     * sign-off to the PR's current head. `false` (default): the security label
+     * counts only when a person added it after the head arrived, so a push
+     * asks for it again. `true`: the label carries across pushes, because that
+     * check re-runs on every push. Turn it on only when such a check exists.
+     */
+    headBoundGate: z.boolean().default(false),
   })
   .strict()
   .prefault({});
@@ -1209,12 +1220,21 @@ export const LandSchema = z
  * The default is on. An implementing agent is the worst reviewer of its own
  * branch — it reviews the story it remembers writing rather than the diff it
  * actually produced — so a separate reviewer reading the real diff against a
- * written rubric is what makes the PR's first human read cheap.
+ * written rubric is what makes the PR's first human read cheap. By default
+ * VERIFY runs it only where it pays (`adversarialOn`); every other PR opens
+ * and its required checks judge it.
  */
 export const ReviewSchema = z
   .object({
     /** Dispatch an independent adversarial review before any PR opens. */
     adversarial: z.boolean().default(true),
+    /**
+     * Which PRs VERIFY reviews before they open, while `adversarial` is on.
+     * `deep-or-security`: only a `review:deep` item or a change that touches a
+     * security path (`land.securityPaths`, package manifests, lockfiles).
+     * `every-pr`: all of them. A `flow drain` run reviews every change either way.
+     */
+    adversarialOn: z.enum(ADVERSARIAL_ON_VALUES).default('deep-or-security'),
     /**
      * Path to the review rubric the reviewer reads. Resolved against the repo
      * root, or the current directory when flow runs outside a repo; an absolute

@@ -1,6 +1,6 @@
 ---
 name: verifying-work
-description: The /flow engine's VERIFY stage — trace recent work for correctness, run the verification gate, put the branch through an independent adversarial review before any PR opens, gather proof-of-completion scaled to the change, attach it to the work item under a deliberately chosen closing or non-closing reference, and hand off to the human-review gate. Use when running /flow:verify or advancing a work item into the VERIFY stage.
+description: The /flow engine's VERIFY stage — trace recent work for correctness, run the verification gate, review a deep or security-path branch adversarially before its PR opens, gather proof-of-completion scaled to the change, attach it to the work item under a deliberately chosen closing or non-closing reference, and hand off to the human-review gate. Use when running /flow:verify or advancing a work item into the VERIFY stage.
 ---
 
 # Verifying Work — the VERIFY stage
@@ -14,7 +14,7 @@ the review gate; it never declares the work done. Tracker writes
 `adapter.path`.
 
 **In a `flow drain` run** (its worker brief says so), skip this skill's review and PR
-steps: run `flow report <id> pushed`, then wait for the supervisor.
+steps: run `flow report <id> pushed` and stop; the supervisor takes it on.
 
 ## 1. Correctness trace
 
@@ -30,20 +30,21 @@ build. Check the VCS diff; never trust an agent's "success".
 **A bug fix ships a proof test** (`proof-test.md` here), recorded before step 4 and
 again after each fix commit.
 
-## 3. Advisory review — only when step 4 is off
+## 3. Advisory review — only when `review.adversarial` is false
 
-With `review.adversarial` false, a fresh reviewer reads the diff against the task and the project's standards. Advisory: a
+A fresh reviewer reads the diff against the task and the project's standards. Advisory: a
 finding may stay outstanding if the PR body says so.
 
 ## 4. Adversarial review — before the PR exists
 
-With `review.adversarial` true (the default), no PR opens until an independent review
-converges. Run it before the evidence: converging changes the diff.
+With `review.adversarial` true (the default): only a `review:deep` item or a diff touching
+a security path (match `land.securityPaths` and `BUILTIN_SECURITY_GLOBS` in
+`scripts/land/arm-decision.ts`), or all when `review.adversarialOn` is `every-pr`; else
+skip it, saying so. No PR opens until it converges. Run it before the evidence.
 
 - Dispatch `review.reviewers` (default 1) fresh reviewers, **never the agent that
   implemented the change, from its own context**.
-- Name each reviewer's model: the `review` class, per the Delegation Policy in
-  `<flow-root>/skills/executing-specs/SKILL.md`.
+- Each reviewer's model: the `review` class (Delegation Policy, `executing-specs`).
 - Give each **the diff, the rubric and the intent**: the base/head SHAs; the
   `review.rubric` file (default `REVIEW.md`; relative to the repo root, else the
   current folder; absolute as is); the item's description or its `03-tasks.json` task;
@@ -52,9 +53,9 @@ converges. Run it before the evidence: converging changes the diff.
   `reviewer-agent`), the reviewer must be a session of its own, not a subagent here: a
   subagent shares this session, and only another session's verdict is token-bound. Start
   it with `flow report <id> review-launch --sha <head> --json`; it gets its own worktree
-  and token and records its verdict with `flow report <id> verdict --token …`. Wait for
-  that verdict (the run's `review.verdict` in `.dork/flow/flow-state.json`). Otherwise dispatch as below; a
-  verdict written any other way does not count.
+  and token and records its verdict with `flow report <id> verdict --token …`. Stay in the
+  turn until that verdict lands (`review.verdict` in `.dork/flow/flow-state.json`); one
+  written any other way does not count.
 - Pool findings from all reviewers: **any blocking finding blocks unless rebutted.**
 - **Converge:** fix what is justified, rebut in writing what is wrong, re-review the new
   diff, until a pass finds nothing blocking.
@@ -62,12 +63,12 @@ converges. Run it before the evidence: converging changes the diff.
 --verdict clean|changes`, with finding counts.
 - A fix made here invalidates step 2: re-run the gate before step 5.
 
-**Degradation.** Never review your own branch from your own working context. Every
-floor below is disclosed in the run report and the PR's review-status line:
+**Degradation.** Never review your own branch from your own context. The run report and
+review-status line disclose each floor:
 
 - **No rubric file:** resolve `review.rubric` to a path and check it first. If missing,
-  review on general discipline (correctness, blast radius, data loss, secrets, tests)
-  and print, in the run output,
+  review on general discipline (correctness, blast radius, data loss, secrets, tests),
+  print
   `no rubric at <resolved path> — reviewing without one; run /flow:init to scaffold it`,
   and name the same resolved path in the evidence comment and review-status line.
 - **`review.adversarial` false:** skip this step and say so.
@@ -85,8 +86,7 @@ Evidence is config-driven, never hand-picked: follow the `EvidencePlan` that
 - **Temporal:** `evidence.temporal` `"video"` (default), `"gif"` or `"off"`.
 - **Logic:** `evidence.logic` `"test-summary"` (default), `"full-output"` or `"off"`.
 
-v1 attaches links. A missing
-capture is a reported gap; never fake proof.
+v1 attaches links. A missing capture is a reported gap; never fake proof.
 
 ## 6. Attach the evidence and open the PR
 

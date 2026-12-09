@@ -4,6 +4,13 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.104.4
+
+**Reinstall Flow to receive this change.**
+
+- New `land.headBoundGate` setting (off by default). Turn it on only when your own required checks hold Security's sign-off to a pull request's current head. Then a security label a person added keeps counting after later pushes, so a push no longer asks for it again. Off, nothing changes: a label from before a push doesn't count.
+- The review before a pull request opens now runs only on a `review:deep` item or a change to a security path, matched against the same path list flow's arm guard uses. Every other pull request opens and its checks judge it. Set `review.adversarialOn` to `every-pr` to review them all again. A `flow drain` run still reviews every change.
+
 ## 0.104.3
 
 **Reinstall Flow to receive this change.** Only the instructions its agents read changed.
@@ -36,6 +43,7 @@ you until you **reinstall it** (Marketplace → flow → reinstall, or re-run yo
 - When you answer a question by clicking in DorkOS, the signature on your answer never names the agent's chat, agent or space. It is your answer, not the agent's.
 - A signature that still names a computer by its name, from before Flow 0.99.2, no longer counts as naming any computer. A reply to one starts a fresh session instead of joining the old one.
 - A signature is only ever a hint about where a reply might go. Flow never delivers a reply into a session this computer doesn't hold, whatever the signature says.
+
 ## 0.103.0
 
 **Reinstall Flow to see the work order in your tracker. Nothing is written there until you set `order.views` and run it.**

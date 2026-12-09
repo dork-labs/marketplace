@@ -26,7 +26,7 @@ function verdicts(land: unknown): { zod: boolean; json: boolean } {
 }
 
 describe('land config', () => {
-  it('defaults to no checks, the built-in security paths only, and no reviewer', () => {
+  it('defaults to no checks, the built-in security paths only, no reviewer, a head-bound label', () => {
     expect(FlowConfigSchema.parse({}).land).toEqual({
       preArm: [],
       securityPaths: {
@@ -37,6 +37,8 @@ describe('land config', () => {
         labelOn: 'every-pr',
       },
       reviewer: null,
+      // Off: a push asks for the security label again unless CI holds it to the head.
+      headBoundGate: false,
     });
   });
 
