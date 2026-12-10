@@ -17,7 +17,7 @@ and the [guide series](./docs/) the user-facing reference. See [project hooks](.
 
 ## Installing
 
-Install Flow for all agents to get the app; per agent, it adds only flow's
+Install Flow for all agents for the app; per agent, it then adds only flow's
 commands. Then **`/flow:init`** picks your tracker, builds its adapter and
 writes the config.
 
