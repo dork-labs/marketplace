@@ -4,6 +4,14 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.105.0
+
+**Reinstall Flow to receive this change.**
+
+- Flow's app now comes only with installing Flow for all agents. Installing Flow on one agent adds flow's commands to that agent's project and leaves the app out, so DorkOS keeps one copy of the app instead of one per agent. It needs a DorkOS release with dork-labs/dorkos#5484; an older DorkOS installs the app with every install, as before.
+- **If you only have Flow on individual agents, install it for all agents first, then update each agent.** Updating an agent's copy removes the app from that project, so without the install for all agents Flow's screens go away.
+- Flow home shows the app's version at its foot. A project row shows `Commands v…` when that project's flow commands are on another version, and a project's settings show both versions, with the update that matches them. `flow status` says so too.
+
 ## 0.104.4
 
 **Reinstall Flow to receive this change.**

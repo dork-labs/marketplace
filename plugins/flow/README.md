@@ -17,13 +17,13 @@ and the [guide series](./docs/) the user-facing reference. See [project hooks](.
 
 ## Installing
 
-Install the plugin from the marketplace, then run **`/flow:init`** — it picks your
-tracker, generates and conformance-gates its adapter, and scaffolds the
-config triad.
+Install Flow for all agents to get the app; per agent, it adds only flow's
+commands. Then **`/flow:init`** picks your tracker, builds its adapter and
+writes the config.
 
 The engine oracles under `scripts/` run on `node --experimental-strip-types` and
 need **one** npm package, `zod`. `/flow:init` offers to install
-it; to do it yourself, from this directory:
+it, or run this here:
 
 ```bash
 npm install --omit=dev

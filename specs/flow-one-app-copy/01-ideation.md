@@ -1,6 +1,6 @@
 # One copy of Flow's DorkOS app (DOR-3539)
 
-Status: design. The PM gave the size go and the designer read the copy (2026-12-10). Waiting on Security's formal OK. Nothing is built.
+Status: built. The DorkOS half merged as dork-labs/dorkos#5484 (03aec40546), with Security's deep pass and the designer's OK; the flow half ships as flow 0.105.0.
 
 ## The problem
 

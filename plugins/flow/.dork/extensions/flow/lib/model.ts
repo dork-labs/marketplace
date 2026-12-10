@@ -248,6 +248,8 @@ export interface FlowProject {
 export interface FlowModel {
   /** This extension's flow behaviour level (§9.3). */
   behaviour: number;
+  /** The version of the flow this app runs, shared by all agents (DOR-3539). */
+  appVersion: string | null;
   /** When it was built. */
   generatedAt: string;
   /** Every flow project, sorted by name. */

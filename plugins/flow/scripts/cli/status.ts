@@ -73,6 +73,7 @@ import { unsignedBody } from './provenance.ts';
 import { formatColumns } from './output.ts';
 import type { VerbContext, VerbResult } from './context.ts';
 import { readHealth, renderHealth, type Health } from './health-read.ts';
+import { statusVersions, versionsLine } from './status-versions.ts';
 import { readOrderViewsStatus } from '../order-views-status.ts';
 
 /** The parked label. */
@@ -475,6 +476,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       : await healthFor(ctx, roots, now);
   // `ok` matches the exit code: false only when --strict found drift.
   const failed = strict && drift.length > 0;
+  const versions = statusVersions(ctx.flowRoot, ctx.env, ctx.io.osHome);
   return withSetupNudge(
     ctx,
     {
@@ -491,9 +493,11 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
         drift,
         health,
         unsupervised,
+        versions,
       },
       text: [
         display ? lastReadLine(display.lastReadAt, now, 'cli') : null,
+        versionsLine(versions),
         render(
           { labelOn, paused, drain, inFlight, ended, parked, drift, health, unsupervised },
           now
