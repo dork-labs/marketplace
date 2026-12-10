@@ -1,6 +1,6 @@
 # One copy of Flow's DorkOS app (DOR-3539)
 
-Status: design, waiting on the size go (DorkOS PM), Security's read and the designer's read. Nothing is built.
+Status: design. The PM gave the size go and the designer read the copy (2026-12-10). Waiting on Security's formal OK. Nothing is built.
 
 ## The problem
 
@@ -54,7 +54,7 @@ Log once and only when copies differ. It removes noise but leaves five copies an
 
 1. `packages/marketplace/src/manifest-schema.ts`: add optional `extensionScope: z.enum(['global'])`. The sidecar mirrors it if the sidecar carries the other DorkOS-only fields.
 2. Staging: on a project install of a package with the field, `stagePackageContents` leaves out `.dork/extensions/**`. `compileStagedExtensions` and `activate` then find nothing, so they need no change. Update reuses the same staging, so it follows the rule too.
-3. Integrity: `verify-install` must not count the left-out folder as missing files. Otherwise every project copy reads "modified".
+3. Integrity: `verify-install` must not count the left-out folder as missing files. Otherwise every project copy reads "modified". The skip keys on a flag the **install record** writes at install time (`extensionsOmitted: true`, project installs only), never on the manifest on disk, which anyone who can edit the project can change. Files under `.dork/extensions/` that the record doesn't list still read as modified, so a folder planted there later is caught. (Security's read, 2026-12-10.)
 4. Preview, on a project install of such a package, replaces conflict rule 7 with one line saying where the app comes from:
    - no global copy: the app isn't installed for all agents yet;
    - global copy on the same version: nothing to say;
@@ -83,13 +83,19 @@ A per-agent install never changes the shared app.
 
 ### Where the versions show
 
-In Flow's own app, which is the place a person looks at flow projects. The designer owns the exact copy and placement. Proposed:
+In Flow's own app. Copy and placement from the designer's read (2026-12-10). The two halves always get these names: **the app** (Flow's screens in DorkOS, shared by all agents) and **flow's commands** (the CLI in each agent's project). Versions take a `v`.
 
-- **Flow home:** the app's version once, quietly, e.g. "Flow app 0.105.0".
-- **Each project row** (Flow home and the all-projects lens): that project's flow version, shown only when it differs from the app's, e.g. "Flow 0.104.4 here". When they match, nothing is shown, so the common case stays clean.
-- **Project settings:** that project's flow version and the app's, always shown.
+- **Flow home:** one muted `text-xs` line at the foot of the page: `App v0.105.0 · shared by all agents`.
+- **Each project row** (Flow home and the all-projects lens), only when it differs: a muted meta item `Commands v0.104.4`, no amber. Tooltip and screen-reader text: `This project's flow commands are on v0.104.4. The app is on v0.105.0.`
+- **Project settings:** always `App (all agents)  v0.105.0` and `Commands in this project  v0.104.4`. When they differ, one more line: `Update Flow for this agent to match the app.` (commands older) or `Update Flow for all agents to match.` (app older), linked to Marketplace → Installed filtered to Flow if that route exists.
+- **Install preview** (per-agent install), no warning tone:
+  - no shared copy: `This installs flow's commands for this agent only. Flow's app comes with installing Flow for all agents.`
+  - shared copy older: `Flow's app for all agents is on v0.104.0. This agent gets v0.105.0. Update Flow for all agents to match them.`
+  - shared copy newer: `Flow's app for all agents is on v0.105.0. This agent gets v0.104.4.`
+  - same version: nothing.
+- **README:** `Install Flow for all agents to get the app. Per agent, it adds only flow's commands.`
 
-`/flow:status` gets the same comparison in text, so the CLI can say it too.
+`/flow:status` gives the same comparison in text, with the same names. "All agents" matches the Marketplace's scope label ("All agents (global)").
 
 ## Moving existing installs
 
