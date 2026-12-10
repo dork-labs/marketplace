@@ -105,14 +105,19 @@ function VersionRow(props: { label: string; version: string | null }): Node {
   return h(
     'div',
     { style: { display: 'flex', gap: '12px', alignItems: 'baseline' } },
-    h('span', { style: { fontWeight: 600, minWidth: '190px' } }, props.label),
-    h('span', null, props.version === null ? "Can't tell" : `v${props.version}`)
+    h('span', { style: { ...SMALL, minWidth: '170px' } }, props.label),
+    h(
+      'span',
+      { style: { fontSize: '12px', fontVariantNumeric: 'tabular-nums' } },
+      props.version === null ? "Can't tell" : `v${props.version}`
+    )
   );
 }
 
 /**
- * The two versions on a project's settings, always, and the step that
- * matches them when they differ.
+ * The two versions at the foot of a project's settings, always, and the step
+ * that matches them when they differ. Reference, not a setting: unboxed and
+ * quiet, after the settings people come to change.
  */
 export function VersionPair(props: {
   project: FlowProject;
@@ -126,7 +131,12 @@ export function VersionPair(props: {
       : null;
   return h(
     'section',
-    { 'aria-label': 'Versions', 'data-flow': 'versions', style: { margin: '12px 0' } },
+    { 'aria-labelledby': 'flow-versions', 'data-flow': 'versions', style: { margin: '16px 0 0' } },
+    h(
+      'h2',
+      { id: 'flow-versions', style: { margin: '0 0 4px', fontSize: '13px', fontWeight: 600 } },
+      'Versions'
+    ),
     h(VersionRow, { label: 'App (all agents)', version: props.appVersion }),
     h(VersionRow, { label: 'Commands in this project', version: commands }),
     step === null

@@ -773,8 +773,8 @@ export function createPages(
       // DorkOS's bar over the page already says "Flow settings".
       h('h1', { style: { ...TITLE, marginTop: '8px' } }, project.name),
       h('p', { style: { ...MUTED, wordBreak: 'break-all' } }, project.root),
-      h(VersionPair, { project, appVersion: snapshot.model!.appVersion, api }),
-      h(ProjectFlowSettings, { project, api })
+      h(ProjectFlowSettings, { project, api }),
+      h(VersionPair, { project, appVersion: snapshot.model!.appVersion, api })
     );
   }
 
