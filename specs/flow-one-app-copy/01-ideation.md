@@ -53,17 +53,20 @@ Log once and only when copies differ. It removes noise but leaves five copies an
 ### DorkOS (dorkos repo)
 
 1. `packages/marketplace/src/manifest-schema.ts`: add optional `extensionScope: z.enum(['global'])`. The sidecar mirrors it if the sidecar carries the other DorkOS-only fields.
-2. Staging: on a project install of a package with the field, `stagePackageContents` leaves out `.dork/extensions/**`. `compileStagedExtensions` and `activate` then find nothing, so they need no change. Update reuses the same staging, so it follows the rule too.
-3. Integrity: `verify-install` must not count the left-out folder as missing files. Otherwise every project copy reads "modified". The skip keys on a flag the **install record** writes at install time (`extensionsOmitted: true`, project installs only), never on the manifest on disk, which anyone who can edit the project can change. Files under `.dork/extensions/` that the record doesn't list still read as modified, so a folder planted there later is caught. (Security's read, 2026-12-10.)
+2. Staging: on a project install of a package with the field, `stagePackageContents` leaves out `.dork/extensions/**`, matched case-insensitively (on macOS `.DORK/Extensions` is the same folder). `compileStagedExtensions` and `activate` then find nothing, so they need no change. Update reuses the same staging, so it follows the rule too.
+3. Integrity: **no skip is needed, so none is added.** The installed-files record is computed from the staged tree (`transaction.ts`, `writeInstalledFiles(stagingDir, …)`), so files that were left out are never recorded and can't read as missing. Anything that later appears under `.dork/extensions/` is an unrecorded file at an effect-bearing path, so `verify-install` reports it as `added`. A planted folder also changes the install's folder digest, which the project record in `<dorkHome>/marketplace/project-installs.json` (outside the project) keeps. That copy then loses its trusted origin and can't run without its own approval. The legacy re-stage (`stageInstalledCommit`) applies the same omission, so a rebuilt record agrees with the live folder. This replaces the `extensionsOmitted` record-flag idea from Security's first read: with no skip, there's nothing for a flag to key.
+3b. Update of a project copy that used to carry the app: the new copy has no `.dork/extensions/`, and today `disableDroppedExtensions` would call `disable(id)`. That works by id, so it would turn the app off **for every agent**. When the app was left out by scope, the update only forgets approvals recorded for a copy inside that project folder and leaves the id enabled.
 4. Preview, on a project install of such a package, replaces conflict rule 7 with one line saying where the app comes from:
    - no global copy: the app isn't installed for all agents yet;
    - global copy on the same version: nothing to say;
    - global copy on a different version: both versions, and that updating "for all agents" is how to match them.
 
    The global copy's version is read from its existing install record. No new store.
+
+   The permission preview stops listing the left-out app's extensions, secrets and hosts for such a project install, since none of it lands.
 5. Tests for each of the above.
 
-**Size: M**, one PR, about a day to a day and a half including tests. No new JSON store, so no `AGENT_ID_STORES` entry. No change to discovery, precedence or approval.
+**Size: M**, one PR, about 1.5–2 days including tests. No new JSON store, so no `AGENT_ID_STORES` entry. No change to discovery, precedence or approval.
 
 ### Flow (this repo)
 
