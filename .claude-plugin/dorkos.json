@@ -75,6 +75,22 @@
       "layers": ["skills"],
       "icon": "🧩",
       "pricing": { "model": "free" }
+    },
+    "lets-encrypt-64-day-check": {
+      "type": "skill-pack",
+      "displayName": "Let's Encrypt 64-Day Check",
+      "categories": ["dev-tools", "security"],
+      "layers": ["skills"],
+      "icon": "🔐",
+      "pricing": { "model": "free" }
+    },
+    "eks-version-cliff": {
+      "type": "skill-pack",
+      "displayName": "EKS Version Cliff",
+      "categories": ["dev-tools", "productivity"],
+      "layers": ["skills"],
+      "icon": "☸️",
+      "pricing": { "model": "free" }
     }
   }
 }

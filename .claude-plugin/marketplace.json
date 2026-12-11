@@ -109,6 +109,26 @@
       "category": "dev-tools",
       "tags": ["extensions", "mini-apps", "building", "least-privilege"],
       "keywords": ["dorkos-extension", "mini-app", "create-extension", "least-privilege"]
+    },
+    {
+      "name": "lets-encrypt-64-day-check",
+      "source": "./plugins/lets-encrypt-64-day-check",
+      "description": "One skill that checks whether a server's Let's Encrypt renewal setup survives the move to 64-day certificates on February 10, 2027",
+      "author": { "name": "144 Studio" },
+      "license": "MIT",
+      "category": "dev-tools",
+      "tags": ["tls", "certificates", "lets-encrypt", "ops"],
+      "keywords": ["lets-encrypt", "acme", "certbot", "tls", "certificates", "renewal"]
+    },
+    {
+      "name": "eks-version-cliff",
+      "source": "./plugins/eks-version-cliff",
+      "description": "One skill that finds which Amazon EKS clusters are on extended support, what that costs, and when AWS upgrades them for you",
+      "author": { "name": "144 Studio" },
+      "license": "MIT",
+      "category": "dev-tools",
+      "tags": ["kubernetes", "eks", "aws", "cost"],
+      "keywords": ["eks", "kubernetes", "extended-support", "aws", "upgrade", "cost"]
     }
   ]
 }
