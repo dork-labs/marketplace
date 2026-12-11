@@ -23,7 +23,7 @@
     "project-management"
   ],
   "icon": "🌊",
-  "minDorkosVersion": "0.116.0",
+  "minDorkosVersion": "0.149.0",
   "layers": [
     "commands",
     "skills",

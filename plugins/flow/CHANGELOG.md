@@ -6,9 +6,9 @@ you until you **reinstall it** (Marketplace → flow → reinstall, or re-run yo
 
 ## 0.105.0
 
-**Reinstall Flow to receive this change.**
+**Flow now needs DorkOS 0.149.0 or newer. Update DorkOS first, then reinstall Flow.**
 
-- Once Flow is installed for all agents, installing it on one agent adds only flow's commands to that agent's project and leaves the app out, so DorkOS keeps one copy of the app instead of one per agent. Until then, each agent's install keeps the app, as before. It needs a DorkOS release with dork-labs/dorkos#5484 and #5490; an older DorkOS installs the app with every install.
+- Once Flow is installed for all agents, installing it on one agent adds only flow's commands to that agent's project and leaves the app out, so DorkOS keeps one copy of the app instead of one per agent. Until then, each agent's install keeps the app, as before. DorkOS 0.149.0 is the first release with both parts (dork-labs/dorkos#5484 and #5490).
 - To get to one copy: install Flow for all agents, then update each agent.
 - Flow home shows the app's version at its foot. A project row shows `Commands v…` when that project's flow commands are on another version, and a project's settings show both versions, with the update that matches them. `flow status` says so too.
 
