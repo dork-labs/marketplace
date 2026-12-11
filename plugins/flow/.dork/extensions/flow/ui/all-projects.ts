@@ -15,6 +15,7 @@ import { CONDITION, GROW, LINK, MUTED, ROW } from './parts.ts';
 import { StartButton } from './answers.ts';
 import { AGENTS_MERGE_SHORT, conditionLine } from './project-lens.ts';
 import { h, type Node } from './react.ts';
+import { CommandsMeta } from './versions.ts';
 
 /** Shown when no project on this computer has flow. */
 export const NO_PROJECTS_TEXT = "Flow isn't set up in any project yet.";
@@ -139,7 +140,8 @@ export function AllProjects(props: {
       'span',
       { style: GROW },
       h('b', null, line.project.name),
-      h('span', { style: MUTED }, ` · ${line.text}`)
+      h('span', { style: MUTED }, ` · ${line.text}`),
+      h(CommandsMeta, { project: line.project, appVersion: model.appVersion })
     );
     body.push(
       h(
