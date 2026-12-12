@@ -124,16 +124,35 @@ export function readBehaviour(file: string): Behaviour {
 }
 
 /**
+ * The version in a flow folder's `.claude-plugin/plugin.json`, or `null` when
+ * it can't be read.
+ *
+ * @param install - A flow folder.
+ */
+export function installedVersion(install: string): string | null {
+  const { value: manifest } = readJsonFile(path.join(install, '.claude-plugin', 'plugin.json'));
+  return isObject(manifest) && typeof manifest.version === 'string' ? manifest.version : null;
+}
+
+/**
  * A project's flow version against this extension's (§9.3). A project with no
- * copy of flow of its own runs whatever flow drives it, which flow cannot see,
- * so nothing is said. A copy older in behaviour names the first thing it lacks.
+ * copy of flow of its own runs flow's commands from the install for all agents
+ * (`shared`), when there is one (DOR-3539). With neither, it runs whatever
+ * flow drives it, which flow cannot see, so nothing is said. A copy older in
+ * behaviour names the first thing it lacks.
  *
  * @param root - The project's main checkout.
  * @param own - This extension's behaviour.
+ * @param shared - The install of flow for all agents, if known.
  * @returns The version facts.
  */
-export function versionOf(root: string, own: Behaviour): FlowProjectEntry['version'] {
-  const install = path.join(root, INSTALL_DIR);
+export function versionOf(
+  root: string,
+  own: Behaviour,
+  shared?: string
+): FlowProjectEntry['version'] {
+  const local = path.join(root, INSTALL_DIR);
+  const install = !existsSync(local) && shared !== undefined ? shared : local;
   const { value: manifest } = readJsonFile(path.join(install, '.claude-plugin', 'plugin.json'));
   if (!isObject(manifest)) return { flow: null, behaviour: own.behaviour, olderBehaviour: null };
   const flow = typeof manifest.version === 'string' ? manifest.version : null;
@@ -264,6 +283,8 @@ export function fallbackNames(
 export interface ProjectDirectoryDeps {
   /** This extension's flow folder. */
   flowRoot: string;
+  /** The DorkOS home, where the install of flow for all agents lives. */
+  dorkHome?: string;
   /** Core's project registry, when the host has one. */
   projects?: ProjectsApi;
   /** The extension's storage. */
@@ -291,12 +312,16 @@ export class ProjectDirectory {
    */
   constructor(private readonly deps: ProjectDirectoryDeps) {
     this.own = readBehaviour(path.join(deps.flowRoot, 'behaviour.json'));
+    this.appVersion = installedVersion(deps.flowRoot);
   }
 
   /** This extension's behaviour level. */
   get behaviour(): number {
     return this.own.behaviour;
   }
+
+  /** The version of the flow this app runs, or `null` when unreadable (DOR-3539). */
+  readonly appVersion: string | null;
 
   /** Every flow project seen before, read once. */
   private async seenRoots(): Promise<Set<string>> {
@@ -338,7 +363,13 @@ export class ProjectDirectory {
         name: names.get(root) ?? path.basename(root),
         setup,
         tracker: setup === 'ready' ? readTracker(root, this.deps.flowRoot) : null,
-        version: versionOf(root, this.own),
+        version: versionOf(
+          root,
+          this.own,
+          this.deps.dorkHome === undefined
+            ? undefined
+            : path.join(this.deps.dorkHome, 'plugins', 'flow')
+        ),
       }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.root.localeCompare(b.root));
   }

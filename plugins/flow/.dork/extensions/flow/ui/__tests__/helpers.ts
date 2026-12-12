@@ -207,6 +207,7 @@ export function runRow(identifier: string, extra: Partial<FlowRunRow> = {}): Flo
 export function flowModel(projects: FlowProject[], extra: Partial<FlowModel> = {}): FlowModel {
   return {
     behaviour: 1,
+    appVersion: '0.49.0',
     generatedAt: '2026-09-28T12:00:00.000Z',
     projects,
     decisions: [],

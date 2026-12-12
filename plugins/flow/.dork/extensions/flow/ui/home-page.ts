@@ -58,6 +58,7 @@ import { pausedText } from './panel-format.ts';
 import { PauseMenu } from './pause-menu.ts';
 import { BUTTON, Hint, LINK, MUTED } from './parts.ts';
 import { h, useEffect, useRef, useState, type Node, type Style } from './react.ts';
+import { AppVersionFoot, CommandsMeta, VersionPair } from './versions.ts';
 import { useStore, type FlowStore } from './store.ts';
 import { ALERT } from './styles.ts';
 
@@ -598,13 +599,18 @@ export function createPages(
         api,
         store,
         footer: h(
-          'p',
-          { style: { margin: '14px 0 0' } },
+          'div',
+          null,
           h(
-            'button',
-            { type: 'button', style: LINK, onClick: () => props.setSearch({ tab: 'capacity' }) },
-            'Capacity this week →'
-          )
+            'p',
+            { style: { margin: '14px 0 0' } },
+            h(
+              'button',
+              { type: 'button', style: LINK, onClick: () => props.setSearch({ tab: 'capacity' }) },
+              'Capacity this week →'
+            )
+          ),
+          h(AppVersionFoot, { model })
         ),
       });
     }
@@ -705,6 +711,7 @@ export function createPages(
                 'span',
                 { style: { flex: 1, minWidth: 0 } },
                 line.text,
+                h(CommandsMeta, { project: line.project, appVersion: model.appVersion }),
                 line.hint === null ? null : h(Hint, { text: line.hint })
               ),
               line.paused ? h(ResumeButton, { project: line.project.name, store }) : null
@@ -723,12 +730,14 @@ export function createPages(
                 'span',
                 { style: { ...MUTED, fontSize: '12px', flex: 1, minWidth: 0 } },
                 line.text,
+                h(CommandsMeta, { project: line.project, appVersion: model.appVersion }),
                 line.hint === null ? null : h(Hint, { text: line.hint })
               )
             )
           )
         )
-      )
+      ),
+      h(AppVersionFoot, { model })
     );
   }
 
@@ -764,7 +773,8 @@ export function createPages(
       // DorkOS's bar over the page already says "Flow settings".
       h('h1', { style: { ...TITLE, marginTop: '8px' } }, project.name),
       h('p', { style: { ...MUTED, wordBreak: 'break-all' } }, project.root),
-      h(ProjectFlowSettings, { project, api })
+      h(ProjectFlowSettings, { project, api }),
+      h(VersionPair, { project, appVersion: snapshot.model!.appVersion, api })
     );
   }
 

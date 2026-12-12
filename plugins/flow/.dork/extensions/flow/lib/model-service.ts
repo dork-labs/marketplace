@@ -308,6 +308,7 @@ export class ModelService {
     this.resolver = deps.resolver ?? new CheckoutResolver();
     this.directory = new ProjectDirectory({
       flowRoot: deps.flowRoot,
+      dorkHome: deps.dorkHome,
       projects: deps.projects,
       storage: deps.storage,
       log: deps.log,
@@ -472,6 +473,7 @@ export class ModelService {
     const names = new Set(projects.map((project) => project.name));
     return {
       behaviour: this.directory.behaviour,
+      appVersion: this.directory.appVersion,
       generatedAt: now.toISOString(),
       projects,
       decisions: this.decisions.decisions().filter((decision) => names.has(decision.project)),
