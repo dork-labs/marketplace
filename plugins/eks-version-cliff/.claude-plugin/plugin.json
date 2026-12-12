@@ -1,0 +1,8 @@
+{
+  "name": "eks-version-cliff",
+  "version": "0.1.0",
+  "description": "One skill that finds which Amazon EKS clusters are on extended support, what that costs, and when AWS upgrades them for you",
+  "author": {
+    "name": "144 Studio"
+  }
+}
