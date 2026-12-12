@@ -194,7 +194,7 @@ async function judgeFreshReview(api, sha, input, deep, wait) {
     if (!(wait.now() + wait.intervalMs <= wait.deadline))
       return {
         passed: false,
-        reason: `security-review verdict not yet written for this head (none newer than ${new Date(due).toISOString()}); rerun security-review-initialize, then security-gate`,
+        reason: `security-review verdict not yet written for this head (none newer than ${new Date(due).toISOString()}); run security-review-initialize for this PR (gh workflow run security-review-initialize.yml -f pr=<number> -f sha=<head sha>), then security-gate`,
       };
     await wait.sleep(wait.intervalMs);
   }
