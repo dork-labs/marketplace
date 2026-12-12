@@ -17,7 +17,8 @@ verdict off `pull_request_target`) is ported: `security-verdict-target.mjs`, its
 `security-review-request.yml` are verbatim, and the initializer is verbatim except that it has no
 `issues: read` (dorkos's queue sign-off, which this repo doesn't have). `security-verdict.mjs`
 differs in one function, `runVerdict`, which fails closed when its lists won't load and finds the
-PR to judge through `security-verdict-target.mjs`. `security-gate.test.mjs` swaps
+PR to judge through `security-verdict-target.mjs`. dorkos #5605 (the re-run step picks only the judged
+PR's own `security-gate` run) is ported too: `security-gate-rerun.jq` and its test are verbatim. `security-gate.test.mjs` swaps
 dorkos's path-list tests for this repo's, and `security-marketplace.test.mjs` is
 this repo's own. Take later changes from dorkos rather than forking them here.
 
@@ -81,8 +82,9 @@ Two checks read that, and they are not the same:
   `success` for no security paths or a label that covers the head, `failure`
   otherwise, naming why. It also posts one on each merge group. It starts on
   `workflow_run`, when the PR's `security-review-request.yml` run finishes, and reads
-  the PR live, so a late run still judges the newest head. Then it re-runs that
-  head's newest `security-gate` run if it didn't pass. A PR into any branch but main
+  the PR live, so a late run still judges the newest head. Then it re-runs this
+  PR's newest `security-gate` run on that head if it didn't pass, never another
+  PR's run at the same commit (`security-gate-rerun.jq`). A PR into any branch but main
   isn't judged: its request run doesn't start, so it gets no new status, and one
   retargeted from main keeps its old one. A dispatch on it writes `failure`, "base
   is not main".
