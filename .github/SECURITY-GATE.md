@@ -12,8 +12,12 @@ DorkOS Security's approval for that exact commit. The gate is ported from
 dork-labs/dorkos at `dc0d70b316`, with Security's path list for this repo.
 `security-gate.mjs` and its `security-label-at-head.test.mjs` are verbatim from dorkos at
 `231e9798f4` (DOR-3710's wait, #3464, and its poll log, #3466). `security-label-at-head.mjs`
-and `security-review-initialize.yml` are verbatim too. `security-verdict.mjs` differs in one
-function, `runVerdict`, which fails closed when its lists won't load. `security-gate.test.mjs` swaps
+and `security-review-initialize.yml` are verbatim too. dorkos #5394 (`bbe91b58de`, moving the
+verdict off `pull_request_target`) is ported: `security-verdict-target.mjs`, its test and
+`security-review-request.yml` are verbatim, and the initializer is verbatim except that it has no
+`issues: read` (dorkos's queue sign-off, which this repo doesn't have). `security-verdict.mjs`
+differs in one function, `runVerdict`, which fails closed when its lists won't load and finds the
+PR to judge through `security-verdict-target.mjs`. `security-gate.test.mjs` swaps
 dorkos's path-list tests for this repo's, and `security-marketplace.test.mjs` is
 this repo's own. Take later changes from dorkos rather than forking them here.
 
@@ -72,12 +76,21 @@ bot passes. Garbage refuses. The job summary names the mode.
 Two checks read that, and they are not the same:
 
 - **`security-review`, a commit status, is the verdict.**
-  `security-review-initialize.yml` (`pull_request_target`, checks out
-  `refs/heads/main`, runs no PR code) writes it from main's lists on every push
-  and label change: `success` for no security paths or a label that covers the
-  head, `failure` otherwise, naming why. It also posts one on each merge group.
-  A PR into any branch but main isn't judged: the workflow doesn't run, so it gets
-  no new status. One retargeted from main keeps its old one.
+  `security-review-initialize.yml` (main's copy, checks out `refs/heads/main`,
+  runs no PR code) writes it from main's lists on every push and label change:
+  `success` for no security paths or a label that covers the head, `failure`
+  otherwise, naming why. It also posts one on each merge group. It starts on
+  `workflow_run`, when the PR's `security-review-request.yml` run finishes, and reads
+  the PR live, so a late run still judges the newest head. Then it re-runs that
+  head's newest `security-gate` run if it didn't pass. A PR into any branch but main
+  isn't judged: its request run doesn't start, so it gets no new status, and one
+  retargeted from main keeps its old one. A dispatch on it writes `failure`, "base
+  is not main".
+- **To judge a PR again with no push** (a missing or stale verdict, `security-gate`
+  saying "verdict not yet written"):
+  `gh workflow run security-review-initialize.yml -R dork-labs/marketplace -f pr=<number> -f sha=<head sha>`.
+  It runs main's copy, judges nothing unless the PR's head is still that sha, and
+  needs write access. A fork PR gets a verdict only this way.
 - **`security-gate`, a workflow check, is what the queue enforces.** Its scripts
   come from the base commit and it never writes. Its YAML, with the lists and the
   mode, comes from the merge commit until the ruleset below pins it to main. On an
@@ -88,7 +101,7 @@ Two checks read that, and they are not the same:
   `security-review` on that head, newer than the last change to `security-reviewed`,
   `security-deep-reviewed` or `hold`, the last push, force push or base change, and the
   event that started this run. A fresh `success` passes, a fresh refusal fails, and if time runs out it
-  fails and asks for a rerun of `security-review-initialize`, then `security-gate`. Each read during that wait logs a `security-review poll <n>:` line. In the
+  fails and gives the dispatch above, then a rerun of `security-gate`. Each read during that wait logs a `security-review poll <n>:` line. In the
   merge queue it never waits, and every queued PR needs its label at its exact head.
 
 So a green `security-gate` on an open PR doesn't mean reviewed. Read
@@ -119,6 +132,11 @@ has no `review:deep`, and this gate then refuses it.
 - The P0 list is only as firm as the YAML it lives in. Until the ruleset below pins
   the workflow to main, a PR can edit its own copy of the list and so drop out of
   the deep label in the queue, as with every other list here.
+- **No workflow may start on `pull_request_target`.** Since Dec 2, 2026 GitHub refuses
+  to start it on a public repository unless an Actions policy allows it: every run
+  ends in `startup_failure`, with no job and no reason. That is why no PR here got a
+  `security-review` verdict from Dec 2 until this moved to `workflow_run`.
+  `scripts/test-no-pull-request-target.sh`, in `script fixtures`, refuses a new one.
 - A burst of label changes can still turn `security-gate` red until someone reruns it.
   A verdict run that started before the last label change can write its status just after
   that change, so it reads as fresh though it saw the old labels. It fails closed, and the
@@ -178,7 +196,9 @@ needs `admin:org`, which the agents' token on this Mac doesn't have (checked 202
 
 The PR that adds the gate fails its own `security-gate` run, and a label can't
 clear it: its base commit has no gate script yet, so the verifier fails closed.
-`security-review-initialize.yml` doesn't run on it either, because
-`pull_request_target` reads the workflow from the base, so it gets no
-`security-review` status. That is expected. Its fixtures run on the PR head in
-`script fixtures`. Don't add a head-source fallback to clear it.
+`security-review-initialize.yml` judges a PR with main's copy, so a PR that changes
+how it starts is judged by the old one: the PR that moved it off
+`pull_request_target` got no `security-review` status of its own, because main's
+copy still waited for an event GitHub no longer starts. That is expected. Its
+fixtures run on the PR head in `script fixtures`. Don't add a head-source fallback
+to clear it.

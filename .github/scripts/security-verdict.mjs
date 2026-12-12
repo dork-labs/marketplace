@@ -4,8 +4,9 @@
  * required-checks plan, step 1, 2026-11-02).
  *
  * `security-gate` runs the PR's own copy of its workflow and scripts, so a PR
- * that edits the gate is judged by its own edit. This runs from
- * `pull_request_target` with `refs/heads/main` checked out, and from
+ * that edits the gate is judged by its own edit. This runs from `workflow_run`
+ * (after a PR's `security-review-request` run) and `workflow_dispatch` with
+ * `refs/heads/main` checked out, and from
  * `merge_group` with the group's base commit: the path lists, the label rules and
  * this file are all main's. It never checks out or runs PR code; it reads the PR
  * through the API, as data. A PR into any branch but main gets `failure`, "base is
@@ -41,7 +42,7 @@
  *
  * @module security-verdict
  */
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import {
   DEEP_LABEL,
@@ -56,6 +57,7 @@ import {
   trustedBotUserId,
 } from './security-gate.mjs';
 import { approvalMode, labelAtHead, labelNewerThanHead } from './security-label-at-head.mjs';
+import { pullRequestToJudge } from './security-verdict-target.mjs';
 
 /** The one branch this gate judges PRs into. */
 const MAIN = 'main';
@@ -132,12 +134,12 @@ export async function headVerdict(api, pr, files, { pattern, deepPattern, botUse
 }
 
 /**
- * The `pull_request_target` run: the initializer's write (pending, or success
+ * The pull request run: the initializer's write (pending, or success
  * on no security paths), then the label verdict on the same head. A head that
  * moved while it read writes nothing; the run for the newer head decides.
  *
  * @param {object} api The GitHub client.
- * @param {object} event The `pull_request_target` event.
+ * @param {object} event `{ pull_request }`, the PR as the API returns it (security-verdict-target.mjs).
  * @param {{pattern: string, deepPattern: string, botUserId: string}} lists Main's lists.
  * @returns {Promise<string>} What it wrote, for the log.
  */
@@ -156,7 +158,7 @@ export async function verdictForPullRequest(api, event, lists) {
  * The pull-request verdict proper; `verdictForPullRequest` turns its errors into failure.
  *
  * @param {object} api The GitHub client.
- * @param {object} event The `pull_request_target` event.
+ * @param {object} event `{ pull_request }`, as for `verdictForPullRequest`.
  * @param {{pattern: string, deepPattern: string, botUserId: string}} lists Main's lists.
  */
 async function decidePullRequest(api, event, lists) {
@@ -239,27 +241,46 @@ export function trustedLists() {
  * One run of the verdict. Lists that can't be read are a refusal on the head or
  * group being judged, never an older `success` left standing.
  *
+ * On `workflow_run` and `workflow_dispatch` the event only names the PR;
+ * `pullRequestToJudge` reads it live, and a run it skips writes nothing.
+ *
  * @param {object} api The GitHub client.
  * @param {object} event The event payload.
- * @param {string} eventName `pull_request_target` or `merge_group`.
+ * @param {string} eventName `workflow_run`, `workflow_dispatch` or `merge_group`.
  * @param {() => object} [loadLists] Where the lists come from.
+ * @param {{repository?: string, onJudged?: (pr: object) => void}} [options] This
+ *   repository (`owner/name`), and a callback with the PR that was judged.
  * @returns {Promise<string>} What it wrote, for the log.
  */
-export async function runVerdict(api, event, eventName, loadLists = trustedLists) {
-  if (eventName !== 'pull_request_target' && eventName !== 'merge_group')
-    throw new Error('The verdict runs only on pull_request_target and merge_group');
-  const pullRequest = eventName === 'pull_request_target';
-  let lists;
+export async function runVerdict(
+  api,
+  event,
+  eventName,
+  loadLists = trustedLists,
+  { repository = process.env.GITHUB_REPOSITORY, onJudged = () => {} } = {}
+) {
+  if (eventName === 'merge_group') {
+    const lists = await listsOrRefuse(api, event.merge_group.head_sha, loadLists);
+    return verdictForMergeGroup(api, event, lists);
+  }
+  if (eventName !== 'workflow_run' && eventName !== 'workflow_dispatch')
+    throw new Error('The verdict runs only on workflow_run, workflow_dispatch and merge_group');
+  const target = await pullRequestToJudge(api, eventName, event, repository);
+  if ('skip' in target) return target.skip;
+  const lists = await listsOrRefuse(api, target.pull_request.head.sha, loadLists);
+  const log = await verdictForPullRequest(api, target, lists);
+  onJudged(target.pull_request);
+  return log;
+}
+
+/** Main's lists, or `failure` on `sha` and the error rethrown. */
+async function listsOrRefuse(api, sha, loadLists) {
   try {
-    lists = loadLists();
+    return loadLists();
   } catch (error) {
-    const sha = pullRequest ? event.pull_request.head.sha : event.merge_group.head_sha;
     await api.setStatus(sha, 'failure', `verdict errored: ${error.message}`.slice(0, 140));
     throw error;
   }
-  return pullRequest
-    ? verdictForPullRequest(api, event, lists)
-    : verdictForMergeGroup(api, event, lists);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -270,7 +291,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.env.GH_TOKEN,
       process.env.GITHUB_API_URL
     );
-    console.log(await runVerdict(api, event, process.env.GITHUB_EVENT_NAME));
+    let judged;
+    console.log(
+      await runVerdict(api, event, process.env.GITHUB_EVENT_NAME, trustedLists, {
+        onJudged: (pr) => (judged = pr),
+      })
+    );
+    // The workflow's next step re-runs security-gate on this head, only if it is
+    // still the PR's head: re-running an old head's gate would cancel the new one's.
+    if (judged && process.env.GITHUB_OUTPUT && (await api.pr(judged.number)).head.sha === judged.head.sha)
+      appendFileSync(process.env.GITHUB_OUTPUT, `head_sha=${judged.head.sha}\npr=${judged.number}\n`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
