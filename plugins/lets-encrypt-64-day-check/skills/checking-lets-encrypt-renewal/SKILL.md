@@ -37,7 +37,7 @@ Renewal defaults and ARI support differ by client and version, so confirm agains
 
 ## 3. Test in staging
 
-Let's Encrypt's staging environment has issued 64-day certificates since October 14, 2026. Suggest a dry run there: `certbot renew --dry-run` (or `--test-cert`), or point the client at `https://acme-staging-v02.api.letsencrypt.org/directory`. Never point production traffic at a staging certificate.
+Let's Encrypt's staging environment has issued 64-day certificates since October 14, 2026. Suggest a dry run there and run it only on the person's yes: `certbot renew --dry-run` talks to staging and saves nothing, but it still runs any pre and post hooks (which may stop and start the web server) and usually needs root. For other clients, point a test configuration at `https://acme-staging-v02.api.letsencrypt.org/directory`. Never point production traffic at a staging certificate.
 
 ## 4. Report
 
