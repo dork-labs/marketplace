@@ -83,7 +83,9 @@ Two checks read that, and they are not the same:
   `workflow_run`, when the PR's `security-review-request.yml` run finishes, and reads
   the PR live, so a late run still judges the newest head. Then it re-runs that
   head's newest `security-gate` run if it didn't pass. A PR into any branch but main
-  gets `failure`, "base is not main".
+  isn't judged: its request run doesn't start, so it gets no new status, and one
+  retargeted from main keeps its old one. A dispatch on it writes `failure`, "base
+  is not main".
 - **To judge a PR again with no push** (a missing or stale verdict, `security-gate`
   saying "verdict not yet written"):
   `gh workflow run security-review-initialize.yml -R dork-labs/marketplace -f pr=<number> -f sha=<head sha>`.
