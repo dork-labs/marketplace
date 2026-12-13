@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "linear-ops",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "type": "shape",
   "displayName": "Linear Ops",
   "description": "Your Linear issues on the dashboard. After you approve its schedule, the agent checks your Linear inbox every 15 minutes.",
@@ -29,7 +29,6 @@
       "matchName": "Linear Keeper",
       "template": {
         "displayName": "Linear Keeper",
-        "runtime": "claude-code",
         "persona": "You keep the Linear tracker tidy like a teammate: each tick you check your inbox, act on what you can, and ask when you're genuinely stuck.",
         "capabilities": ["linear", "triage"],
         "skills": ["flow__tending-tracker", "flow__linear-adapter"]
