@@ -72,8 +72,8 @@ it once you have reported. Review checkouts are disposable by construction: they
 duplicate a branch that already lives on origin, so nothing is lost.
 
 ```bash
-/worktree:prune          # what would go, and why
-/worktree:prune --fix    # remove it
+/worktree-prune          # what would go, and why
+/worktree-prune --fix    # remove it
 ```
 
 Do it in the same turn you report the review. In the DorkOS app repo, review
@@ -87,7 +87,7 @@ worktree you are standing in reports `current-worktree` and is deliberately neve
 removed, so running the sweep from inside the thing you are trying to delete
 silently does nothing.
 
-`/worktree:prune` refuses anything it cannot prove is safe, so use it rather than
+`/worktree-prune` refuses anything it cannot prove is safe, so use it rather than
 deleting by hand — in particular it will not touch a checkout you left
 uncommitted work in, including files that only `git status --ignored` can see.
 
