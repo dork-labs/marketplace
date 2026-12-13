@@ -77,7 +77,7 @@ There is no `.gtrconfig` and no post-create hook here. Worktrees are plain `git 
 
 | Location                            | Made by                                    |
 | ----------------------------------- | ------------------------------------------ |
-| `.worktrees/<branch>` (gitignored)  | `/worktree:create` — the default           |
+| `.worktrees/<branch>` (gitignored)  | `/worktree-create` — the default           |
 | `../marketplace-wt/<name>`          | earlier manual sessions                    |
 | `~/.dork/workspaces/marketplace/…`  | DorkOS agent sessions — may be in use      |
 
@@ -106,8 +106,8 @@ The `/flow` intent stages — `/flow:ideate`, `/flow:specify`, `/flow:decompose`
 3. **Create the worktree** (keyed by unit of work — a descriptive slug, or `dor-123` when it completes that ticket):
 
    ```
-   /worktree:create <branch-name>            # from origin/main (default)
-   /worktree:create <branch-name> --from-current
+   /worktree-create <branch-name>            # from origin/main (default)
+   /worktree-create <branch-name> --from-current
    ```
 
    By hand, the equivalent is:
@@ -150,15 +150,15 @@ The `/flow` intent stages — `/flow:ideate`, `/flow:specify`, `/flow:decompose`
 
 5. **Enter without restarting** — move the running session in with the **EnterWorktree** tool, passing `path` = the worktree's absolute location. It works for any path that appears in `git worktree list`. The session cwd switches with no CLI restart. (`claude -w <name>` instead starts a _fresh_ session already inside one.)
 
-6. **Do the work**, commit (`/git:commit`), push (`/git:push`), open the PR from the worktree branch.
+6. **Do the work**, commit (`/git-commit`), push (`/git-push`), open the PR from the worktree branch.
 
 7. **Exit** with **ExitWorktree** (`keep` to leave it on disk, `remove` to delete) before cleanup, or `cd` back to the main checkout.
 
-8. **Clean up after merge** — for the one worktree you know about, `/worktree:remove <branch> --delete-branch`. But the merge usually lands after your session is over, so the more reliable habit is to sweep at the **start** of a session:
+8. **Clean up after merge** — for the one worktree you know about, `/worktree-remove <branch> --delete-branch`. But the merge usually lands after your session is over, so the more reliable habit is to sweep at the **start** of a session:
 
    ```
-   /worktree:prune          # what would go, and why
-   /worktree:prune --fix    # remove it
+   /worktree-prune          # what would go, and why
+   /worktree-prune --fix    # remove it
    ```
 
    That collects everything that merged while you were away. It refuses anything it cannot prove is safe — uncommitted, unpushed, still open, or unaskable — and names the reason for each. This repo does not delete merged head branches on origin automatically, so delete the remote branch when you merge (`git push origin --delete <branch>`).
@@ -173,7 +173,7 @@ When you've already committed on a shared `main` that has diverged from `origin/
 2. `git worktree add .worktrees/<folder> -b <branch> origin/main` — a fresh worktree at origin's tip.
 3. `git -C .worktrees/<folder> cherry-pick <your-sha>` — re-apply just your commit.
 4. `npm ci` in the packages you touched, run the gates, then `git -C .worktrees/<folder> push -u origin <branch>`.
-5. Open the PR, merge, then `/worktree:remove <branch> --delete-branch` and delete the remote branch.
+5. Open the PR, merge, then `/worktree-remove <branch> --delete-branch` and delete the remote branch.
 6. **Reconcile the shared checkout** once its working tree is clean and you are sure no one else is using it: `git fetch && git reset --hard origin/main` drops the now-redundant local commit (recoverable via reflog). Re-check `git status` is clean immediately before resetting.
 
 Better still: start the work in a worktree from the outset so the divergence never happens.
@@ -200,7 +200,7 @@ Better still: start the work in a worktree from the outset so the divergence nev
 ## References
 
 - Repo conventions: `CLAUDE.md`
-- Commands: `/worktree:create`, `/worktree:list`, `/worktree:remove`, `/worktree:prune`
+- Skills: `/worktree-create`, `/worktree-list`, `/worktree-remove`, `/worktree-prune`
 - Execution gate: the `/flow:execute` stage, the workspace-choice phase of the flow plugin's `executing-specs` skill
 - Cleanup: the `/flow:done` stage (`closing-work` skill)
 - PRs and ticket-closing rules: `creating-pull-requests`

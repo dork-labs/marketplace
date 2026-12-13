@@ -56,6 +56,9 @@ marketplace/
 ├── .claude-plugin/
 │   ├── marketplace.json     # CC-standard marketplace index (all plugins listed)
 │   └── dorkos.json          # DorkOS sidecar (type, layers, icon, pricing per plugin)
+├── .claude/
+│   ├── skills/<name>/       # This repo's entry points (/git-commit, /worktree-create, …)
+│   └── hooks/               # Guards (git, process, admin merge)
 ├── .dork/
 │   ├── agent.json           # Agent manifest for this project
 │   ├── SOUL.md              # Agent personality traits
@@ -65,6 +68,8 @@ marketplace/
 ├── tools/schema-check/      # The `skills and manifests` gate
 └── plugins/<name>/          # One folder per package; marketplace.json is the list
 ```
+
+Anything a person or agent invokes by name in this repo is a skill in `.claude/skills/<name>/`, never a file in `.claude/commands/` (the older format). Name an entry point that replaces a command `area-verb` (`git-commit`, `worktree-create`); a colon is reserved for plugin skills such as `/flow:*`. This follows ADR-261213-003832 in the dorkos repo (DOR-2146).
 
 ## Package Types
 
@@ -134,7 +139,7 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
 ## Landing changes
 
 - **One checkout, one writer.** Several agents work this repo at once. Make every code change
-  in its own worktree (`/worktree:create <branch>`, from `origin/main`), never in the shared
+  in its own worktree (`/worktree-create <branch>`, from `origin/main`), never in the shared
   `main` checkout, and never create a worktree from inside one. The `working-in-worktrees`
   skill has the mechanics.
 - **Nothing lands on `main` except through a pull request and the merge queue**, squash-merged.

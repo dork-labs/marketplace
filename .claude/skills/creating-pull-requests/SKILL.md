@@ -78,10 +78,10 @@ The one real cost: **CI does not run until the PR opens.** Cover it by running t
 Code PRs come from an isolated worktree, never the shared `main` checkout (see the `working-in-worktrees` skill). Base the worktree on `origin/main`, not local `main`, so the PR diff contains only your changes:
 
 ```
-/worktree:create <branch>
+/worktree-create <branch>
 ```
 
-Commit conventions and the pre-push gate live in the `/git:commit` and `/git:push` commands. End commit messages with the `Co-Authored-By` trailer.
+Commit conventions and the pre-push gate live in the `/git-commit` and `/git-push` skills. End commit messages with the `Co-Authored-By` trailer.
 
 ## Run the CI gates locally
 
@@ -204,10 +204,10 @@ Arm only when every signal is good; `scripts/should-arm-automerge.sh` (pinned by
 GitHub deletes the head branch when the PR merges. Remove your worktree afterwards:
 
 ```bash
-/worktree:remove <branch> --delete-branch
+/worktree-remove <branch> --delete-branch
 ```
 
-If the merge happens after your session ends, sweep at the start of the next one with `/worktree:prune`.
+If the merge happens after your session ends, sweep at the start of the next one with `/worktree-prune`.
 
 ### Watching a PR: watch the checks, not the merge state
 

@@ -1,8 +1,8 @@
 ---
+name: git-push
 description: Validate and push commits, running the gates that match what the pushed commits touch
 argument-hint: '(no arguments)'
 allowed-tools: Bash, Read, Grep
-category: git
 ---
 
 # Git Push

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The git commands the /worktree:* commands need, behind fixed spellings.
+# The git commands the /worktree-* skills need, behind fixed spellings.
 #
 # Why this exists: those commands used to allow `Bash(git -C:*)`,
 # `Bash(git log:*)`, `Bash(git fetch:*)` and `Bash(git ls-remote:*)`. A prefix

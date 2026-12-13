@@ -1,8 +1,8 @@
 ---
+name: git-commit
 description: Stage, validate, and commit changes with the gates that match what the diff touches
 argument-hint: '[-m "message"] [--amend] [--no-verify] [files...]'
 allowed-tools: Bash, Read, Grep
-category: git
 ---
 
 # Git Commit
@@ -22,11 +22,11 @@ Parse `$ARGUMENTS` for these optional flags:
 
 **Examples:**
 
-- `/git:commit` — Auto-generate message, stage all, validate
-- `/git:commit -m "fix(flow): resolve tracker slug"` — Use provided message
-- `/git:commit --amend` — Amend previous commit
-- `/git:commit plugins/flow/scripts/dispatch.ts` — Only stage and commit a specific file
-- `/git:commit -m "wip" --no-verify` — Quick WIP commit, skip checks
+- `/git-commit` — Auto-generate message, stage all, validate
+- `/git-commit -m "fix(flow): resolve tracker slug"` — Use provided message
+- `/git-commit --amend` — Amend previous commit
+- `/git-commit plugins/flow/scripts/dispatch.ts` — Only stage and commit a specific file
+- `/git-commit -m "wip" --no-verify` — Quick WIP commit, skip checks
 
 ## Task
 
