@@ -17,8 +17,8 @@ describe('prRefs', () => {
       'see dork-labs/marketplace#126 and PR #3590 again.';
     expect(prRefs(text)).toEqual([
       { repo: 'dork-labs/dorkos', number: 3601 },
-      { repo: 'dork-labs/marketplace', number: 126 },
       { repo: null, number: 3590 },
+      { repo: 'dork-labs/marketplace', number: 126 },
     ]);
   });
 

@@ -51,12 +51,11 @@ and lands it in the tracker's intake state.
      item instead of filing twice.
 
    `flow create` names every problem in one message (exit 2): fix them and run it
-   again. **A `nearMatches` list in its JSON** names open items with a near-matching
+   again. **A `nearMatches` list** names open items with a near-matching
    title: read each. The same work: comment on it with what is new (`flow comment`)
    and report that instead of filing. Different work: run again with
-   `--not-duplicate-of <ids>` naming every one it listed. **A `samePr` list** names
-   an item filed today from the same pull request: add a checklist line there
-   (`flow comment`) instead of filing. Only a Must files alone.
+   `--not-duplicate-of <ids>` naming every one it listed. **A `samePr` item** shares a
+   pull request filed today: add a checklist line there (`flow comment`).
 
 5. **Report** `<identifier> - <title>`, its bucket, and that it awaits triage.
    When `created` is false, say it was already captured and show that item's

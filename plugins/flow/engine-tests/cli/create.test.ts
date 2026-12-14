@@ -857,7 +857,9 @@ describe('flow create refuses a second item from one pull request (DOR-4546)', (
       created: false,
       samePr: [{ identifier: 'FAKE-1', pr: '#3590' }],
     });
-    expect(String(second.json.message)).toContain('checklist line on FAKE-1');
+    expect(String(second.json.message)).toContain(
+      'Add it to FAKE-1 as a comment holding the checklist line'
+    );
     expect(t.fake.backlog.items).toHaveLength(1);
     const text = await flow(createArgs({ title: TITLE, description: FROM_PR }), t, false);
     expect(text.out.startsWith('same PR: FAKE-1 - ')).toBe(true);
