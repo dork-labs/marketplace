@@ -4,6 +4,14 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.106.0
+
+**`flow create` now refuses a second follow-up from one pull request and points you to the item that already has it. Reinstall to get it.**
+
+- When an open item filed in the last day already cites the same pull request (a link, `owner/name#123`, `PR #123` or `#123`), `flow create` files nothing. It names that item and asks you to add the new detail there as a checklist line. Small follow-ups from one review stay together on one item instead of becoming one item each.
+- A Must (`--priority 1` or `2`) still files as its own item, and so does an item captured from outside the team (`agent/from-outside`). Sub-items filed with `--parent` are never refused against their parent or each other, so breaking work into steps works as before.
+- Scripts can tell this refusal apart: it exits 5 with `samePr` in the JSON, and its text starts `same PR:`.
+
 ## 0.105.0
 
 **Flow now needs DorkOS 0.149.0 or newer. Update DorkOS first, then reinstall Flow.**

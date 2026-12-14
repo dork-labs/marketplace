@@ -22,8 +22,7 @@ and lands it in the tracker's intake state.
    source path.
 2. **Capture, don't plan.** If the input is too thin to fill the fields below,
    ask for the **single** missing detail and stop — do not expand scope or
-   research. (CAPTURE is an intent stage: when genuinely unsure, lean toward
-   asking — spec §5 stage bias.)
+   research.
 3. **Bucket, size and place it** by _The MoSCoW buckets_ in
    `<flow-root>/skills/triaging-work/SKILL.md`, or the repo's own rubric where its
    agent instructions name one. A Won't is not filed: say so and stop. The size is on
@@ -55,7 +54,9 @@ and lands it in the tracker's intake state.
    again. **A `nearMatches` list in its JSON** names open items with a near-matching
    title: read each. The same work: comment on it with what is new (`flow comment`)
    and report that instead of filing. Different work: run again with
-   `--not-duplicate-of <ids>` naming every one it listed.
+   `--not-duplicate-of <ids>` naming every one it listed. **A `samePr` list** names
+   an item filed today from the same pull request: add a checklist line there
+   (`flow comment`) instead of filing. Only a Must files alone.
 
 5. **Report** `<identifier> - <title>`, its bucket, and that it awaits triage.
    When `created` is false, say it was already captured and show that item's

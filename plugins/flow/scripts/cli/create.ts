@@ -31,6 +31,12 @@
  *   on the exit code. `--not-duplicate-of <ids>` files anyway once it names
  *   every near match. Every description gains a line naming the words compared
  *   and any items ruled out. One backlog pull per create.
+ * - Then the same-PR guard (`same-pr.ts`): an item that cites a pull request
+ *   an open item filed in the last day already cites is refused (exit 5,
+ *   `samePr` in the JSON, a first text line starting `same PR:`). Its detail
+ *   belongs on that item as a checklist line. A Must (priority 1 or 2) and an
+ *   item labelled `agent/from-outside` file anyway; a `--parent` child is
+ *   never refused against its parent or its siblings.
  * - Signs the description with the project's identity marker and this
  *   session's provenance line, as `flow done` signs its summary.
  * - With `--key`, the description carries a `<!-- flow-create:key=<k> -->`
@@ -58,6 +64,7 @@ import { findConfigRoots } from '../config-files.ts';
 import { loadConfig } from '../config-load.ts';
 import { CAPTURE_TAG, nearMatches, titleWords, type NearMatch } from '../duplicate-title.ts';
 import { EXIT } from '../errors.ts';
+import { samePrMatches, type SamePrCandidate, type SamePrMatch } from '../same-pr.ts';
 import { requireCapabilities, requireContract } from '../tracker/load.ts';
 import type { Capability, NewItem } from '../tracker/types.ts';
 import { AGENT_FROM_OUTSIDE, labelGroup } from '../work-state.ts';
@@ -196,6 +203,28 @@ function nearDuplicate(matches: readonly NearMatch[]): VerbResult {
   };
 }
 
+/**
+ * The result the same-PR guard stops the create with (exit 5): `samePr` in
+ * the JSON, and a first text line starting `same PR:`.
+ *
+ * @param matches - The open items filed from the same pull request (not empty).
+ * @returns The verb result.
+ */
+function samePrRefusal(matches: readonly SamePrMatch[]): VerbResult {
+  const [first] = matches;
+  const others = matches.slice(1, 5).map((m) => m.identifier);
+  const message =
+    `same PR: ${first.identifier} - ${first.title} was filed in the last day from ${first.pr}` +
+    `${others.length > 0 ? ` (so were ${others.join(', ')})` : ''}. ` +
+    `Add it to ${first.identifier} as a comment holding the checklist line (flow comment), ` +
+    `and file nothing. Only a Must (--priority 1 or 2) files as its own item. Nothing was filed.`;
+  return {
+    exitCode: EXIT.precondition,
+    json: { ok: false, created: false, identifier: null, samePr: matches, message },
+    text: message,
+  };
+}
+
 /** `--key`, when given and well formed. */
 function keyOf(ctx: VerbContext, problems: string[]): string | undefined {
   const raw = ctx.args.flags.key;
@@ -301,9 +330,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   };
 
   // The open items: to return one a key already filed, and to find duplicates.
-  const open: readonly { identifier: string; title: string; description?: string }[] = (
-    await adapter.getBacklogSnapshot()
-  ).items;
+  const open: readonly SamePrCandidate[] = (await adapter.getBacklogSnapshot()).items;
   if (key !== undefined) {
     const marker = keyMarker(key);
     const match = open.find((item) =>
@@ -327,6 +354,11 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   }
   const matches = uncheckedMatches(title, open, checked, parent);
   if (matches.length > 0) return nearDuplicate(matches);
+  // A Must files on its own; an item from outside the team is not a follow-up.
+  if (priority !== 1 && priority !== 2 && !labels.includes(AGENT_FROM_OUTSIDE)) {
+    const samePr = samePrMatches(`${title}\n${description}`, open, ctx.now(), parent);
+    if (samePr.length > 0) return samePrRefusal(samePr);
+  }
 
   if (ctx.dryRun) {
     return {
