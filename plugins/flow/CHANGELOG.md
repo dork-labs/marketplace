@@ -4,6 +4,17 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.106.0
+
+**Review findings are no longer filed as items unless they are a Must the pull request can't fix. Reinstall to get it.**
+
+- When an open item filed in the last day already cites the same pull request (a link, `owner/name#123`, `PR #123` or `#123`), `flow create` files nothing. It names that item and tells you to fix the finding in that pull request or add a `## Left out` line to its body. Planned work that is not a finding files under the first item with `--parent`. The pull request template gains a `## Left out` section.
+- A Must (`--priority 1` or `2`) still files as its own item, and so does an item captured from outside the team (`agent/from-outside`). A Must that cites a pull request now needs a `## Why not in the PR` section, or `flow create` refuses it (exit 2); one that cites it only for context says so there in a line. Items from outside the team are exempt. Sub-items filed with `--parent` are never refused against their parent or each other, so breaking work into steps works as before.
+- `/flow:done` will not close work while a Must its review filed has no stacked pull request, open (its id in `flow prs`) or merged (linked on the item): it works that Must first.
+- Triage may close a duplicate (relation first), shipped work (name the PR), a Could past its expiry, or a review finding below a Must with a one-line reason and no person. Closing a Must, or anything a person filed or commented on (no agent provenance line), any way but as shipped is still a floor gate. The scheduled `flow-triage` only reads, so it closes nothing and lists these closes.
+- `/flow:done` files only planned next work and Musts; it no longer files review findings as follow-ups. VERIFY's reviews put an unfixed finding in the pull request's `## Left out` section instead of filing it.
+- Scripts can tell this refusal apart: it exits 5 with `samePr` in the JSON, and its text starts `same PR:`.
+
 ## 0.105.0
 
 **Flow now needs DorkOS 0.149.0 or newer. Update DorkOS first, then reinstall Flow.**

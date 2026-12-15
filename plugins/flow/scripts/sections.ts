@@ -30,8 +30,14 @@ export const DONE_WHEN_HEADINGS: readonly string[] = [
 /** The done-when headings, normalized. */
 const DONE_NAMES = DONE_WHEN_HEADINGS.map((name) => name.toLowerCase());
 
+/**
+ * The heading a Must that cites a pull request needs: why that pull request
+ * can't fix it (`flow create`), normalized.
+ */
+const WHY_NOT_IN_PR_NAMES = ['why not in the pr'];
+
 /** Every section name a section ends at. */
-const SECTION_NAMES = [...PROOF_NAMES, ...DONE_NAMES];
+const SECTION_NAMES = [...PROOF_NAMES, ...DONE_NAMES, ...WHY_NOT_IN_PR_NAMES];
 
 /** A markdown heading line, `#` to `######`. */
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -42,9 +48,14 @@ const BOLD_LABEL = /^\s{0,3}(?:\*\*|__)(.+?)(?:\*\*|__)\s*:?\s*(.*)$/;
 /** A code fence's opening or closing line. */
 const FENCE = /^\s{0,3}(```|~~~)/;
 
-/** A heading's name, normalized: lower case, single spaces, no trailing colon. */
+/** A heading's name, normalized: lower case, single spaces, no trailing colon or question mark. */
 function normalizeName(name: string): string {
-  return name.toLowerCase().replace(/[-_]+/g, ' ').replace(/:\s*$/, '').replace(/\s+/g, ' ').trim();
+  return name
+    .toLowerCase()
+    .replace(/[-_]+/g, ' ')
+    .replace(/[:?]\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** One line of a description, read for sections. */
@@ -122,4 +133,14 @@ export function hasProof(description: string): boolean {
  */
 export function hasDoneWhen(description: string): boolean {
   return hasSection(description, DONE_NAMES);
+}
+
+/**
+ * Whether a description says why the pull request it cites can't fix it.
+ *
+ * @param description - The description, before it is signed.
+ * @returns `true` when it has a non-empty "Why not in the PR" section.
+ */
+export function hasWhyNotInPr(description: string): boolean {
+  return hasSection(description, WHY_NOT_IN_PR_NAMES);
 }

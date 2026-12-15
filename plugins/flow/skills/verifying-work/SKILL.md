@@ -32,8 +32,8 @@ again after each fix commit.
 
 ## 3. Advisory review — only when `review.adversarial` is false
 
-A fresh reviewer reads the diff against the task and the project's standards. Advisory: a
-finding may stay outstanding if the PR body says so.
+A fresh reviewer reads the diff against the task and the project's standards. Advisory: unfixed
+findings become `## Left out` lines.
 
 ## 4. Adversarial review — before the PR exists
 
@@ -58,7 +58,8 @@ skip it, saying so. No PR opens until it converges. Run it before the evidence.
   written any other way does not count.
 - Pool findings from all reviewers: **any blocking finding blocks unless rebutted.**
 - **Converge:** fix what is justified, rebut in writing what is wrong, re-review the new
-  diff, until a pass finds nothing blocking.
+  diff, until a pass finds nothing blocking. Unfixed non-blocking findings become
+  `## Left out` lines.
 - Record each pass: `flow journal record review --item <id> --round <n> --sha7 <sha>
 --verdict clean|changes`, with finding counts.
 - A fix made here invalidates step 2: re-run the gate before step 5.
@@ -101,7 +102,7 @@ Request its route's review steps (`docs/open-prs.mdx`). Every PR gets a fresh
   line (gate ran, skipped by config, or degraded, and which rubric).
 - **`"tracker"`:** `attachEvidence(item, evidence)` with a link to each artifact and the PR.
 
-A `"none"` capture has nothing to attach; say so.
+A `"none"` capture: say so.
 
 ### Provenance
 

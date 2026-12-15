@@ -67,10 +67,15 @@ carrying the identifier can close it even with a non-closing body reference.}
 - **Gaps:** {any evidence class that could not be captured, and why — never invent
   proof}
 
+## Left out
+
+{One line per review finding below a Must that this PR does not fix. Never a
+security finding in a public repository. None: drop this section.}
+
 ## Notes
 
 {Assumptions logged during EXECUTE/VERIFY (the calibration trail, spec §5),
-follow-ups, or anything the reviewer should weigh. The plan-approval gate is off
+or anything the reviewer should weigh. The plan-approval gate is off
 by default, so plan assumptions surface here at the review gate.}
 
 ---

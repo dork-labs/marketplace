@@ -55,7 +55,7 @@ confirms it.
 Most items are Should; if more than about one in five is a Must, the bar is too low. In
 doubt, the lower bucket. Urgent is only for something broken now (mainline red, an open
 security hole, data loss, a blocked user with no workaround). **Every triaged item has
-a project**; small follow-ups from one PR are one parent item with a checklist.
+a project**; a review finding below a Must is not an item at all.
 
 ## Path A — Intake
 
@@ -86,7 +86,7 @@ a project**; small follow-ups from one PR are one parent item with a checklist.
 
 ## Path B — Evaluate and route
 
-1. Read the item fully: description, type, relations, project.
+1. Read the item: description, type, relations, project.
 2. Check alignment (advances an active project?), feasibility (architecture,
    `decisions/`), duplication (search; link a near-duplicate as related), and whether it
    already shipped (**Check the code**, below).
@@ -109,7 +109,7 @@ a project**; small follow-ups from one PR are one parent item with a checklist.
    - In doubt: complex.
 5. Backfill the bucket's priority, an estimate and a project if missing, and turn prose
    blockers into typed relations. Write the estimate in the tracker's own shape. Never
-   write `0` for "unknown": `0` ranks first; leave it empty.
+   write `0` for unknown (it ranks first); leave it empty.
 6. Provenance comment and report.
 
 ## Path C — Report
@@ -118,8 +118,8 @@ a project**; small follow-ups from one PR are one parent item with a checklist.
 `listIntake`, `promote` and `resolveIntake`, or says it cannot. GitHub issues:
 `<flow-root>/docs/intake.mdx`.
 
-A report belongs to its reporter (their receipt); the work belongs to the team. Many
-reports can share one fix, and most reports are not work. So: **promote, not convert.
+A report belongs to its reporter; the work belongs to the team; many reports share one
+fix. So: **promote, not convert.
 Link, do not move, and do not mirror.** Never ready a report or give it a `stage/*` label.
 
 Every report leaves by exactly one exit: **Duplicate** (reporter follows the original),
@@ -155,18 +155,16 @@ After any action, post with `flow comment <id> --text-file <f>` (it signs):
 **Next steps:** [the route]
 ```
 
-Report the items, their types, the decision and
-what happens next.
+Report each item, its decision and what happens next.
 
 ## Guardrails
 
-- **TRIAGE is an intent stage:** in the ambiguous middle, ask (`--park` or
-  `AskUserQuestion`, per the channel) rather than guess.
-- **Floor gates always stop:** creating a project, rejecting or cancelling someone's
-  work, any outward-facing change.
+- **In the ambiguous middle, ask** (`--park` or `AskUserQuestion`); never guess.
+- **Floor gates always stop:** creating a project, closing a Must or a person's work
+  (no agent provenance line) but as shipped, any outward-facing change. Duplicates, shipped work,
+  expired Coulds and non-Must review findings close ungated, with a one-line reason.
 - **Check the code, not the ticket.** Before calling an item open or shipped, read the
-  code or tests it names. Work that already shipped is closed with the commit or PR as
-  evidence, not triaged.
+  code or tests it names; shipped work is closed, naming the PR, not triaged.
 - **Never remove `agent/from-outside`**, attended or not: list it for a person or the
   PM; close it only when told to (`<flow-root>/docs/intake.mdx`).
 - Tracker unavailable: say so and stop. Never fabricate an outcome.

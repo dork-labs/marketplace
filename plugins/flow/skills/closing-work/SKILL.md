@@ -9,31 +9,34 @@ description: The /flow engine's DONE stage — report completion on a work item,
 `node --experimental-strip-types "<flow-root>/scripts/flow.ts" <verb>`.
 
 DONE runs only **after the review gate approved** the work (a person or the reviewer
-agent; unattended, after the merge). It closes the item, files follow-ups, checks the
-project, cleans up.
+agent; unattended, after the merge).
 Links and project reads go through the adapter at `adapter.path` (`link`, `getProjects`,
 `getEligibleWork`, `getRelations`, and `completeProject` only when supported).
 
 ### 1. Identify the item
 
-The given identifier; else strong local context (the spec's provenance block, an item
-claimed this session); else ask. Read it: `flow show <id> --json`.
+The given identifier; else strong local context (the spec's provenance, this session's
+claim); else ask. Read it: `flow show <id> --json`.
 
 ### 2. Write the summary
 
-What was done; evidence scaled to the work (the VERIFY bundle); files changed and the
+What was done; evidence scaled to the work; files changed and the
 spec link; follow-ups; for a hypothesis, whether its criteria were met.
 
 ### 3. Close it
 
-`flow done <id> --summary-file <file> [--pr <url>] --json` posts the summary once, signed,
+**First:** each review Must this work filed needs a stacked PR, open (its id in `flow
+prs --json --no-behind`) or merged (linked in `flow show <its id> --json`); else work it
+first.
+Then `flow done <id> --summary-file <file> [--pr <url>] --json` posts the summary once, signed,
 sets `completed` with `agent/completed` (even after a merge closed it), and completes the
 run. Exit 4: run it again.
 
 ### 4. File follow-up work
 
 The item's type and `## On Completion` say what follows (a `type/hypothesis` gets a
-`type/monitor` holding its criteria). File each with:
+`type/monitor` holding its criteria). Review findings below a Must are never
+filed. File each with:
 
 ```bash
 flow create --title '<title>' --description-file .dork/flow/tmp/<key>.md \
@@ -42,12 +45,11 @@ flow create --title '<title>' --description-file .dork/flow/tmp/<key>.md \
 ```
 
 Always a type, a priority and a project (this item's), and a size; never an `agent/*`
-label. Write it as `<flow-root>/skills/capturing-work/SKILL.md` steps 3 and 4 say,
-`nearMatches` included. Small follow-ups from one item are **one** follow-up with a
-checklist, not one each. The `--key` makes a retry return the first item.
+label. Write it as `<flow-root>/skills/capturing-work/SKILL.md` steps 3 and 4 say.
+`--key` makes a retry return it; several planned items citing one PR: `--parent` the first.
 
 Then triage it right away (`<flow-root>/skills/triaging-work/SKILL.md`, Path B) by its
-bucket. A Should or Could stays in the backlog, unreadied. A Must is readied only if
+bucket. A Must is readied only if
 it has an `## On Completion` section and passes the six readiness rules
 (`<flow-root>/skills/grooming-backlog/SKILL.md`, phase 4 step 5); otherwise
 park it with one question. Note any items this one was
@@ -76,11 +78,11 @@ with open items never closes; if the adapter refuses, do not route around it.
 For a dedicated worktree (in `04-implementation.md`, or `git rev-parse --git-dir
 --git-common-dir` differ): remove it without asking only when its branch is merged, it
 has no uncommitted or untracked files, and nothing is unpushed.
-Otherwise leave it and say which condition failed. Leave it before removing
-it; prefer the harness's cleanup command. Unmerged: never promise to clean it "once it
-merges"; say once that a start-of-session sweep removes merged worktrees. A drain worker skips this.
+Otherwise leave it and say which condition failed. Before removing it, step out
+of it; prefer the harness's cleanup command. Unmerged: don't promise later cleanup; a
+start-of-session sweep removes merged worktrees. A drain worker skips this.
 
 ### 7. Report
 
-What closed, the follow-ups, and the pulse recommendation, items by the adapter's display
-convention. The repo holds the prose; the tracker holds pointers, state and conversation.
+What closed, the follow-ups and the pulse recommendation, in the adapter's display
+convention. Prose stays in the repo; the tracker holds pointers and state.
