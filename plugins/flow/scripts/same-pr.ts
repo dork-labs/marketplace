@@ -1,8 +1,9 @@
 /**
- * The same-PR filing guard `flow create` applies (DOR-4546's one-parent rule):
- * small follow-ups from one pull request go as checklist lines on one item,
- * not as one item each. A new item that cites a pull request an open item
- * filed within the last day already cites is refused, unless it is a Must.
+ * The same-PR filing guard `flow create` applies: a review finding is fixed in
+ * its pull request or noted as a `## Left out` line in its body, and only a
+ * Must that pull request can't fix is filed. A new item that cites a pull
+ * request an open item filed within the last day already cites is refused,
+ * unless it is a Must.
  *
  * Pure: the verb hands in the text, the open items and the clock.
  *

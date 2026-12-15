@@ -32,8 +32,8 @@ again after each fix commit.
 
 ## 3. Advisory review — only when `review.adversarial` is false
 
-A fresh reviewer reads the diff against the task and the project's standards. Advisory: a
-finding may stay outstanding if the PR body says so.
+A fresh reviewer reads the diff against the task and the project's standards. Advisory: unfixed
+findings are `## Left out` lines in the PR body.
 
 ## 4. Adversarial review — before the PR exists
 
@@ -58,7 +58,8 @@ skip it, saying so. No PR opens until it converges. Run it before the evidence.
   written any other way does not count.
 - Pool findings from all reviewers: **any blocking finding blocks unless rebutted.**
 - **Converge:** fix what is justified, rebut in writing what is wrong, re-review the new
-  diff, until a pass finds nothing blocking.
+  diff, until a pass finds nothing blocking. Unfixed non-blocking findings are `## Left out`
+  lines in the PR body; file only a Must this PR can't fix.
 - Record each pass: `flow journal record review --item <id> --round <n> --sha7 <sha>
 --verdict clean|changes`, with finding counts.
 - A fix made here invalidates step 2: re-run the gate before step 5.
@@ -105,9 +106,9 @@ A `"none"` capture has nothing to attach; say so.
 
 ### Provenance
 
-The signature is defined in [`<flow-root>/docs/provenance.md`](../../docs/provenance.md);
-do not redefine it here. Version 2 carries `harness`, `surface`, `account`, `chat`
-and (DorkOS only) `agent` and `space`; never `host`, `turn` or `instanceId`. Emit `agent:provenance`, never the legacy name `flow:provenance`.
+The signature is defined in [`<flow-root>/docs/provenance.md`](../../docs/provenance.md).
+Version 2 carries `harness`, `surface`, `account`, `chat`
+and (DorkOS only) `agent` and `space`; never `host`, `turn` or `instanceId`. Emit `agent:provenance`, never `flow:provenance`.
 
 **The signature itself is per-write: every body written outward carries it, every
 time.** The once-per-run cadence applies to **the PR-body stamp only**: its last line,
@@ -115,9 +116,8 @@ written here and not re-stamped on later pushes. The comment this stage posts
 carries its own signature like any other outward write, beside the identity `marker`.
 Add an `attachEvidence` link only for a resumable session URL.
 
-It must be valid JSON (spec §6). With no provenance from EXECUTE, stamp what this
-session knows (spec §5). If the repository is public, follow the spec's
-public-repository rules: cut the chat id to 8 characters and omit `host`.
+Valid JSON (spec §6). No provenance from EXECUTE: stamp what this session knows (spec
+§5). A public repository: cut the chat id to 8 characters and omit `host`.
 
 ### Closing form
 
@@ -149,4 +149,4 @@ The review gate is always checked. VERIFY never advances to DONE.
 No linked item or no tracker: skip the tracker steps and report the evidence inline.
 
 **Calibration.** VERIFY is an execution stage: the ambiguous middle proceeds on the best
-default and logs the assumption; the floor is still checked (`answeredBy`) via `needsInput`.
+default and logs the assumption; the floor is checked (`answeredBy`) via `needsInput`.

@@ -6,10 +6,11 @@ you until you **reinstall it** (Marketplace → flow → reinstall, or re-run yo
 
 ## 0.106.0
 
-**`flow create` now refuses a second follow-up from one pull request and points you to the item that already has it. Reinstall to get it.**
+**Review findings are no longer filed as items unless they are a Must the pull request can't fix. Reinstall to get it.**
 
-- When an open item filed in the last day already cites the same pull request (a link, `owner/name#123`, `PR #123` or `#123`), `flow create` files nothing. It names that item and asks you to add the new detail there as a checklist line. Small follow-ups from one review stay together on one item instead of becoming one item each.
-- A Must (`--priority 1` or `2`) still files as its own item, and so does an item captured from outside the team (`agent/from-outside`). Sub-items filed with `--parent` are never refused against their parent or each other, so breaking work into steps works as before.
+- When an open item filed in the last day already cites the same pull request (a link, `owner/name#123`, `PR #123` or `#123`), `flow create` files nothing. It names that item and tells you to fix the finding in that pull request or add a `## Left out` line to its body. Planned work that is not a finding files under the first item with `--parent`. The pull request template gains a `## Left out` section.
+- A Must (`--priority 1` or `2`) still files as its own item, and so does an item captured from outside the team (`agent/from-outside`). A Must that cites a pull request now needs a `## Why not in the PR` section, or `flow create` refuses it (exit 2); one that cites it only for context says so there in a line. Items from outside the team are exempt. Sub-items filed with `--parent` are never refused against their parent or each other, so breaking work into steps works as before.
+- `/flow:done` files only planned next work and Musts; it no longer files review findings as follow-ups. VERIFY's reviews put an unfixed finding in the pull request's `## Left out` section instead of filing it.
 - Scripts can tell this refusal apart: it exits 5 with `samePr` in the JSON, and its text starts `same PR:`.
 
 ## 0.105.0

@@ -55,7 +55,7 @@ confirms it.
 Most items are Should; if more than about one in five is a Must, the bar is too low. In
 doubt, the lower bucket. Urgent is only for something broken now (mainline red, an open
 security hole, data loss, a blocked user with no workaround). **Every triaged item has
-a project**; small follow-ups from one PR are one parent item with a checklist.
+a project**; a review finding below a Must is not an item at all.
 
 ## Path A — Intake
 

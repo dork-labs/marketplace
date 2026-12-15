@@ -54,8 +54,8 @@ and lands it in the tracker's intake state.
    again. **A `nearMatches` list** names open items with a near-matching
    title: read each. The same work: comment on it with what is new (`flow comment`)
    and report that instead of filing. Different work: run again with
-   `--not-duplicate-of <ids>` naming every one it listed. **A `samePr` item** shares a
-   pull request filed today: add a checklist line there (`flow comment`).
+   `--not-duplicate-of <ids>` naming every one it listed. **`samePr`**: file nothing;
+   fix it in that PR or add a `## Left out` line.
 
 5. **Report** `<identifier> - <title>`, its bucket, and that it awaits triage.
    When `created` is false, say it was already captured and show that item's
@@ -64,10 +64,9 @@ and lands it in the tracker's intake state.
 ## Guardrails
 
 - **Do not triage here**, and do not expand scope: one thought in, one idea out.
-- Capturing is cheap to undo: ask only for the one missing detail that blocks a
-  meaningful item.
-- **Small follow-ups from one review or one PR are one item** with a checklist,
-  not one item each.
+- Ask only for the one missing detail that blocks a meaningful item.
+- **A review finding is never captured** unless it is a Must its pull request
+  can't fix: fix it there or add a `## Left out` line.
 - **If `flow create` fails** (exit 3: this tracker cannot create items through
   flow; exit 4: the tracker is unreachable or lacks a label), surface its
   message plainly and stop. Never fabricate a capture, and never reach the tracker another way.

@@ -41,6 +41,6 @@ A genuine question for a person: write it to a file and run `flow report {{ident
 
 ## Guardrails
 
-- Stay in scope. Anything else you find goes in the checkpoint as a follow-up.
+- Stay in scope. Anything else you find goes in the checkpoint; only a Must is filed.
 - Never share a worktree with the reviewer or another worker.
 - Never merge, arm auto-merge, or disarm it yourself.

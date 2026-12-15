@@ -33,10 +33,12 @@
  *   and any items ruled out. One backlog pull per create.
  * - Then the same-PR guard (`same-pr.ts`): an item that cites a pull request
  *   an open item filed in the last day already cites is refused (exit 5,
- *   `samePr` in the JSON, a first text line starting `same PR:`). Its detail
- *   belongs on that item as a checklist line. A Must (priority 1 or 2) and an
- *   item labelled `agent/from-outside` file anyway; a `--parent` child is
- *   never refused against its parent or its siblings.
+ *   `samePr` in the JSON, a first text line starting `same PR:`). A review
+ *   finding is fixed in that pull request or a `## Left out` line in its body.
+ *   A Must (priority 1 or 2) and an item labelled `agent/from-outside` file
+ *   anyway; a `--parent` child is never refused against its parent or its
+ *   siblings. A Must that cites a pull request needs a `## Why not in the PR`
+ *   section (exit 2), so claiming Must is no free way past the guard.
  * - Signs the description with the project's identity marker and this
  *   session's provenance line, as `flow done` signs its summary.
  * - With `--key`, the description carries a `<!-- flow-create:key=<k> -->`
@@ -64,7 +66,8 @@ import { findConfigRoots } from '../config-files.ts';
 import { loadConfig } from '../config-load.ts';
 import { CAPTURE_TAG, nearMatches, titleWords, type NearMatch } from '../duplicate-title.ts';
 import { EXIT } from '../errors.ts';
-import { samePrMatches, type SamePrCandidate, type SamePrMatch } from '../same-pr.ts';
+import { prRefs, samePrMatches, type SamePrCandidate, type SamePrMatch } from '../same-pr.ts';
+import { hasWhyNotInPr } from '../sections.ts';
 import { requireCapabilities, requireContract } from '../tracker/load.ts';
 import type { Capability, NewItem } from '../tracker/types.ts';
 import { AGENT_FROM_OUTSIDE, labelGroup } from '../work-state.ts';
@@ -216,8 +219,10 @@ function samePrRefusal(matches: readonly SamePrMatch[]): VerbResult {
   const message =
     `same PR: ${first.identifier} - ${first.title} was filed in the last day from ${first.pr}` +
     `${others.length > 0 ? ` (so were ${others.join(', ')})` : ''}. ` +
-    `Add it to ${first.identifier} as a comment holding the checklist line (flow comment), ` +
-    `and file nothing. Only a Must (--priority 1 or 2) files as its own item. Nothing was filed.`;
+    `A review finding: fix it in that pull request or add a \`## Left out\` line to its body, ` +
+    `and file nothing. Only a Must that pull request can't fix files as its own item ` +
+    `(--priority 1 or 2, with a "## Why not in the PR" section). Planned work, not a ` +
+    `finding: file it with --parent ${first.identifier}. Nothing was filed.`;
   return {
     exitCode: EXIT.precondition,
     json: { ok: false, created: false, identifier: null, samePr: matches, message },
@@ -296,6 +301,19 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       project: stringFlag(ctx, 'for-project'),
     })
   );
+  // A Must that cites a pull request says why that pull request can't fix it;
+  // otherwise claiming Must would be a free way past the same-PR guard.
+  if (
+    (priority === 1 || priority === 2) &&
+    description !== undefined &&
+    !labels.includes(AGENT_FROM_OUTSIDE) &&
+    prRefs(`${title}\n${description}`).length > 0 &&
+    !hasWhyNotInPr(description)
+  ) {
+    problems.push(
+      `a "## Why not in the PR" section in the description: a Must that cites a pull request says why that pull request can't fix it`
+    );
+  }
   // An empty `problems` already means the description and project are set;
   // naming them here narrows their types.
   if (problems.length > 0 || description === undefined || project === undefined) {

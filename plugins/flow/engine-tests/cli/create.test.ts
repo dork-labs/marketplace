@@ -843,10 +843,12 @@ describe('flow create checks for a duplicate first (DOR-4546)', () => {
 
 describe('flow create refuses a second item from one pull request (DOR-4546)', () => {
   const FROM_PR = `From Security's review of #3590.\n\n${BODY}`;
+  /** A Must from that review, saying why #3590 can't fix it. */
+  const MUST_FROM_PR = `${FROM_PR}\n\n## Why not in the PR\n\nIt needs a change in the export service, which #3590 does not touch.`;
   const TITLE = 'Cap the export file at ten megabytes';
 
   it('refuses a Should that cites the PR of an item filed today, and points at that item', async () => {
-    // Purpose: the second follow-up from one PR becomes a checklist line, not an item.
+    // Purpose: a second non-Must finding from one PR is fixed there or noted as Left out, not filed.
     const t = tracker();
     const first = await flow(createArgs({ description: FROM_PR }), t);
     expect(first.code).toBe(EXIT.ok);
@@ -858,11 +860,12 @@ describe('flow create refuses a second item from one pull request (DOR-4546)', (
       samePr: [{ identifier: 'FAKE-1', pr: '#3590' }],
     });
     expect(String(second.json.message)).toContain(
-      'Add it to FAKE-1 as a comment holding the checklist line'
+      'fix it in that pull request or add a `## Left out` line to its body, and file nothing'
     );
     expect(t.fake.backlog.items).toHaveLength(1);
     const text = await flow(createArgs({ title: TITLE, description: FROM_PR }), t, false);
     expect(text.out.startsWith('same PR: FAKE-1 - ')).toBe(true);
+    expect(text.out).toContain('file it with --parent FAKE-1');
   });
 
   it('files a Must, an item from outside, and one whose PR item is over a day old', async () => {
@@ -871,7 +874,10 @@ describe('flow create refuses a second item from one pull request (DOR-4546)', (
     const t = tracker({
       items: [existing('FAKE-7', { description: 'Seen on #3590.', createdAt: recent })],
     });
-    const must = await flow(createArgs({ title: TITLE, description: FROM_PR, priority: '2' }), t);
+    const must = await flow(
+      createArgs({ title: TITLE, description: MUST_FROM_PR, priority: '2' }),
+      t
+    );
     expect(must.code).toBe(EXIT.ok);
     const outside = await flow(
       createArgs({ title: 'Export runs twice', description: FROM_PR }, [
@@ -890,6 +896,26 @@ describe('flow create refuses a second item from one pull request (DOR-4546)', (
     );
   });
 
+  it('refuses a Must that cites a pull request without saying why that PR cannot fix it', async () => {
+    // Purpose: claiming Must is not a free way past the same-PR guard.
+    const t = tracker({ items: [], failReads: 'the tracker must not be reached' });
+    const run = await flow(createArgs({ title: TITLE, description: FROM_PR, priority: '1' }), t);
+    expect(run.code).toBe(EXIT.usage);
+    expect(run.err).toContain('Why not in the PR');
+    expect(t.calls).toEqual([]);
+    // A Must that cites no pull request, or names one only inside code, needs no such section.
+    expect((await flow(createArgs({ priority: '2' }), tracker())).code).toBe(EXIT.ok);
+    const inCode = `Run \`git log --grep '#3590'\` to see it.\n\n${BODY}`;
+    expect((await flow(createArgs({ description: inCode, priority: '2' }), tracker())).code).toBe(
+      EXIT.ok
+    );
+    // A trailing question mark on the heading still counts.
+    const asked = `${FROM_PR}\n\n## Why not in the PR?\n\nIt needs another package.`;
+    expect(
+      (await flow(createArgs({ title: TITLE, description: asked, priority: '1' }), tracker())).code
+    ).toBe(EXIT.ok);
+  });
+
   it('refuses on --dry-run too', async () => {
     const recent = new Date(NOW.getTime() - 3600_000).toISOString();
     const t = tracker({
@@ -903,7 +929,7 @@ describe('flow create refuses a second item from one pull request (DOR-4546)', (
   it('files sub-items under one parent that all cite the PR (decompose)', async () => {
     // Purpose: children of one parent are the one-parent shape, never refused against each other.
     const t = tracker();
-    const parent = await flow(createArgs({ description: FROM_PR, priority: '2' }), t);
+    const parent = await flow(createArgs({ description: MUST_FROM_PR, priority: '2' }), t);
     expect(parent.code).toBe(EXIT.ok);
     for (const title of ['Cap the export at ten megabytes', 'Name the export file by month']) {
       const child = await flow(
