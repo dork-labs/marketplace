@@ -33,8 +33,8 @@ run. Exit 4: run it again.
 ### 4. File follow-up work
 
 The item's type and `## On Completion` say what follows (a `type/hypothesis` gets a
-`type/monitor` holding its criteria). Never file a review finding below a Must; it was
-fixed or is a `## Left out` line. File each with:
+`type/monitor` holding its criteria). Review findings below a Must are never
+filed. File each with:
 
 ```bash
 flow create --title '<title>' --description-file .dork/flow/tmp/<key>.md \
@@ -42,7 +42,8 @@ flow create --title '<title>' --description-file .dork/flow/tmp/<key>.md \
   --for-project '<project>' --key <id>-followup-<slug> --json
 ```
 
-This item's project; never an `agent/*` label. Write it as `<flow-root>/skills/capturing-work/SKILL.md` steps 3 and 4 say.
+Always a type, a priority and a project (this item's), and a size; never an `agent/*`
+label. Write it as `<flow-root>/skills/capturing-work/SKILL.md` steps 3 and 4 say.
 `--key` makes a retry return it; several planned items citing one PR: `--parent` the first.
 
 Then triage it right away (`<flow-root>/skills/triaging-work/SKILL.md`, Path B) by its
