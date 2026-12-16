@@ -31,6 +31,12 @@ adds a journal line, `flow selftest`, `flow retro` and `flow inbox` save their r
 
 `tracker:read` means your tracker adapter's reads: allow the read calls its `SKILL.md` makes.
 
+In DorkOS, `flow-triage` also asks for its Linear reads by name, in its schedule's
+`connector-reads`. The schedule's card shows each one with your own Linear account and the exact
+action, and you approve them there. DorkOS runs approved reads only for a schedule set to Never ask,
+and flow doesn't read Linear through your DorkOS connected apps yet, so triage keeps its mode. Today flow reads Linear through its own
+`flow snapshot` and `flow intake` commands, so allow those as above.
+
 ## What still stops for you
 
 Reads are only half of most runs. Every write still asks, so with only these reads allowed:

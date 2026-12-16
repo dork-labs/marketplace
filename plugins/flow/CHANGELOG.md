@@ -4,6 +4,13 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.107.0
+
+**The daily triage asks DorkOS for its Linear reads by name. Reinstall to get it.**
+
+- `flow-triage` lists the Linear reads it uses in its schedule's `connector-reads`. Its permission setting doesn't change. In DorkOS, the schedule's card shows each read with your own Linear account and the exact action, and you approve them there. Older DorkOS versions ignore the list.
+- Nothing reads Linear through DorkOS's connected apps yet: triage still reads it through `flow snapshot` and `flow intake`, so allow those as before (`docs/refused-tools.mdx`).
+
 ## 0.106.0
 
 **Review findings are no longer filed as items unless they are a Must the pull request can't fix. Reinstall to get it.**
