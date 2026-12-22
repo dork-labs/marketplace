@@ -85,7 +85,7 @@ WorkItem {
 }
 ```
 
-- `stateCategory` is matched on category, never on display name. State `type` maps to itself; `triage` maps to `backlog`; `duplicate` is closed, so it maps to `canceled` and stays out of `flow snapshot`. Any other type cannot be represented: `flow snapshot` drops it and warns, and a groom routes it out.
+- `stateCategory` is matched on category, never on display name. State `type` maps to itself; `triage` to `backlog`; `duplicate` (closed) to `canceled`. `flow snapshot` drops an unknown type with a warning.
 - An untriaged item is held out of dispatch by its missing `agent/ready`, not its category. TRIAGE and DECOMPOSE apply `agent/ready`.
 - Labels arrive as bare leaves with a `parent` group; re-namespace to `parent/name` (`ready` → `agent/ready`), or dispatch silently misses them.
 - Compare `size` by ordinal only, never to the threshold word: `sizeOrdinal(8)` and `sizeOrdinal("xl")` are both `4`. Missing is neutral and never promotes.
