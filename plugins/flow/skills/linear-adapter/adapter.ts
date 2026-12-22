@@ -132,8 +132,11 @@ const RELATION_FIELDS = `relations { nodes { type relatedIssue { identifier } } 
   inverseRelations { nodes { type issue { identifier } } }
   children { nodes { identifier } }`;
 
-/** Open issues of the team: every category but completed and canceled. */
-const OPEN_FILTER = `filter: { state: { type: { nin: ["completed", "canceled"] } } }`;
+/** Linear's closed state types. `duplicate` is closed too: flow reads it as canceled. */
+const CLOSED_STATE_TYPES: readonly string[] = ['completed', 'canceled', 'duplicate'];
+
+/** Open issues of the team: every state type but the closed ones. */
+const OPEN_FILTER = `filter: { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }`;
 
 /** Snapshot pull 1: core fields of every open issue, paged at {@link CORE_PAGE_SIZE}. */
 export const SNAPSHOT_CORE_QUERY = `query FlowSnapshotCore($teamId: String!, $first: Int!, $after: String) {
@@ -171,7 +174,7 @@ export const PANEL_BASELINE_MAX_PAGES = 40;
 /** Snapshot pull 3: closed issues as titles, paged at {@link CLOSED_PAGE_SIZE}. */
 export const SNAPSHOT_CLOSED_QUERY = `query FlowSnapshotClosed($teamId: String!, $first: Int!, $after: String) {
   team(id: $teamId) {
-    issues(first: $first, after: $after, filter: { state: { type: { in: ["completed", "canceled"] } } }) {
+    issues(first: $first, after: $after, filter: { state: { type: { in: ["completed", "canceled", "duplicate"] } } }) {
       pageInfo { hasNextPage endCursor }
       nodes { identifier title state { type } completedAt canceledAt }
     }
@@ -631,8 +634,9 @@ interface Team {
 
 /**
  * Map a Linear state type to a flow state category: the five categories map to
- * themselves, `triage` (the un-triaged holding state) to `backlog`, and
- * anything else (`duplicate`) to `null`, which flow cannot represent.
+ * themselves, `triage` (the un-triaged holding state) to `backlog`,
+ * `duplicate` (closed as a duplicate) to `canceled`, and any other type to
+ * `null`, which flow cannot represent.
  *
  * @param type - Linear's `state.type`.
  * @returns The category, or `null`.
@@ -647,6 +651,8 @@ export function stateCategoryOf(type: unknown): StateCategory | null {
     case 'completed':
     case 'canceled':
       return type;
+    case 'duplicate':
+      return 'canceled';
     default:
       return null;
   }
@@ -743,7 +749,7 @@ export function normalizeRelations(
  * @param node - The issue's core fields.
  * @param relations - Its relation graph, when read.
  * @param project - Its project, normalized, when known.
- * @returns The item, or `null` when its state cannot be represented (`duplicate`).
+ * @returns The item, or `null` when its state type is one flow does not know.
  */
 export function normalizeIssue(
   node: RawIssue,
@@ -1430,7 +1436,11 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
         `${unrepresentable.map((node) => node.identifier).join(', ')} ${unrepresentable.length === 1 ? 'is' : 'are'} in a Linear state flow cannot represent (${[...new Set(unrepresentable.map((node) => node.state?.type))].join(', ')}); a groom should move ${unrepresentable.length === 1 ? 'it' : 'them'} to a canceled or open state`
       );
     }
-    const open = core.filter((node) => stateCategoryOf(node.state?.type) !== null);
+    const open = core.filter(
+      (node) =>
+        stateCategoryOf(node.state?.type) !== null &&
+        !CLOSED_STATE_TYPES.includes(node.state?.type ?? '')
+    );
     const projectIds = [
       ...new Set(open.flatMap((node) => (node.project?.id ? [node.project.id] : []))),
     ];
@@ -1689,7 +1699,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
                 node.labels.nodes.length >= LABEL_PAGE
               )
                 throw new TrackerError('Incomplete panel item.');
-              if (node.archivedAt || ['completed', 'canceled'].includes(node.state.type))
+              if (node.archivedAt || CLOSED_STATE_TYPES.includes(node.state.type))
                 items.delete(node.identifier);
               else {
                 const item = normalizeIssue(
