@@ -1550,6 +1550,15 @@ describe('checkRunAt through the real forge', () => {
       [runOf(1, 'completed', 'success', SHA, 10), runOf(2, 'completed', 'success', SHA, 11)],
       [workflowOf(10, '.github/workflows/pr-gates.yml')],
     ],
+    [
+      // Security's S1: a file named like the real one plus `@…` is another file.
+      'a workflow file named pr-gates.yml@x.yml',
+      [runOf(1, 'completed', 'success', SHA, 10), runOf(2, 'completed', 'success', SHA, 11)],
+      [
+        workflowOf(10, '.github/workflows/pr-gates.yml'),
+        workflowOf(11, '.github/workflows/pr-gates.yml@x.yml'),
+      ],
+    ],
   ] as const)('%s: ambiguous, even when green', async (_name, lines, workflows) => {
     expect(
       await forgeAnswering([...lines], 0, [...workflows]).forge.checkRunAt!(SHA, 'pr-gates')
@@ -1569,6 +1578,31 @@ describe('checkRunAt through the real forge', () => {
       /check run/
     );
     await expect(forgeAnswering([], 1).forge.checkRunAt!(SHA, 'pr-gates')).rejects.toThrow(/502/);
+  });
+
+  it('fails when the check runs read but the workflow runs do not', async () => {
+    let calls = 0;
+    const forge = createGithubForge({
+      target: { host: 'github.com', repo: 'acme/app' },
+      now: () => new Date(0),
+      runProcess: async () => {
+        calls += 1;
+        return calls === 1
+          ? {
+              code: 0,
+              stderr: '',
+              stdout: [
+                runOf(1, 'completed', 'success', SHA, 10),
+                runOf(2, 'completed', 'success', SHA, 11),
+              ]
+                .map((l) => JSON.stringify(l))
+                .join('\n'),
+            }
+          : { code: 1, stderr: 'HTTP 502', stdout: '' };
+      },
+    });
+    // The guard turns the throw into an unread check: security-check-missing.
+    await expect(forge.checkRunAt!(SHA, 'pr-gates')).rejects.toThrow(/502/);
   });
 });
 

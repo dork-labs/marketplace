@@ -742,7 +742,9 @@ export function parseWorkflowSuites(out: string): Map<number, string> {
     if (run === undefined) throw new ForgeError('gh returned a workflow run flow cannot read');
     const path = str(run.path);
     if (typeof run.check_suite_id === 'number' && path !== undefined && path !== '') {
-      paths.set(run.check_suite_id, path.replace(/@.*$/, ''));
+      // Kept whole: the API path carries no `@ref`, and stripping one would
+      // fold `pr-gates.yml@x.yml` into `pr-gates.yml` (Security, Dec 22).
+      paths.set(run.check_suite_id, path);
     }
   }
   return paths;
