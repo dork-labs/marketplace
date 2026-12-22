@@ -3,9 +3,8 @@
  * needs, from the paths it touches. Pure.
  *
  * - **Security** is on every route. Nothing here ever takes it off: a `light`
- *   PR still gets Security's read, and the arm guard wants the security label
- *   before any arm but a person's approval (`arm-guard.ts`), which needs it
- *   only on a security path.
+ *   PR still gets Security's read, and the arm guard wants Security's check
+ *   green on the head before any arm (`arm-guard.ts`).
  * - **QA** is on unless the PR is `light`: every path it touches is a
  *   dependency manifest or lockfile, docs or copy, a test, or CI. Agent prose
  *   (`SKILL.md`, commands, `.claude/`) is behaviour, so it is never light.
@@ -98,13 +97,7 @@ export interface ReviewRoute {
   class: 'light' | 'standard';
   /** The steps the PR needs. `security` is always `true`. */
   steps: { security: true; qa: boolean; design: boolean };
-  /**
-   * Whether even a person's approval needs the security label to arm: the PR
-   * touches a security path, or its file list is unknown. Every other arm
-   * needs it regardless.
-   */
-  securityLabelRequired: boolean;
-  /** The security paths it touches; empty when the list is unknown (`securityLabelRequired` is then `true`). */
+  /** The security paths it touches; empty when the list is unknown. */
   securityPaths: string[];
   /** The design paths it touches. */
   designPaths: string[];
@@ -146,7 +139,6 @@ export function reviewRoute(files: readonly string[] | null, policy: RoutePolicy
     return {
       class: 'standard',
       steps: { security: true, qa: true, design: policy.designPaths.length > 0 },
-      securityLabelRequired: true,
       securityPaths: [],
       designPaths: [],
       heavy: [],
@@ -161,7 +153,6 @@ export function reviewRoute(files: readonly string[] | null, policy: RoutePolicy
   return {
     class: light ? 'light' : 'standard',
     steps: { security: true, qa: !light, design: designPaths.length > 0 },
-    securityLabelRequired: securityPaths.length > 0,
     securityPaths,
     designPaths,
     heavy,
@@ -180,5 +171,5 @@ export function describeRoute(route: ReviewRoute): string {
     ...(route.steps.qa ? ['QA'] : []),
     ...(route.steps.design ? ['design'] : []),
   ];
-  return `${route.class}: ${steps.join(', ')}${route.steps.qa ? '' : ' (no QA)'}${route.securityLabelRequired ? "; needs the security label to arm, even on a person's approval" : '; needs the security label for flow to arm it by itself'}`;
+  return `${route.class}: ${steps.join(', ')}${route.steps.qa ? '' : ' (no QA)'}; flow arms it once Security's check is green on its head`;
 }

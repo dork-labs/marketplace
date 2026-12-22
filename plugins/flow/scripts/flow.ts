@@ -231,7 +231,7 @@ export const VERBS: readonly VerbDefinition[] = [
     name: 'sweep',
     summary: 'Arm every open PR that is cleared but unarmed, through the arm guard.',
     description:
-      'For each open pull request that is not armed or queued: when every required check is green and the security label (and the QA and design labels its review route needs) were added after its current head was pushed, ask the arm guard and arm it at that head if the guard allows. Every PR it does not arm is listed with the reason. Never arms past the guard. It arms only when drain.armAutoMerge is on or --arm is passed; otherwise it says what it would arm. The drain runs it every pass. Exits 7 while flow is paused, unless --manual or --dry-run.',
+      'For each open pull request that is not armed or queued: when every required check is green and, if its review route has a QA step, a person added the QA label after its current head was pushed, ask the arm guard and arm it at that head if the guard allows (the guard also needs the land.securityCheck check green on that head). Every PR it does not arm is listed with the reason. Never arms past the guard. It arms only when drain.armAutoMerge is on or --arm is passed; otherwise it says what it would arm. The drain runs it every pass. Exits 7 while flow is paused, unless --manual or --dry-run.',
     common: ['project', 'manual', 'dry-run'],
     flags: [
       {
@@ -794,7 +794,7 @@ export const VERBS: readonly VerbDefinition[] = [
     description: [
       'Record a verdict at the review gate. Nothing is ever closed, released or reassigned.',
       '  --approve [--by person|reviewer-agent]',
-      '      Comment "Shipped" on the item, approve the PR (a person only, and not their own PR), and arm it to merge when gates.review.mergeOnApproval is on and the arm guard allows it (checks, head, base, fork, freeze, security label). A drain run whose land.preArm checks apply is armed by the drain once they pass (armHandedToDrain), and the drain also wants the security label on every PR; armRefused says when that is missing. A refusal still ships; armRefused in the JSON says why nothing was armed.',
+      '      Comment "Shipped" on the item, approve the PR (a person only, and not their own PR), and arm it to merge when gates.review.mergeOnApproval is on and the arm guard allows it (checks, head, base, fork, freeze, and the land.securityCheck check green on the head, default pr-gates). On a drain run, an arm that waits on land.preArm checks or on that check going green is handed to the drain (armHandedToDrain), which asks again each pass. A refusal still ships; armRefused in the JSON says why nothing was armed.',
       "      --by reviewer-agent needs a clean review recorded with the reviewer's token at the branch head, no failing check, review.adversarial on, and the project's Ship finished work setting past Ask me first.",
       '      With mergeOnApproval off every check must have passed. Checks still running: ships nothing, exits 5 with verdict "pending", and records the retry the drain re-checks. A PR no check reports on counts as passed after gates.review.noChecksPassAfterMinutes, when the base requires none.',
       '  --changes (--note <text> | --note-file <file>)',
@@ -944,7 +944,7 @@ export const VERBS: readonly VerbDefinition[] = [
     name: 'pr',
     summary: "Open a drain run's pull request after a clean review.",
     description:
-      "Open the run's pull request into origin's default branch. Refuses unless the latest review is CLEAN at the branch head on origin. Adds a provenance line to the body, and names the reviewer from land.reviewer (land.securityPaths.reviewer when it touches a security path or flow means to arm it) in a comment. With --arm, arms only when the arm guard allows it, leaving land.preArm checks to the drain, which arms it after they pass; a refusal leaves the PR open and unarmed, says why in armRefused, and the drain asks again. If a PR is already open for the branch, records it and exits 5.",
+      "Open the run's pull request into origin's default branch. Refuses unless the latest review is CLEAN at the branch head on origin. Adds a provenance line to the body, and names the reviewer from land.reviewer (land.securityPaths.reviewer when it touches a security path or flow means to arm it) in a comment. With --arm, arms only when the arm guard allows it (it needs the land.securityCheck check green on the head), leaving land.preArm checks to the drain, which arms it after they pass; a refusal leaves the PR open and unarmed, says why in armRefused, and the drain asks again. If a PR is already open for the branch, records it and exits 5.",
     common: ['project', 'session'],
     positionals: [
       { name: 'identifier', required: true, description: 'The work item, e.g. ACME-12.' },

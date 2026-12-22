@@ -4,6 +4,15 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.107.0
+
+**Reinstall Flow to receive this change.**
+
+- Flow arms a pull request only when Security's check is green on its exact head commit. The check is `pr-gates` unless you name another with `land.securityCheck` on your default branch. Missing, still running, red, or green only on an older commit: Flow doesn't arm it, and asks again on its next pass.
+- Flow no longer reads any label to decide an arm. The `security-reviewed` and `security-deep-reviewed` labels count for nothing, and `design-ok` never holds a pull request. The same rule applies to every arm: yours, a reviewer agent's, the drain's and `flow sweep`'s.
+- `land.securityPaths.label`, `land.securityPaths.labelOn`, `land.headBoundGate` and `review.designLabel` are ignored. An older config that sets them still loads. Security paths still choose who `flow pr` mentions and what the review before a PR covers.
+- `flow sweep` now asks only for the QA label, and only where a pull request's route has a QA step. `flow status` and the Flow panel no longer show the "Agents may merge their own PRs here" notice.
+
 ## 0.106.1
 
 **Reinstall Flow to receive this change.**

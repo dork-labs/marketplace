@@ -2,7 +2,7 @@
   "about": [
     "The decision cases for the two things in this repo that decide whether a pull request may be armed to merge by itself: scripts/should-arm-automerge.sh (the repo gate, a future merge-tail bot) and flow's arm guard (plugins/flow/scripts/land/arm-decision.ts, run by flow before it arms).",
     "Both suites run every row: scripts/test-should-arm-automerge.sh checks `gate`, plugins/flow/engine-tests/land/arm-decision.test.ts checks `guard`. A row with only one of them fails both suites, so a change to either rule has to say what the other does with the same pull request.",
-    "Each case is the `green` payload bent by one jq `mutation`, so a failure names the field. The two answers differ on purpose where the guard is not a bot: GitHub's auto-merge waits for pending checks and for mergeability on its own, so the guard lets those through, and it refuses things the repo gate never looks at (a moved head, a fork, a base other than the repository's default branch, a merge that would not squash, a release freeze, a security path without its label, or with a label added before the head arrived: `securityLabelledAt` against `headArrivedAt`, unless `headBoundGate` says the repo's own checks hold Security's sign-off to the current head; or a `review:deep` PR without a fresh `security-deep-reviewed`: `deepLabelledAt`). `securityLabelOnEveryPr` is what the guard sets on every arm but a person's approval: then every PR needs that label, security path or not. `why` says why the row exists."
+    "Each case is the `green` payload bent by one jq `mutation`, so a failure names the field. The two answers differ on purpose where the guard is not a bot: GitHub's auto-merge waits for pending checks and for mergeability on its own, so the guard lets those through, and it refuses things the repo gate never looks at (a moved head, a fork, a base other than the repository's default branch, a merge that would not squash, a release freeze, and Security's check not green on the head). `securityCheck` is Security's check as the guard read it on the head (`land.securityCheck`, `pr-gates` here): only `state: success` on exactly `headRefOid` lets the guard arm. The guard reads no label for Security's sign-off: not `security-reviewed`, not `security-deep-reviewed`, not `design-ok`. `why` says why the row exists."
   ],
   "green": {
     "number": 1,
@@ -14,27 +14,50 @@
     "labels": [],
     "unresolvedThreads": 0,
     "checks": [
-      { "name": "flow plugin", "bucket": "pass" },
-      { "name": "skills and manifests", "bucket": "pass" },
-      { "name": "script fixtures", "bucket": "pass" },
-      { "name": "some-optional-job", "bucket": "skipping" }
+      {
+        "name": "flow plugin",
+        "bucket": "pass"
+      },
+      {
+        "name": "skills and manifests",
+        "bucket": "pass"
+      },
+      {
+        "name": "script fixtures",
+        "bucket": "pass"
+      },
+      {
+        "name": "some-optional-job",
+        "bucket": "skipping"
+      }
     ],
     "headRefOid": "1111111111111111111111111111111111111111",
     "reviewedSha": "1111111111111111111111111111111111111111",
     "baseRefName": "main",
     "defaultBranch": "main",
     "isCrossRepository": false,
-    "requiredChecks": ["flow plugin", "skills and manifests", "script fixtures"],
+    "requiredChecks": [
+      "flow plugin",
+      "skills and manifests",
+      "script fixtures"
+    ],
     "files": ["plugins/flow/README.md"],
     "freeze": null,
-    "mergeSettings": { "queueMethod": "SQUASH", "squashAllowed": true, "allowedMethods": null },
-    "headArrivedAt": "2026-10-01T00:00:00Z",
-    "securityLabelledAt": null
+    "mergeSettings": {
+      "queueMethod": "SQUASH",
+      "squashAllowed": true,
+      "allowedMethods": null
+    },
+    "securityCheck": {
+      "name": "pr-gates",
+      "headSha": "1111111111111111111111111111111111111111",
+      "state": "success"
+    }
   },
   "guardPolicy": {
     "securityGlobs": ["scripts/release/**"],
     "securityPattern": null,
-    "securityLabel": "security-reviewed"
+    "securityCheck": "pr-gates"
   },
   "cases": [
     {
@@ -44,10 +67,24 @@
       "guard": "ARM",
       "why": "The one shape both arm. If it regresses to a refusal, nothing ever merges by itself."
     },
-
-    { "name": "closed", "mutation": ".state = \"CLOSED\"", "gate": "SKIP not-open", "guard": "REFUSE not-open" },
-    { "name": "merged", "mutation": ".state = \"MERGED\"", "gate": "SKIP not-open", "guard": "REFUSE not-open" },
-    { "name": "draft", "mutation": ".isDraft = true", "gate": "SKIP draft", "guard": "REFUSE draft" },
+    {
+      "name": "closed",
+      "mutation": ".state = \"CLOSED\"",
+      "gate": "SKIP not-open",
+      "guard": "REFUSE not-open"
+    },
+    {
+      "name": "merged",
+      "mutation": ".state = \"MERGED\"",
+      "gate": "SKIP not-open",
+      "guard": "REFUSE not-open"
+    },
+    {
+      "name": "draft",
+      "mutation": ".isDraft = true",
+      "gate": "SKIP draft",
+      "guard": "REFUSE draft"
+    },
     {
       "name": "already armed",
       "mutation": ".autoMergeRequest = {\"enabledAt\": \"now\"}",
@@ -68,7 +105,6 @@
       "gate": "SKIP already-armed",
       "guard": "ARM"
     },
-
     {
       "name": "hold label (object)",
       "mutation": ".labels = [{\"name\": \"hold\"}]",
@@ -76,12 +112,36 @@
       "guard": "REFUSE held-by-label",
       "why": "A hold label outranks every green signal, in both payload shapes gh produces."
     },
-    { "name": "hold label (string)", "mutation": ".labels = [\"do-not-merge\"]", "gate": "SKIP held-by-label", "guard": "REFUSE held-by-label" },
-    { "name": "hold label (mixed case)", "mutation": ".labels = [{\"name\": \"WIP\"}]", "gate": "SKIP held-by-label", "guard": "REFUSE held-by-label" },
-    { "name": "hold label (spaced)", "mutation": ".labels = [{\"name\": \"Do Not Merge\"}]", "gate": "SKIP held-by-label", "guard": "REFUSE held-by-label" },
-    { "name": "hold among others", "mutation": ".labels = [{\"name\": \"bug\"}, {\"name\": \"blocked\"}]", "gate": "SKIP held-by-label", "guard": "REFUSE held-by-label" },
-    { "name": "unrelated label is fine", "mutation": ".labels = [{\"name\": \"review:light\"}]", "gate": "ARM", "guard": "ARM" },
-
+    {
+      "name": "hold label (string)",
+      "mutation": ".labels = [\"do-not-merge\"]",
+      "gate": "SKIP held-by-label",
+      "guard": "REFUSE held-by-label"
+    },
+    {
+      "name": "hold label (mixed case)",
+      "mutation": ".labels = [{\"name\": \"WIP\"}]",
+      "gate": "SKIP held-by-label",
+      "guard": "REFUSE held-by-label"
+    },
+    {
+      "name": "hold label (spaced)",
+      "mutation": ".labels = [{\"name\": \"Do Not Merge\"}]",
+      "gate": "SKIP held-by-label",
+      "guard": "REFUSE held-by-label"
+    },
+    {
+      "name": "hold among others",
+      "mutation": ".labels = [{\"name\": \"bug\"}, {\"name\": \"blocked\"}]",
+      "gate": "SKIP held-by-label",
+      "guard": "REFUSE held-by-label"
+    },
+    {
+      "name": "unrelated label is fine",
+      "mutation": ".labels = [{\"name\": \"review:light\"}]",
+      "gate": "ARM",
+      "guard": "ARM"
+    },
     {
       "name": "conflicting",
       "mutation": ".mergeStateStatus = \"DIRTY\"",
@@ -96,9 +156,18 @@
       "guard": "ARM",
       "why": "GitHub works mergeability out itself before an auto-merge fires."
     },
-    { "name": "mergeability absent", "mutation": "del(.mergeStateStatus)", "gate": "SKIP mergeability-unknown", "guard": "ARM" },
-
-    { "name": "changes requested", "mutation": ".reviewDecision = \"CHANGES_REQUESTED\"", "gate": "SKIP changes-requested", "guard": "REFUSE changes-requested" },
+    {
+      "name": "mergeability absent",
+      "mutation": "del(.mergeStateStatus)",
+      "gate": "SKIP mergeability-unknown",
+      "guard": "ARM"
+    },
+    {
+      "name": "changes requested",
+      "mutation": ".reviewDecision = \"CHANGES_REQUESTED\"",
+      "gate": "SKIP changes-requested",
+      "guard": "REFUSE changes-requested"
+    },
     {
       "name": "unresolved threads",
       "mutation": ".unresolvedThreads = 3",
@@ -106,8 +175,12 @@
       "guard": "ARM",
       "why": "The guard reads no review threads. A ruleset that requires resolved conversations still blocks the merge."
     },
-    { "name": "no review decision yet", "mutation": ".reviewDecision = \"\"", "gate": "ARM", "guard": "ARM" },
-
+    {
+      "name": "no review decision yet",
+      "mutation": ".reviewDecision = \"\"",
+      "gate": "ARM",
+      "guard": "ARM"
+    },
     {
       "name": "a failing check",
       "mutation": ".checks[0].bucket = \"fail\"",
@@ -115,7 +188,12 @@
       "guard": "REFUSE failing-checks",
       "why": "Security condition 1: a red required check refuses."
     },
-    { "name": "a cancelled check", "mutation": ".checks[0].bucket = \"cancel\"", "gate": "SKIP cancelled-checks", "guard": "REFUSE failing-checks" },
+    {
+      "name": "a cancelled check",
+      "mutation": ".checks[0].bucket = \"cancel\"",
+      "gate": "SKIP cancelled-checks",
+      "guard": "REFUSE failing-checks"
+    },
     {
       "name": "a check still running",
       "mutation": ".checks[0].bucket = \"pending\"",
@@ -130,8 +208,18 @@
       "guard": "ARM",
       "why": "Required checks that have not reported yet are pending, and pending passes the guard."
     },
-    { "name": "all checks skipped", "mutation": ".checks = [{\"name\":\"a\",\"bucket\":\"skipping\"}]", "gate": "ARM", "guard": "ARM" },
-    { "name": "fail outranks pending", "mutation": ".checks[0].bucket = \"fail\" | .checks[1].bucket = \"pending\"", "gate": "SKIP failing-checks", "guard": "REFUSE failing-checks" },
+    {
+      "name": "all checks skipped",
+      "mutation": ".checks = [{\"name\":\"a\",\"bucket\":\"skipping\"}]",
+      "gate": "ARM",
+      "guard": "ARM"
+    },
+    {
+      "name": "fail outranks pending",
+      "mutation": ".checks[0].bucket = \"fail\" | .checks[1].bucket = \"pending\"",
+      "gate": "SKIP failing-checks",
+      "guard": "REFUSE failing-checks"
+    },
     {
       "name": "a red check that is not required",
       "mutation": ".checks += [{\"name\": \"optional-lint\", \"bucket\": \"fail\"}]",
@@ -146,8 +234,12 @@
       "guard": "REFUSE failing-checks",
       "why": "When the forge cannot say which checks are required, every check counts as required."
     },
-    { "name": "a red check, required list absent", "mutation": "del(.requiredChecks) | .checks[3].bucket = \"fail\"", "gate": "SKIP failing-checks", "guard": "REFUSE failing-checks" },
-
+    {
+      "name": "a red check, required list absent",
+      "mutation": "del(.requiredChecks) | .checks[3].bucket = \"fail\"",
+      "gate": "SKIP failing-checks",
+      "guard": "REFUSE failing-checks"
+    },
     {
       "name": "hold outranks failure",
       "mutation": ".labels = [{\"name\": \"hold\"}] | .checks[0].bucket = \"fail\"",
@@ -155,7 +247,6 @@
       "guard": "REFUSE held-by-label",
       "why": "A held PR that is also broken reports the hold, so the person sees the human signal first."
     },
-
     {
       "name": "head moved after the review",
       "mutation": ".headRefOid = \"2222222222222222222222222222222222222222\"",
@@ -163,8 +254,18 @@
       "guard": "REFUSE head-moved",
       "why": "Security condition 2: the head at arm time must be the reviewed commit."
     },
-    { "name": "head differs only in case", "mutation": ".headRefOid = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" | .reviewedSha = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"", "gate": "ARM", "guard": "ARM" },
-    { "name": "no reviewed commit recorded", "mutation": "del(.reviewedSha)", "gate": "ARM", "guard": "REFUSE unreviewed" },
+    {
+      "name": "head differs only in case",
+      "mutation": ".headRefOid = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" | .reviewedSha = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" | .securityCheck.headSha = .headRefOid",
+      "gate": "ARM",
+      "guard": "ARM"
+    },
+    {
+      "name": "no reviewed commit recorded",
+      "mutation": "del(.reviewedSha)",
+      "gate": "ARM",
+      "guard": "REFUSE unreviewed"
+    },
     {
       "name": "reviewed commit is a short SHA",
       "mutation": ".reviewedSha = \"1111111\"",
@@ -172,8 +273,12 @@
       "guard": "REFUSE unreviewed",
       "why": "A 7-character prefix can be matched by a different commit, so only a full SHA counts as the reviewed commit."
     },
-    { "name": "head unreadable", "mutation": "del(.headRefOid)", "gate": "ARM", "guard": "REFUSE head-moved" },
-
+    {
+      "name": "head unreadable",
+      "mutation": "del(.headRefOid)",
+      "gate": "ARM",
+      "guard": "REFUSE head-moved"
+    },
     {
       "name": "base is not main",
       "mutation": ".baseRefName = \"release\"",
@@ -181,7 +286,12 @@
       "guard": "REFUSE base-not-default",
       "why": "Security condition 3: a PR merges only into the repository's default branch."
     },
-    { "name": "base unreadable", "mutation": "del(.baseRefName)", "gate": "ARM", "guard": "REFUSE base-not-default" },
+    {
+      "name": "base unreadable",
+      "mutation": "del(.baseRefName)",
+      "gate": "ARM",
+      "guard": "REFUSE base-not-default"
+    },
     {
       "name": "stacked PR into its parent branch",
       "mutation": ".baseRefName = \"feature/parent-layer\"",
@@ -196,11 +306,30 @@
       "guard": "ARM",
       "why": "Every team: the base that arms is the repository's default branch, whatever it is called."
     },
-    { "name": "main when the default branch is another", "mutation": ".defaultBranch = \"trunk\"", "gate": "ARM", "guard": "REFUSE base-not-default" },
-    { "name": "default branch unreadable", "mutation": "del(.defaultBranch)", "gate": "ARM", "guard": "REFUSE base-not-default" },
-    { "name": "default branch empty", "mutation": ".defaultBranch = \"\" | .baseRefName = \"\"", "gate": "ARM", "guard": "REFUSE base-not-default" },
-    { "name": "base differs from the default only in case", "mutation": ".baseRefName = \"Main\"", "gate": "ARM", "guard": "REFUSE base-not-default" },
-
+    {
+      "name": "main when the default branch is another",
+      "mutation": ".defaultBranch = \"trunk\"",
+      "gate": "ARM",
+      "guard": "REFUSE base-not-default"
+    },
+    {
+      "name": "default branch unreadable",
+      "mutation": "del(.defaultBranch)",
+      "gate": "ARM",
+      "guard": "REFUSE base-not-default"
+    },
+    {
+      "name": "default branch empty",
+      "mutation": ".defaultBranch = \"\" | .baseRefName = \"\"",
+      "gate": "ARM",
+      "guard": "REFUSE base-not-default"
+    },
+    {
+      "name": "base differs from the default only in case",
+      "mutation": ".baseRefName = \"Main\"",
+      "gate": "ARM",
+      "guard": "REFUSE base-not-default"
+    },
     {
       "name": "no merge queue, squash allowed",
       "mutation": ".mergeSettings.queueMethod = null",
@@ -215,10 +344,30 @@
       "guard": "REFUSE not-squash",
       "why": "The queue sets the method, and the post-merge squash check needs a squash (DOR-3256)."
     },
-    { "name": "merge queue rebases", "mutation": ".mergeSettings.queueMethod = \"REBASE\"", "gate": "ARM", "guard": "REFUSE not-squash" },
-    { "name": "merge queue method in lower case", "mutation": ".mergeSettings.queueMethod = \"squash\"", "gate": "ARM", "guard": "ARM" },
-    { "name": "merge queue method unreadable", "mutation": "del(.mergeSettings.queueMethod)", "gate": "ARM", "guard": "REFUSE not-squash" },
-    { "name": "merge queue method empty", "mutation": ".mergeSettings.queueMethod = \"\"", "gate": "ARM", "guard": "REFUSE not-squash" },
+    {
+      "name": "merge queue rebases",
+      "mutation": ".mergeSettings.queueMethod = \"REBASE\"",
+      "gate": "ARM",
+      "guard": "REFUSE not-squash"
+    },
+    {
+      "name": "merge queue method in lower case",
+      "mutation": ".mergeSettings.queueMethod = \"squash\"",
+      "gate": "ARM",
+      "guard": "ARM"
+    },
+    {
+      "name": "merge queue method unreadable",
+      "mutation": "del(.mergeSettings.queueMethod)",
+      "gate": "ARM",
+      "guard": "REFUSE not-squash"
+    },
+    {
+      "name": "merge queue method empty",
+      "mutation": ".mergeSettings.queueMethod = \"\"",
+      "gate": "ARM",
+      "guard": "REFUSE not-squash"
+    },
     {
       "name": "no merge queue, squash turned off",
       "mutation": ".mergeSettings.queueMethod = null | .mergeSettings.squashAllowed = false",
@@ -226,7 +375,12 @@
       "guard": "REFUSE not-squash",
       "why": "The repository refuses squash merges, so --squash would never land."
     },
-    { "name": "no merge queue, squash setting unreadable", "mutation": ".mergeSettings.queueMethod = null | .mergeSettings.squashAllowed = null", "gate": "ARM", "guard": "REFUSE not-squash" },
+    {
+      "name": "no merge queue, squash setting unreadable",
+      "mutation": ".mergeSettings.queueMethod = null | .mergeSettings.squashAllowed = null",
+      "gate": "ARM",
+      "guard": "REFUSE not-squash"
+    },
     {
       "name": "no merge queue, a ruleset forbids squash",
       "mutation": ".mergeSettings.queueMethod = null | .mergeSettings.allowedMethods = [\"merge\", \"rebase\"]",
@@ -234,262 +388,184 @@
       "guard": "REFUSE not-squash",
       "why": "A ruleset's allowed merge methods hold over the repository setting."
     },
-    { "name": "no merge queue, a ruleset allows squash", "mutation": ".mergeSettings.queueMethod = null | .mergeSettings.allowedMethods = [\"squash\"]", "gate": "ARM", "guard": "ARM" },
-    { "name": "no merge queue, a ruleset allows nothing", "mutation": ".mergeSettings.queueMethod = null | .mergeSettings.allowedMethods = []", "gate": "ARM", "guard": "REFUSE not-squash" },
-    { "name": "merge settings unreadable", "mutation": "del(.mergeSettings)", "gate": "ARM", "guard": "REFUSE not-squash" },
-    { "name": "merge settings not an object", "mutation": ".mergeSettings = \"SQUASH\"", "gate": "ARM", "guard": "REFUSE not-squash" },
-
     {
-      "name": "security path without the label",
-      "mutation": ".files += [\"scripts/release/publish.sh\"]",
-      "gate": "ARM",
-      "guard": "REFUSE security-path-unlabelled",
-      "why": "Security condition 4, from the repo's own list (guardPolicy.securityGlobs here)."
-    },
-    {
-      "name": "every-PR rule: no security path, no label",
-      "mutation": ".securityLabelOnEveryPr = true",
-      "gate": "ARM",
-      "guard": "REFUSE security-label-missing",
-      "why": "An agent's arm (flow pr --arm, flow sweep, the drain's re-arm, a reviewer agent's approval) needs Security's label on every PR, whatever it touches (DOR-3724). The gate never reads the label; the security gate's status does."
-    },
-    {
-      "name": "every-PR rule: label added after the head arrived",
-      "mutation": ".securityLabelOnEveryPr = true | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\"",
+      "name": "no merge queue, a ruleset allows squash",
+      "mutation": ".mergeSettings.queueMethod = null | .mergeSettings.allowedMethods = [\"squash\"]",
       "gate": "ARM",
       "guard": "ARM"
     },
     {
-      "name": "every-PR rule: label older than the head",
-      "mutation": ".securityLabelOnEveryPr = true | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"",
+      "name": "no merge queue, a ruleset allows nothing",
+      "mutation": ".mergeSettings.queueMethod = null | .mergeSettings.allowedMethods = []",
       "gate": "ARM",
-      "guard": "REFUSE security-label-stale"
+      "guard": "REFUSE not-squash"
     },
     {
-      "name": "every-PR rule: label added as the head arrived",
-      "mutation": ".securityLabelOnEveryPr = true | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = .headArrivedAt",
+      "name": "merge settings unreadable",
+      "mutation": "del(.mergeSettings)",
       "gate": "ARM",
-      "guard": "REFUSE security-label-stale"
+      "guard": "REFUSE not-squash"
     },
     {
-      "name": "every-PR rule: label time unknown",
-      "mutation": ".securityLabelOnEveryPr = true | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = null",
+      "name": "merge settings not an object",
+      "mutation": ".mergeSettings = \"SQUASH\"",
       "gate": "ARM",
-      "guard": "REFUSE security-label-unverified",
-      "why": "No time is also what flow reads when the newest add was not a person's."
+      "guard": "REFUSE not-squash"
     },
     {
-      "name": "every-PR rule: head arrival unknown",
-      "mutation": ".securityLabelOnEveryPr = true | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .headArrivedAt = null",
+      "name": "Security's check missing on the head",
+      "mutation": "del(.securityCheck)",
       "gate": "ARM",
-      "guard": "REFUSE security-label-unverified"
+      "guard": "REFUSE security-check-missing",
+      "why": "No read of Security's check is no sign-off."
     },
     {
-      "name": "every-PR rule: file list unknown, no label",
-      "mutation": ".securityLabelOnEveryPr = true | .files = null",
+      "name": "Security's check unreadable",
+      "mutation": "(.securityCheck = null)",
       "gate": "ARM",
-      "guard": "REFUSE security-label-missing"
+      "guard": "REFUSE security-check-missing",
+      "why": "The forge could not read it: fail closed."
     },
     {
-      "name": "review:deep, no deep label",
-      "mutation": ".securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"review:deep\"}]",
+      "name": "Security's check never reported",
+      "mutation": "(.securityCheck.state = \"missing\")",
       "gate": "ARM",
-      "guard": "REFUSE security-label-missing",
-      "why": "DOR-3766: review:deep asks for Security's deep review, so the arm waits for its label. The gate itself goes by paths."
+      "guard": "REFUSE security-check-missing",
+      "why": "The check has not run on this commit at all."
     },
     {
-      "name": "review:deep, fresh deep label",
-      "mutation": ".securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-10-02T00:00:00Z\"",
+      "name": "Security's check state absent",
+      "mutation": "del(.securityCheck.state)",
       "gate": "ARM",
-      "guard": "ARM"
+      "guard": "REFUSE security-check-missing",
+      "why": "A read with no state is no sign-off."
     },
     {
-      "name": "review:deep, deep label older than the head",
-      "mutation": ".securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-09-30T00:00:00Z\"",
+      "name": "a different check was read",
+      "mutation": "(.securityCheck.name = \"security-review\")",
       "gate": "ARM",
-      "guard": "REFUSE security-label-stale"
+      "guard": "REFUSE security-check-missing",
+      "why": "Only the configured check counts; another green check is not Security's."
     },
     {
-      "name": "review:deep, deep label added as the head arrived",
-      "mutation": ".securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = .headArrivedAt",
+      "name": "Security's check still running",
+      "mutation": "(.securityCheck.state = \"pending\")",
       "gate": "ARM",
-      "guard": "REFUSE security-label-stale"
+      "guard": "REFUSE security-check-pending",
+      "why": "Unlike other checks, a pending sign-off refuses: flow arms only on a sign-off it has seen."
     },
     {
-      "name": "review:deep, deep label time unknown",
-      "mutation": ".securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = null",
+      "name": "Security's check red",
+      "mutation": "(.securityCheck.state = \"failure\")",
       "gate": "ARM",
-      "guard": "REFUSE security-label-unverified",
-      "why": "The read found no person's add: a bot's add, or a failed read."
+      "guard": "REFUSE security-check-failed",
+      "why": "pr-gates fails while Security's sign-off is missing at the head."
     },
     {
-      "name": "review:deep, head arrival unknown",
-      "mutation": ".securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-10-02T00:00:00Z\" | .headArrivedAt = null",
+      "name": "Security's check in an unknown state",
+      "mutation": "(.securityCheck.state = \"neutral\")",
       "gate": "ARM",
-      "guard": "REFUSE security-label-unverified"
+      "guard": "REFUSE security-check-failed",
+      "why": "Anything but success refuses."
     },
     {
-      "name": "review:deep, security label stale, deep label fresh",
-      "mutation": ".securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-09-30T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-10-02T00:00:00Z\"",
+      "name": "Security's check green on an older head only",
+      "mutation": "(.securityCheck.headSha = \"2222222222222222222222222222222222222222\")",
       "gate": "ARM",
-      "guard": "REFUSE security-label-stale",
-      "why": "The deep label adds to the security label and never stands in for it."
+      "guard": "REFUSE security-check-stale",
+      "why": "A sign-off on an older commit never covers a newer head."
     },
     {
-      "name": "deep label alone, no security label",
-      "mutation": ".securityLabelOnEveryPr = true | .labels = [{\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-10-02T00:00:00Z\"",
+      "name": "Security's check read with no commit",
+      "mutation": "del(.securityCheck.headSha)",
       "gate": "ARM",
-      "guard": "REFUSE security-label-missing"
+      "guard": "REFUSE security-check-stale",
+      "why": "A read that cannot say which commit it covers covers none."
     },
     {
-      "name": "review:deep in another case, as a string",
-      "mutation": ".securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .labels = [\"security-reviewed\", \"Review:Deep\"]",
-      "gate": "ARM",
-      "guard": "REFUSE security-label-missing"
-    },
-    {
-      "name": "a person's rule, no security path, review:deep, no deep label",
-      "mutation": ".labels = [{\"name\": \"review:deep\"}]",
-      "gate": "ARM",
-      "guard": "REFUSE security-label-missing",
-      "why": "A person's approval needs the security label only on a security path, but review:deep asks for a deep review on any arm."
-    },
-    {
-      "name": "a person's rule, no security path, review:deep, fresh deep label",
-      "mutation": ".labels = [{\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-10-02T00:00:00Z\"",
-      "gate": "ARM",
-      "guard": "ARM"
-    },
-    {
-      "name": "a person's rule, no security path, review:deep, stale deep label",
-      "mutation": ".labels = [{\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-09-30T00:00:00Z\"",
-      "gate": "ARM",
-      "guard": "REFUSE security-label-stale"
-    },
-    {
-      "name": "a deep label without review:deep is never read",
-      "mutation": ".securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-09-30T00:00:00Z\"",
+      "name": "Security's check commit differs only in case",
+      "mutation": "(.securityCheck.headSha = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" | .headRefOid = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" | .reviewedSha = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")",
       "gate": "ARM",
       "guard": "ARM",
-      "why": "The gate decides a P0 path by its own list; flow reads the deep label only on a review:deep PR."
+      "why": "A SHA's case means nothing."
     },
     {
-      "name": "hold outranks review:deep",
-      "mutation": ".labels = [{\"name\": \"hold\"}, {\"name\": \"review:deep\"}]",
+      "name": "a security label does not stand in for the check",
+      "mutation": "(.securityCheck.state = \"missing\" | .labels = [{\"name\": \"security-reviewed\"}])",
+      "gate": "ARM",
+      "guard": "REFUSE security-check-missing",
+      "why": "The retired label rule: a label alone never arms."
+    },
+    {
+      "name": "a deep review label does not stand in for the check",
+      "mutation": "(.securityCheck.state = \"failure\" | .labels = [{\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}])",
+      "gate": "ARM",
+      "guard": "REFUSE security-check-failed",
+      "why": "The check decides deep reviews too."
+    },
+    {
+      "name": "security path, check green, no label",
+      "mutation": "(.files += [\"scripts/release/publish.sh\"])",
+      "gate": "ARM",
+      "guard": "ARM",
+      "why": "Security paths route reviewers; the check, not a label, signs them off."
+    },
+    {
+      "name": "package manifest, check green, no label",
+      "mutation": "(.files = [\"plugins/flow/package.json\"])",
+      "gate": "ARM",
+      "guard": "ARM",
+      "why": "Built-in security paths no longer decide an arm either."
+    },
+    {
+      "name": "review:deep, check green, no deep label",
+      "mutation": "(.labels = [{\"name\": \"review:deep\"}])",
+      "gate": "ARM",
+      "guard": "ARM",
+      "why": "The deep label is not read."
+    },
+    {
+      "name": "no design-ok label, check green",
+      "mutation": "(.labels = [{\"name\": \"review:light\"}])",
+      "gate": "ARM",
+      "guard": "ARM",
+      "why": "design-ok is a note, never a gate."
+    },
+    {
+      "name": "file list unreadable, check green",
+      "mutation": "(.files = null)",
+      "gate": "ARM",
+      "guard": "ARM",
+      "why": "The file list no longer decides an arm."
+    },
+    {
+      "name": "hold outranks a green check",
+      "mutation": "(.labels = [{\"name\": \"hold\"}])",
       "gate": "SKIP held-by-label",
-      "guard": "REFUSE held-by-label"
+      "guard": "REFUSE held-by-label",
+      "why": "Hold still wins."
     },
     {
-      "name": "every-PR rule: a draft with a fresh label",
-      "mutation": ".securityLabelOnEveryPr = true | .isDraft = true | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\"",
-      "gate": "SKIP draft",
-      "guard": "REFUSE draft"
+      "name": "a red required Security check is Security's, not a code failure",
+      "mutation": "(.requiredChecks += [\"pr-gates\"] | .checks += [{\"name\": \"pr-gates\", \"bucket\": \"fail\"}] | .securityCheck.state = \"failure\")",
+      "gate": "SKIP failing-checks",
+      "guard": "REFUSE security-check-failed",
+      "why": "pr-gates is red until Security signs off; the guard names it as waiting on Security, so the drain asks again instead of fixing code."
     },
     {
-      "name": "every-PR rule: held with a fresh label",
-      "mutation": ".securityLabelOnEveryPr = true | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"wip\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\"",
-      "gate": "SKIP held-by-label",
-      "guard": "REFUSE held-by-label"
+      "name": "another red required check still outranks Security's check",
+      "mutation": "(.requiredChecks += [\"pr-gates\"] | .checks[0].bucket = \"fail\" | .securityCheck.state = \"failure\")",
+      "gate": "SKIP failing-checks",
+      "guard": "REFUSE failing-checks",
+      "why": "A red build is still a red build."
     },
     {
-      "name": "security path with the label",
-      "mutation": ".files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\"",
+      "name": "a moved head outranks a green check",
+      "mutation": "(.headRefOid = \"2222222222222222222222222222222222222222\")",
       "gate": "ARM",
-      "guard": "ARM",
-      "why": "The label was added after the head arrived, so it covers the head."
+      "guard": "REFUSE head-moved",
+      "why": "The reviewed commit must be the head before the sign-off is read."
     },
-    { "name": "security path, label as a string", "mutation": ".files += [\"scripts/release/publish.sh\"] | .labels = [\"Security-Reviewed\"] | .securityLabelledAt = \"2026-10-02T00:00:00Z\"", "gate": "ARM", "guard": "ARM" },
-    {
-      "name": "security path, label older than the head",
-      "mutation": ".files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"",
-      "gate": "ARM",
-      "guard": "REFUSE security-label-stale",
-      "why": "A label from an older head covers older commits. Security looks at the new ones and adds it again."
-    },
-    { "name": "security path, label added as the head arrived", "mutation": ".files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = .headArrivedAt", "gate": "ARM", "guard": "REFUSE security-label-stale" },
-    {
-      "name": "security path, head arrival unknown",
-      "mutation": ".files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .headArrivedAt = null",
-      "gate": "ARM",
-      "guard": "REFUSE security-label-unverified",
-      "why": "When flow cannot tell when the head arrived, it cannot tell whether the label covers it."
-    },
-    { "name": "security path, head arrival absent", "mutation": ".files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | del(.headArrivedAt)", "gate": "ARM", "guard": "REFUSE security-label-unverified" },
-    { "name": "security path, head arrival not a time", "mutation": ".files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .headArrivedAt = \"soon\"", "gate": "ARM", "guard": "REFUSE security-label-unverified" },
-    { "name": "security path, label time unknown", "mutation": ".files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}]", "gate": "ARM", "guard": "REFUSE security-label-unverified" },
-    {
-      "name": "no security path, label older than the head",
-      "mutation": ".labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\" | .headArrivedAt = null",
-      "gate": "ARM",
-      "guard": "ARM",
-      "why": "A PR that needs no security label arms as before, whatever its label's times say."
-    },
-    {
-      "name": "package manifest without the label",
-      "mutation": ".files = [\"plugins/flow/package.json\"]",
-      "gate": "ARM",
-      "guard": "REFUSE security-path-unlabelled",
-      "why": "Package manifests and lockfiles are security paths in every repo, whatever its own list says."
-    },
-    { "name": "root lockfile without the label", "mutation": ".files = [\"package-lock.json\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-    { "name": "nested pnpm lockfile without the label", "mutation": ".files = [\"apps/web/pnpm-lock.yaml\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-    {
-      "name": "a manifest in another case, without the label",
-      "mutation": ".files = [\"apps/web/Package.json\"]",
-      "gate": "ARM",
-      "guard": "REFUSE security-path-unlabelled",
-      "why": "Built-in security paths match in any case: on macOS's case-insensitive disk, Package.json is package.json."
-    },
-    {
-      "name": "a manifest spelt with a Kelvin sign, without the label",
-      "mutation": ".files = [\"pac\\u212aage.json\"]",
-      "gate": "ARM",
-      "guard": "REFUSE security-path-unlabelled",
-      "why": "APFS opens pac\u212aage.json (a Kelvin sign for the k) as package.json, so the built-ins match after NFKC folding, not only ASCII case."
-    },
-    { "name": "an upper-case .npmrc without the label", "mutation": ".files = [\".NPMRC\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-    { "name": "a Gradle wrapper without the label", "mutation": ".files = [\"gradle/wrapper/gradle-wrapper.properties\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-    { "name": "gradlew without the label", "mutation": ".files = [\"android/gradlew\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-    { "name": "a Maven wrapper without the label", "mutation": ".files = [\".mvn/wrapper/maven-wrapper.jar\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-    { "name": "a cargo config without the label", "mutation": ".files = [\".cargo/config.toml\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-    { "name": "a Podfile.lock without the label", "mutation": ".files = [\"ios/Podfile.lock\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-    { "name": "a .csproj without the label", "mutation": ".files = [\"src/App/App.csproj\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-    {
-      "name": "flow's committed config without the label",
-      "mutation": ".files = [\".agents/flow/config.json\"]",
-      "gate": "ARM",
-      "guard": "REFUSE security-path-unlabelled",
-      "why": "It holds land.preArm, the commands flow runs before it arms."
-    },
-    {
-      "name": "file list unreadable",
-      "mutation": ".files = null",
-      "gate": "ARM",
-      "guard": "REFUSE files-unreadable",
-      "why": "A file list the forge could not give in full is never read as touching nothing."
-    },
-    { "name": "file list unreadable, labelled", "mutation": ".files = null | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\"", "gate": "ARM", "guard": "ARM" },
-    { "name": "file list unreadable, label older than the head", "mutation": ".files = null | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"", "gate": "ARM", "guard": "REFUSE security-label-stale" },
-    {
-      "name": "head-bound gate: security path, label older than the head",
-      "mutation": ".headBoundGate = true | .files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"",
-      "gate": "ARM",
-      "guard": "ARM",
-      "why": "land.headBoundGate: the repo's own required checks hold Security's sign-off to the current head, so a person's label carries across pushes."
-    },
-    { "name": "head-bound gate: security path, head arrival unknown", "mutation": ".headBoundGate = true | .files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .headArrivedAt = null", "gate": "ARM", "guard": "ARM" },
-    { "name": "head-bound gate: every-PR rule, label older than the head", "mutation": ".headBoundGate = true | .securityLabelOnEveryPr = true | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"", "gate": "ARM", "guard": "ARM" },
-    { "name": "head-bound gate: file list unreadable, label older than the head", "mutation": ".headBoundGate = true | .files = null | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"", "gate": "ARM", "guard": "ARM" },
-    { "name": "head-bound gate: review:deep, both labels older than the head", "mutation": ".headBoundGate = true | .securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-09-30T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-09-30T00:00:00Z\"", "gate": "ARM", "guard": "ARM" },
-    {
-      "name": "head-bound gate: security path, label no person added",
-      "mutation": ".headBoundGate = true | .files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = null",
-      "gate": "ARM",
-      "guard": "REFUSE security-label-unverified",
-      "why": "The gate carries a person's label across pushes, never a bot's."
-    },
-    { "name": "head-bound gate: security path, no label", "mutation": ".headBoundGate = true | .files += [\"scripts/release/publish.sh\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
-
     {
       "name": "release freeze on",
       "mutation": ".freeze = {\"reason\": \"cutting 1.2\", \"since\": \"2026-10-24T00:00:00Z\"}",
@@ -497,7 +573,6 @@
       "guard": "REFUSE freeze",
       "why": "Security condition 5: flow freeze on, set and cleared by a release process."
     },
-
     {
       "name": "from a fork",
       "mutation": ".isCrossRepository = true",
@@ -505,7 +580,17 @@
       "guard": "REFUSE fork",
       "why": "Security condition 6."
     },
-    { "name": "fork unknown", "mutation": "del(.isCrossRepository)", "gate": "ARM", "guard": "REFUSE fork" },
-    { "name": "fork outranks a moved head", "mutation": ".isCrossRepository = true | .headRefOid = \"2222222222222222222222222222222222222222\"", "gate": "ARM", "guard": "REFUSE fork" }
+    {
+      "name": "fork unknown",
+      "mutation": "del(.isCrossRepository)",
+      "gate": "ARM",
+      "guard": "REFUSE fork"
+    },
+    {
+      "name": "fork outranks a moved head",
+      "mutation": ".isCrossRepository = true | .headRefOid = \"2222222222222222222222222222222222222222\"",
+      "gate": "ARM",
+      "guard": "REFUSE fork"
+    }
   ]
 }

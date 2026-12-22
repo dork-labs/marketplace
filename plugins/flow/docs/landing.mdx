@@ -15,16 +15,16 @@ Flow doesn't arm a PR when:
 - the head isn't the reviewed commit, or none was recorded;
 - it targets a branch other than GitHub's default;
 - it wouldn't squash: a queue must squash (flow passes no method flag); without a queue, the repo must allow `--squash`;
-- it has no `security-reviewed` label a person added after the head arrived (any time with `land.headBoundGate`; your own approval needs it only on a security path, unless the drain arms it; so does every arm when `labelOn` is `security-paths`), or no such `security-deep-reviewed` on a `review:deep` PR. Read [the label guide](./security-label.mdx);
+- Security's check (`land.securityCheck`, default `pr-gates`) isn't green on the current head. This holds for every arm, your own approval included. Read [Security's check](./security-label.mdx);
 - a release freeze is on;
 - it comes from a fork;
 - it changes dependencies while another such PR is queued or armed;
 - its labels are unreadable (`labels-unreadable`); an empty array means none;
 - it's closed, a draft, held (`hold`, `do-not-merge`, `wip`, `blocked`), or a reviewer asked for changes.
 
-Manifests, lockfiles, build wrappers (`gradlew`, `mvnw`), toolchains (`.cargo/config`, `rust-toolchain`), patches (any `patches/`) and `.agents/flow/config.json` count as security paths, any case, as does your own list in `land.securityPaths`.
+Manifests, lockfiles, build wrappers (`gradlew`, `mvnw`), toolchains (`.cargo/config`, `rust-toolchain`), patches (any `patches/`) and `.agents/flow/config.json` count as security paths, any case, as does your own list in `land.securityPaths`. They decide whom a new PR names and what the pre-PR review covers, not whether flow arms.
 
-A new PR has no label yet, so `flow pr --arm` opens it unarmed, and the drain asks again. A refused `flow review --approve` still posts your approval. Both say why in `armRefused` and `flow status`. Name the whole commit in `--head`: a short one arms nothing.
+A new PR's check hasn't passed yet, so `flow pr --arm` opens it unarmed, and the drain asks again. A refused `flow review --approve` still posts your approval. Both say why in `armRefused` and `flow status`. Name the whole commit in `--head`: a short one arms nothing.
 
 ## Your own checks: `land.preArm`
 
@@ -41,7 +41,7 @@ A new PR has no label yet, so `flow pr --arm` opens it unarmed, and the drain as
 
 Only the drain runs these checks: `flow pr` and `flow review` are stopped long before a browser suite finishes, so when one applies they leave the arm to the drain. Outside the drain, you merge it yourself.
 
-Flow reads `land.preArm` and `land.securityPaths` only from the committed config on the default branch. A PR that changes them is still held to that branch's version. Commands run with no shell. A workflow must take `sha` and `nonce` inputs, put the nonce in its `run-name`, and fail unless it checked out `sha`. `config/CONFIG.md` in the plugin has every field.
+Flow reads `land.preArm`, `land.securityCheck` and `land.securityPaths` only from the committed config on the default branch. A PR that changes them is still held to that branch's version. Commands run with no shell. A workflow must take `sha` and `nonce` inputs, put the nonce in its `run-name`, and fail unless it checked out `sha`. `config/CONFIG.md` in the plugin has every field.
 
 ## The release freeze
 
@@ -59,4 +59,4 @@ Once a PR has merged, flow checks that the squash commit on the default branch i
 
 ## What this is not
 
-The guard is a rail for flow's own arms. Flow runs inside the agent, so the rules that hold for everyone belong on GitHub, as required checks and rulesets. On a solo repo, your label is a promise you keep.
+The guard is a rail for flow's own arms. Flow runs inside the agent, so the rules that hold for everyone belong on GitHub, as required checks and rulesets. Make Security's check one of them.

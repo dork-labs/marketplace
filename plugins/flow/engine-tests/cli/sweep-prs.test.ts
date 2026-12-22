@@ -150,7 +150,7 @@ async function flow(
   return { code, json: out === '' ? null : JSON.parse(out), stderr: err };
 }
 
-const allLabels = { 'security-reviewed': AFTER, 'qa-go': AFTER };
+const allLabels = { 'qa-go': AFTER };
 
 describe('flow sweep', () => {
   it('a cleared PR is armed, through the guard, at the head its labels cover', async () => {
@@ -162,8 +162,6 @@ describe('flow sweep', () => {
     expect(r.code, r.stderr).toBe(0);
     expect(r.json.results).toMatchObject([{ number: 1, outcome: 'armed', head: HEAD }]);
     expect(guard.requests).toMatchObject([{ pr: 1, reviewedSha: HEAD, preArm: 'defer' }]);
-    // The sweep never asks for the person's rule: every PR needs the label.
-    expect(guard.requests[0].labelRule).toBeUndefined();
     expect(armed).toEqual([[1, HEAD]]);
   });
 
@@ -202,7 +200,7 @@ describe('flow sweep', () => {
       attemptCount: 0,
       workerPid: 1,
       startedAt: '2026-09-25T09:00:00.000Z',
-      armRefusal: { sha: HEAD, reason: 'security-label-missing', detail: 'x', at: BEFORE },
+      armRefusal: { sha: HEAD, reason: 'security-check-missing', detail: 'x', at: BEFORE },
     });
     const file = path.join(dir, 'flow-state.json');
     writeFileSync(file, JSON.stringify({ a: run('a', 'b-1'), b: run('b', 'another') }));
@@ -211,31 +209,28 @@ describe('flow sweep', () => {
     expect(r.json.results).toMatchObject([{ outcome: 'armed' }]);
     const after = JSON.parse(readFileSync(file, 'utf8'));
     expect(after.a.armRefusal).toBeUndefined();
-    expect(after.b.armRefusal).toMatchObject({ reason: 'security-label-missing' });
+    expect(after.b.armRefusal).toMatchObject({ reason: 'security-check-missing' });
   });
 
-  it('a moved head is not armed: the labels predate it, and the reason says so', async () => {
+  it('a moved head is not armed: the QA label predates it, and the reason says so', async () => {
     const { forge, armed } = forgeFor([open(2)], {
-      2: { files: ['src/a.ts'], labelledAt: { 'security-reviewed': BEFORE, 'qa-go': AFTER } },
+      2: { files: ['src/a.ts'], labelledAt: { 'qa-go': BEFORE } },
     });
     const guard = recordingGuard();
     const r = await flow(['sweep', '--arm'], forge, { guard });
     expect(r.json.results).toMatchObject([
-      { number: 2, outcome: 'not-cleared', reason: 'security-label-stale' },
+      { number: 2, outcome: 'not-cleared', reason: 'qa-label-stale' },
     ]);
     expect(r.json.results[0].detail).toMatch(/added before the head moved to ccccccc/);
     expect(guard.requests).toEqual([]);
     expect(armed).toEqual([]);
   });
 
-  it('with land.headBoundGate, a security label from before a push still clears', async () => {
+  it("reads no security label: Security's check is the arm guard's", async () => {
     const { forge } = forgeFor([open(2)], {
       2: { files: ['src/a.ts'], labelledAt: { 'security-reviewed': BEFORE, 'qa-go': AFTER } },
     });
-    const r = await flow(['sweep', '--arm'], forge, {
-      guard: recordingGuard(),
-      config: { land: { headBoundGate: true } },
-    });
+    const r = await flow(['sweep', '--arm'], forge, { guard: recordingGuard() });
     expect(r.json.results).toMatchObject([{ number: 2, outcome: 'armed' }]);
   });
 
@@ -275,29 +270,29 @@ describe('flow sweep', () => {
     expect(armed).toEqual([]);
   });
 
-  it('a light PR needs no QA label, but always the Security label', async () => {
+  it('a light PR needs no QA label; a standard one does', async () => {
     const { forge, armed } = forgeFor([open(7), open(8)], {
-      7: { files: ['package-lock.json'], labelledAt: { 'security-reviewed': AFTER } },
-      8: { files: ['package-lock.json'], labelledAt: { 'qa-go': AFTER } },
+      7: { files: ['package-lock.json'] },
+      8: { files: ['src/a.ts'] },
     });
     const r = await flow(['sweep', '--arm'], forge, { guard: recordingGuard() });
     expect(r.json.results).toMatchObject([
       { number: 7, outcome: 'armed', route: { class: 'light' } },
-      { number: 8, outcome: 'not-cleared', reason: 'security-label-missing' },
+      { number: 8, outcome: 'not-cleared', reason: 'qa-label-missing' },
     ]);
     expect(armed).toEqual([[7, HEAD]]);
   });
 
-  it('a PR touching a design path needs the design label', async () => {
+  it('a PR touching a design path needs no design label: the design read is a note', async () => {
     const { forge } = forgeFor([open(9)], {
-      9: { files: ['apps/client/src/Button.tsx'], labelledAt: allLabels },
+      9: { files: ['apps/client/src/Button.tsx'], labelledAt: { 'qa-go': AFTER } },
     });
     const r = await flow(['sweep', '--arm'], forge, {
       guard: recordingGuard(),
       config: { review: { designPaths: ['apps/client/**'] } },
     });
     expect(r.json.results).toMatchObject([
-      { outcome: 'not-cleared', reason: 'design-label-missing' },
+      { outcome: 'armed', route: { steps: { design: true } } },
     ]);
   });
 

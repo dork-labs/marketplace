@@ -672,6 +672,46 @@ export function foldGroups(
 }
 
 /**
+ * Security's check on one commit, from that commit's check runs (one
+ * `{id, name, head_sha, status, conclusion}` JSON object per line): the newest
+ * run (highest id) named exactly `name` on exactly `sha`, as GitHub's own
+ * required-check rule reads it. A rerun is a new run, so it wins.
+ *
+ * @param out - The lines.
+ * @param sha - The commit asked about.
+ * @param name - The check's name, exact.
+ * @returns `success`, `pending`, `failure`, or `missing` when no run matched.
+ * @throws {ForgeError} On a line that is not such an object.
+ */
+export function parseCheckRunAt(
+  out: string,
+  sha: string,
+  name: string
+): 'success' | 'pending' | 'failure' | 'missing' {
+  let newest: { id: number; status: string; conclusion: string } | null = null;
+  for (const line of out.split('\n')) {
+    if (line.trim() === '') continue;
+    const run = record(safeJson(line));
+    if (run === undefined || typeof run.id !== 'number' || str(run.name) === undefined) {
+      throw new ForgeError('gh returned a check run flow cannot read');
+    }
+    if (run.name !== name || (str(run.head_sha) ?? '').toLowerCase() !== sha.toLowerCase()) {
+      continue;
+    }
+    if (newest === null || run.id > newest.id) {
+      newest = {
+        id: run.id,
+        status: (str(run.status) ?? '').toLowerCase(),
+        conclusion: (str(run.conclusion) ?? '').toLowerCase(),
+      };
+    }
+  }
+  if (newest === null) return 'missing';
+  if (newest.status !== 'completed') return 'pending';
+  return newest.conclusion === 'success' ? 'success' : 'failure';
+}
+
+/**
  * When `label` was last added, from the label events of an issue's event list
  * (one `{event, created_at, name, actor}` JSON object per line, oldest first,
  * as GitHub lists them): the latest `labeled` with no `unlabeled` after it, when
@@ -1389,6 +1429,22 @@ export function createGithubForge(options: GithubForgeOptions): Forge {
       const seen = headArrival(suites, forcePushes, sha, branch);
       if (seen === null) return null;
       return Date.parse(seen) > Date.parse(pushed) ? seen : pushed;
+    },
+
+    async checkRunAt(sha, checkName) {
+      if (!isFullSha(sha)) throw new ForgeError(`not a full commit: ${sha}`);
+      const out = await gh(
+        [
+          'api',
+          ...hostArgs,
+          '--paginate',
+          '--jq',
+          '.check_runs[] | {id, name, head_sha, status, conclusion}',
+          `repos/${target.repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(checkName)}&filter=all&per_page=100`,
+        ],
+        `reading "${checkName}" on ${target.repo} ${sha.slice(0, 7)}`
+      );
+      return parseCheckRunAt(out, sha, checkName);
     },
 
     async mergeInfo(pr) {

@@ -84,11 +84,10 @@
     "reviewers": 1,
     "designPaths": [],
     "lightPaths": [],
-    "qaLabel": "qa-go",
-    "designLabel": "design-ok"
+    "qaLabel": "qa-go"
   },
   "land": {
-    "headBoundGate": false
+    "securityCheck": "pr-gates"
   },
   "context": {
     "perIssue": "fresh-session",

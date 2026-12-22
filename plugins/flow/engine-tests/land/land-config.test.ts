@@ -26,20 +26,32 @@ function verdicts(land: unknown): { zod: boolean; json: boolean } {
 }
 
 describe('land config', () => {
-  it('defaults to no checks, the built-in security paths only, no reviewer, a head-bound label', () => {
+  it("defaults to no checks, the built-in security paths only, no reviewer, and pr-gates as Security's check", () => {
     expect(FlowConfigSchema.parse({}).land).toEqual({
       preArm: [],
       securityPaths: {
         globs: [],
         pattern: null,
+        // Deprecated and ignored; kept so older configs still load.
         label: 'security-reviewed',
         reviewer: null,
         labelOn: 'every-pr',
       },
+      securityCheck: 'pr-gates',
       reviewer: null,
-      // Off: a push asks for the security label again unless CI holds it to the head.
+      // Deprecated and ignored.
       headBoundGate: false,
     });
+  });
+
+  it('refuses an empty or multi-line securityCheck, and trims one it keeps', () => {
+    expect(LandSchema.safeParse({ securityCheck: '' }).success).toBe(false);
+    expect(LandSchema.safeParse({ securityCheck: '   ' }).success).toBe(false);
+    expect(LandSchema.safeParse({ securityCheck: 'pr-gates\nx' }).success).toBe(false);
+    expect(LandSchema.safeParse({ securityCheck: 'pr\tgates' }).success).toBe(false);
+    expect(LandSchema.parse({ securityCheck: ' security-signoff ' }).securityCheck).toBe(
+      'security-signoff'
+    );
   });
 
   it('accepts both entry forms and fills the timeout', () => {

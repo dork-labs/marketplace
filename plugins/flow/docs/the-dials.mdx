@@ -209,7 +209,7 @@ The checkpoints between stages, under `gates`:
 <Callout type="info">
   The **review gate** (after VERIFY) is always checked: no field disables it.
   Who checks it is [How much it does on its own](#how-much-it-does-on-its-own). With
-  `review.mergeOnApproval` on, an approval arms the approved commit; a reviewer agent's needs the security label (re-added after a push, unless `land.headBoundGate`).
+  `review.mergeOnApproval` on, an approval arms the approved commit once Security's check (`land.securityCheck`) is green on its head, whoever approved.
 </Callout>
 
 With `review.mergeOnApproval` off, the reviewer agent ships only once every check passed; while

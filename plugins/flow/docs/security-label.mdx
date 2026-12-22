@@ -1,57 +1,47 @@
 ---
-title: The security-reviewed label
-description: Adding the label yourself, what catches people out, and what it does and doesn't prove on a repo with one login.
+title: Security's check
+description: The check flow reads before it turns on auto-merge, how to name yours, and what it does and doesn't prove.
 ---
 
-# The `security-reviewed` label
+# Security's check
 
-Flow turns on auto-merge by itself only after a person reads a PR and adds this label. Without it, the PR waits for your 👍 in DorkOS or for you to merge it by hand. On a solo project, that person is you.
+The `security-reviewed` label is retired. Flow no longer reads it, or any other label, to decide whether Security signed off. You can delete it from your repo.
 
-## Add it yourself
+Flow turns on auto-merge by itself only when Security's check is green on the PR's current head. Without that, the PR waits. The check is a check run your CI reports on each commit, named `pr-gates` by default.
 
-If you are an agent: don't run these. Ask the person, or leave it to be merged by hand.
+## What flow reads
 
-Flow never creates the label. Create it once in each repo:
+Flow looks for the newest check run with exactly that name on the PR's head commit:
 
-```bash
-gh label create security-reviewed
+- **It passed.** Flow may arm the PR, if nothing else stops it.
+- **It hasn't reported, or flow couldn't read it.** Flow refuses with `security-check-missing`.
+- **It's still running.** Flow refuses with `security-check-pending`.
+- **It finished any other way** (failed, skipped, neutral, cancelled). Flow refuses with `security-check-failed`.
+- **Flow read it on another commit.** Flow refuses with `security-check-stale`.
+
+Only check runs count, never commit statuses. These refusals clear on their own: once Security signs off and the check goes green, the drain's next pass arms the PR. On a drain run, your 👍 in DorkOS works the same way: it hands the arm to the drain, which asks again each pass.
+
+## Name your own check
+
+Your repo decides what a sign-off is. Make sure the default branch has a required check that passes only when Security has signed off on the head. If it isn't called `pr-gates`, name it in `.agents/flow/config.json` on your default branch:
+
+```jsonc
+"land": { "securityCheck": "security-review" }
 ```
 
-After the PR's last push, read the PR, then add it here or on the PR's page:
+Flow reads this only from the committed config on the default branch on GitHub. A PR that changes it is still held to the default branch's version.
 
-```bash
-gh pr edit 123 --add-label security-reviewed
-```
-
-If a drain is watching the PR with `drain.armAutoMerge` on, its next pass sees the label and arms it. Otherwise, use 👍 or merge by hand.
+In DorkOS's own repos, `pr-gates` passes on the cloud Security lens's verdict or Security's signed review at the head.
 
 ## What catches people out
 
-- **A new push.** The label stays on the PR but stops counting, unless `land.headBoundGate` is on (your required checks hold Security's sign-off to the head). Adding it again does nothing, because GitHub records no new event for a label that's already on. Take it off, then add it back.
-- **No required checks.** GitHub has nothing to wait for, so as soon as flow arms the PR, it merges. Your 👍 does the same. Merge by hand if you want one last look.
-- **A private repo on GitHub Free.** GitHub won't show flow the branch's rules there, so flow arms nothing (`not-squash`), whatever the label says. Merge by hand.
-- **`security-label-unverified`.** GitHub couldn't date the head or report a user account's latest add. The activity feed dates the head and can lag a push. If this doesn't clear, merge by hand.
-- **Security paths and deep reviews.** A 👍 doesn't arm a PR that touches a security path, or one with a `land.preArm` check to run, until the label is on. A `review:deep` PR also needs `security-deep-reviewed`, the same way, and you create that one too.
+- **A new push.** A green run on an older commit doesn't count. The check has to pass again on the new head.
+- **Flow only reads.** It never re-runs the check, sets it, or adds a label. If the check needs a new run, start it the way your CI expects.
+- **No such check.** If your CI never reports a check with that name, every arm refuses with `security-check-missing`. Merge by hand, or set `land.securityCheck`.
+- **A private repo on GitHub Free.** GitHub won't show flow the branch's rules there, so flow arms nothing (`not-squash`). Merge by hand.
 
 ## What it proves
 
-Flow can't tell who added this label. On your own repo, it's a promise you keep. GitHub reports a user account and a time after the head arrived; an agent signed in as you is that same account. Flow's refusals tell agents to leave it alone, and that's all they can do. To stop a change for real, use a ruleset on GitHub.
+Flow's check is a guard rail for its own arms, nothing more. The gate that holds for everyone is on GitHub: your required checks and rulesets. Make Security's check required there, so no one can merge around it.
 
-## Letting agents merge without it
-
-If you are an agent: don't change this setting. Ask the person.
-
-You can stop needing the label on PRs that touch no security path. In `.agents/flow/config.json` on your default branch, set:
-
-```jsonc
-"land": { "securityPaths": { "labelOn": "security-paths" } }
-```
-
-Then an agent may turn on auto-merge for its own PR once its review is clean, and GitHub merges it when the required checks pass. Flow does this only when:
-
-- the setting is on the default branch on GitHub. A PR that changes it touches flow's config, a security path, so it still needs your label.
-- the default branch requires at least one check besides `security-gate` and `security-review`, which pass on such a PR without testing it. Otherwise flow arms nothing this way.
-
-While it's on, more files count as security paths, at any depth: agent and editor settings (`.claude/`, `.agents/`, `.dork/`, `.cursor/`, `.vscode/`, `.devcontainer/`, `.mcp.json`, `AGENTS.md`, `CLAUDE.md`), `.github/`, the review rubric, `.gitattributes`, `scripts/`, Makefiles and task files, Dockerfiles, git hooks, the configs that decide what CI checks (`tsconfig`, test and lint configs, `turbo.json`), and every submodule. Package files and lockfiles always count. Your own list can add more, never fewer. A PR that is or ever was `review:deep` still needs both labels. `flow status` and the Flow panel say it's on.
-
-Know what you give up. A misled agent can merge a bad change that passes the checks and stays off the path list. Some ways that list misses a change: a symlink in a protected folder pointing at an ordinary file, a push after flow arms (GitHub keeps auto-merge on), or a required check anyone with write access can mark green. Only a GitHub ruleset is a real boundary. DorkOS's own repos never set it.
+The old settings `land.securityPaths.label`, `land.securityPaths.labelOn` and `land.headBoundGate` still load but do nothing.

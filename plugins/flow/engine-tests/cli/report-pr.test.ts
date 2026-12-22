@@ -705,7 +705,7 @@ describe('flow pr', () => {
   // to re-arm so the drain asks again. It is not a failed `flow pr` (exit 0).
   it('opens the PR but does not arm it when the guard refuses', async () => {
     writeRun(drain({ pushedSha: head, reviewedSha: head, verdict: 'clean' }), head);
-    armGuard = recordingGuard(() => refusal('security-path-unlabelled'));
+    armGuard = recordingGuard(() => refusal('security-check-failed'));
     const r = await flow([...args, '--arm']);
     expect(r.code).toBe(0);
     expect(r.forge.calls.some((c) => c.method === 'createPr')).toBe(true);
@@ -713,7 +713,7 @@ describe('flow pr', () => {
     expect(r.json).toMatchObject({
       ok: true,
       pr: { number: 7, armed: false },
-      armRefused: { reason: 'security-path-unlabelled' },
+      armRefused: { reason: 'security-check-failed' },
     });
     expect(stored().pr).toEqual({
       repo: 'acme/app',
@@ -854,7 +854,7 @@ describe('flow pr', () => {
       forge.forge.armFacts = async () => facts(['src/app.ts']);
       const r = await flow([...args, '--arm'], forge);
       expect(mentions(r.forge.calls)[0]).toMatch(
-        /^@acme-security: flow arms this PR only with your "security-reviewed" label/
+        /^@acme-security: flow arms this PR only once "pr-gates" is green on its head/
       );
       expect(r.json.mention).toMatchObject({ reviewer: '@acme-security', route: 'security' });
     });
@@ -862,12 +862,12 @@ describe('flow pr', () => {
     // DOR-3768: a refused --arm is kept for flow status and the panel.
     it('keeps a refused --arm on the run', async () => {
       writeRun(drain({ pushedSha: head, reviewedSha: head, verdict: 'clean' }), head);
-      armGuard = recordingGuard(() => refusal('security-label-missing'));
+      armGuard = recordingGuard(() => refusal('security-check-missing'));
       const r = await flow([...args, '--arm'], fakeForge());
-      expect(r.json.armRefused).toMatchObject({ reason: 'security-label-missing' });
+      expect(r.json.armRefused).toMatchObject({ reason: 'security-check-missing' });
       expect(Object.values(project.runs())[0].armRefusal).toMatchObject({
         sha: head,
-        reason: 'security-label-missing',
+        reason: 'security-check-missing',
       });
     });
 
