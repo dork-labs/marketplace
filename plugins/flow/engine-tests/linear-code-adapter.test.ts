@@ -327,6 +327,18 @@ describe('getBacklogSnapshot', () => {
     expect(item.type).toBe('task');
   });
 
+  it("reads a pinned project's reason from a pin: line in its description", () => {
+    // Purpose: DOR-5129. A project's why said only "pinned"; the reason now
+    // comes from the first description line starting "pin:", like an issue's.
+    expect(linear.projectPinReason('Plan for Q1.\npin: ships with 0.150\nmore')).toBe(
+      'ships with 0.150'
+    );
+    expect(linear.projectPinReason('PIN:  first in line ')).toBe('first in line');
+    expect(linear.projectPinReason('no reason here')).toBeUndefined();
+    expect(linear.projectPinReason('pin:   ')).toBeUndefined();
+    expect(linear.projectPinReason(null)).toBeUndefined();
+  });
+
   it('maps a duplicate-state issue to canceled: closed, like a canceled one', () => {
     // Purpose: Linear's Duplicate is a closed state recording why an issue was
     // closed. Flow reads it as canceled, never as a state it cannot represent.

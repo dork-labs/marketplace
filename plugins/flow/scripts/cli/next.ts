@@ -102,6 +102,7 @@ import { hasLabel } from '../work-item.ts';
 import { orderInputOf } from './order.ts';
 import { loadProjectConfig, readBacklog, resolveAgentId } from './backlog.ts';
 import { readOpenPrs, type OpenPrRead } from './open-prs-read.ts';
+import { findProject } from './project-lookup.ts';
 import type { VerbContext, VerbResult } from './context.ts';
 import { formatColumns } from './output.ts';
 import { withSetupNudge } from './setup-nudge.ts';
@@ -139,33 +140,6 @@ export function wipLoad(
     if (item.project) load.byProject[item.project.id] = (load.byProject[item.project.id] ?? 0) + 1;
   }
   return load;
-}
-
-/**
- * Find the project `--for-project` names: by id first, else by name ignoring case.
- *
- * @param snapshot - The pulled snapshot.
- * @param wanted - The flag's value.
- * @returns The project id to keep.
- * @throws {PreconditionError} When no open item's project matches, or the name
- *   matches more than one project.
- */
-export function resolveProjectFilter(snapshot: BacklogSnapshot, wanted: string): string {
-  const known = new Map<string, WorkItemProject>();
-  for (const project of snapshot.projects) known.set(project.id, project);
-  for (const item of snapshot.items) if (item.project) known.set(item.project.id, item.project);
-
-  if (known.has(wanted)) return wanted;
-  const byName = [...known.values()].filter(
-    (project) => project.name.toLowerCase() === wanted.toLowerCase()
-  );
-  if (byName.length === 1) return byName[0].id;
-  if (byName.length > 1) {
-    throw new PreconditionError(
-      `more than one project is named "${wanted}"; pass one id: ${byName.map((p) => p.id).join(', ')}`
-    );
-  }
-  throw new PreconditionError(`no open item belongs to a project with the id or name "${wanted}"`);
 }
 
 /**
@@ -733,9 +707,7 @@ export async function planNext(
       : prCap(open.kind === 'read' ? open.prs : open.error, config.pr.maxOpen);
   const wip = wipLoad(snapshot.items, new Set(prsByItem.keys()));
   const projectId =
-    request.forProject === undefined
-      ? undefined
-      : resolveProjectFilter(snapshot, request.forProject);
+    request.forProject === undefined ? undefined : findProject(snapshot, request.forProject).id;
   const wanted = request.items === undefined ? undefined : new Set(request.items);
   // An item with an open PR is in progress, never picked again. At the open-PR
   // cap, only urgent work may start: anything else would wait for a PR slot,

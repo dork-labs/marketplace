@@ -69,6 +69,7 @@ import type {
   WorkStateChange,
 } from '../../scripts/tracker/types.ts';
 import { panelSnapshot } from '../../scripts/tracker/panel-cache.ts';
+import { FLOW_TYPES } from '../../scripts/type-labels.ts';
 import { labelsAfterChange } from '../../scripts/work-state.ts';
 
 /** The adapter contract version this code targets. */
@@ -102,16 +103,8 @@ const PIN_READ_DEPTH = 50;
 /** A backstop against a cursor that never ends. */
 const MAX_PAGES = 200;
 
-/** The seven work types, from the `type/*` label family. */
-const WORK_ITEM_TYPES = [
-  'idea',
-  'research',
-  'hypothesis',
-  'task',
-  'monitor',
-  'signal',
-  'meta',
-] as const;
+/** The seven work types, from the `type/*` label family: flow's one list. */
+const WORK_ITEM_TYPES: readonly string[] = FLOW_TYPES;
 /** The four dispositions, from the `agent/*` label family. */
 const DISPOSITIONS = ['ready', 'claimed', 'completed', 'needs-input'] as const;
 
@@ -198,7 +191,7 @@ export const PROJECT_INFO_QUERY = `query FlowProjectInfo($teamId: String!, $firs
     projects(first: $first, after: $after, filter: { status: { type: { nin: ["completed", "canceled"] } } }) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        id name slugId priority targetDate createdAt sortOrder status { type }
+        id name slugId description priority targetDate createdAt sortOrder status { type }
         labels(first: ${PROJECT_LABEL_PAGE}) { pageInfo { hasNextPage } nodes { name parent { name } } }
         relations(first: ${PROJECT_RELATION_PAGE}) { pageInfo { hasNextPage } nodes { type anchorType relatedAnchorType project { id } relatedProject { id } } }
         inverseRelations(first: ${PROJECT_RELATION_PAGE}) { pageInfo { hasNextPage } nodes { type anchorType relatedAnchorType project { id } relatedProject { id } } }
@@ -504,6 +497,7 @@ export interface RawProjectInfo {
   id: string;
   name?: string | null;
   slugId?: string | null;
+  description?: string | null;
   priority?: number | null;
   targetDate?: string | null;
   createdAt?: string | null;
@@ -762,9 +756,7 @@ export function normalizeIssue(
   const typeLeaf = labels
     .filter((label) => label.startsWith('type/'))
     .map((label) => label.slice('type/'.length))
-    .find((leaf): leaf is WorkItem['type'] =>
-      (WORK_ITEM_TYPES as readonly string[]).includes(leaf)
-    );
+    .find((leaf): leaf is WorkItem['type'] => WORK_ITEM_TYPES.includes(leaf));
   const disposition = labels
     .filter((label) => label.startsWith('agent/'))
     .map((label) => label.slice('agent/'.length))
@@ -882,7 +874,23 @@ export function normalizeProjectInfo(node: RawProjectInfo): ProjectInfo | null {
   if (typeof node.sortOrder === 'number' && Number.isFinite(node.sortOrder)) {
     out.sortOrder = node.sortOrder;
   }
+  const pinReason = projectPinReason(node.description);
+  if (pinReason !== undefined) out.pinReason = pinReason;
   return out;
+}
+
+/**
+ * Why a project is pinned: the rest of the first line of its description that
+ * starts with `pin:`, the same marker an issue's pin comment uses.
+ *
+ * @param description - The project's description.
+ * @returns The reason, or `undefined` when no line gives one.
+ */
+export function projectPinReason(description: string | null | undefined): string | undefined {
+  if (typeof description !== 'string') return undefined;
+  const line = description.split(/\r?\n/).find((text) => /^\s*pin:/i.test(text));
+  const reason = line?.replace(/^\s*pin:/i, '').trim();
+  return reason === undefined || reason === '' ? undefined : reason;
 }
 
 /** The bare label the work order reads as a pin. */
