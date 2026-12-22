@@ -857,6 +857,22 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
       expect(arms()).toHaveLength(before);
     }, 120_000);
 
+    it('a red land.securityCheck (pr-gates) waits on Security: no worker, no CI fix', async () => {
+      await toWatching();
+      const before = arms().length;
+      const sends = world.log.sends.length;
+      world.forge.forge.requiredChecks = async () => ['flow plugin', 'pr-gates'];
+      world.forge.status.failing = [red('pr-gates')];
+      armGuard = recordingGuard(() => refusal('security-check-failed'));
+
+      await tick();
+      expect(drainOf('ACME-1').phase).toBe('watching');
+      expect(sentCiRed(sends)).toBe(false);
+      // Red: the guard is asked with its pre-arm checks deferred.
+      expect(armGuard.requests.at(-1)).toMatchObject({ preArm: 'defer' });
+      expect(arms()).toHaveLength(before);
+    }, 120_000);
+
     it('a run set to ask first parks on a red build, never on a Security check', async () => {
       await toWatching();
       const hash = createHash('sha256')

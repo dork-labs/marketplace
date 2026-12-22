@@ -380,8 +380,11 @@ Before every arm (`flow pr --arm`, `flow sweep`, `flow review --approve` with
    read it, refuses `security-check-missing`; still running refuses
    `security-check-pending`; any other finish (failure, skipped, neutral,
    cancelled) refuses `security-check-failed`; a run read on a commit other than
-   the head refuses `security-check-stale`. A green run on an older head does
-   not count. This holds for every PR and every arm, a person's
+   the head refuses `security-check-stale`; a name reported by more than one
+   source (a second workflow file, or another app) refuses
+   `security-check-ambiguous`, green or not, and only a person clears that. A
+   green run on an older head does not count. A red one is never sent to a
+   worker as a CI failure. This holds for every PR and every arm, a person's
    `flow review --approve` included. These refusals clear on their own once
    Security signs off and the check goes green, so on a drain run
    `flow review --approve` hands the arm to the drain, which asks again each

@@ -278,11 +278,15 @@ export interface Forge {
    * The newest check run named `name` on commit `sha` (`sha` a full SHA):
    * `success` when it finished green, `pending` while it runs, `failure` when
    * it finished any other way (skipped and neutral included), `missing` when
-   * no run of that name reported on that commit. Check runs only, never commit
-   * statuses. Optional: a forge without it reads as unknown, and the arm guard
-   * refuses.
+   * no run of that name reported on that commit, `ambiguous` when more than one
+   * source reported it (two workflow files, or another app). Check runs only,
+   * never commit statuses. Optional: a forge without it reads as unknown, and
+   * the arm guard refuses.
    */
-  checkRunAt?(sha: string, name: string): Promise<'success' | 'pending' | 'failure' | 'missing'>;
+  checkRunAt?(
+    sha: string,
+    name: string
+  ): Promise<'success' | 'pending' | 'failure' | 'missing' | 'ambiguous'>;
   /** Post a plain comment on a PR as the signed-in account. */
   comment(pr: number, body: string): Promise<void>;
   /**

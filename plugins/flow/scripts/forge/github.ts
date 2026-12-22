@@ -671,24 +671,31 @@ export function foldGroups(
   return [...groups.values()];
 }
 
+/** What {@link parseCheckRunAt} read: the newest run's state, and who reported the name. */
+export interface CheckRunsAt {
+  /** The newest run there: finished green, still running, finished otherwise, or none. */
+  state: 'success' | 'pending' | 'failure' | 'missing';
+  /** Every check suite that reported the name on the commit, with the app that made it. */
+  suites: Map<number, string>;
+}
+
 /**
  * Security's check on one commit, from that commit's check runs (one
- * `{id, name, head_sha, status, conclusion}` JSON object per line): the newest
- * run (highest id) named exactly `name` on exactly `sha`, as GitHub's own
- * required-check rule reads it. A rerun is a new run, so it wins.
+ * `{id, name, head_sha, status, conclusion, suite, app}` JSON object per line):
+ * the newest run (highest id) named exactly `name` on exactly `sha`, as
+ * GitHub's own required-check rule reads it. A rerun is a new run, so it wins.
+ * It also keeps every check suite that reported the name, so a caller can
+ * tell whether more than one source did ({@link checkSources}).
  *
  * @param out - The lines.
  * @param sha - The commit asked about.
  * @param name - The check's name, exact.
- * @returns `success`, `pending`, `failure`, or `missing` when no run matched.
+ * @returns The newest run's state (`missing` when none matched) and the suites.
  * @throws {ForgeError} On a line that is not such an object.
  */
-export function parseCheckRunAt(
-  out: string,
-  sha: string,
-  name: string
-): 'success' | 'pending' | 'failure' | 'missing' {
+export function parseCheckRunAt(out: string, sha: string, name: string): CheckRunsAt {
   let newest: { id: number; status: string; conclusion: string } | null = null;
+  const suites = new Map<number, string>();
   for (const line of out.split('\n')) {
     if (line.trim() === '') continue;
     const run = record(safeJson(line));
@@ -698,6 +705,8 @@ export function parseCheckRunAt(
     if (run.name !== name || (str(run.head_sha) ?? '').toLowerCase() !== sha.toLowerCase()) {
       continue;
     }
+    // A run with no suite id counts as a suite of its own: unknown never merges sources.
+    suites.set(typeof run.suite === 'number' ? run.suite : -run.id, str(run.app) ?? '');
     if (newest === null || run.id > newest.id) {
       newest = {
         id: run.id,
@@ -706,9 +715,61 @@ export function parseCheckRunAt(
       };
     }
   }
-  if (newest === null) return 'missing';
-  if (newest.status !== 'completed') return 'pending';
-  return newest.conclusion === 'success' ? 'success' : 'failure';
+  const state =
+    newest === null
+      ? 'missing'
+      : newest.status !== 'completed'
+        ? 'pending'
+        : newest.conclusion === 'success'
+          ? 'success'
+          : 'failure';
+  return { state, suites };
+}
+
+/**
+ * The workflow file behind each check suite, from a commit's workflow runs
+ * (one `{check_suite_id, path}` JSON object per line).
+ *
+ * @param out - The lines.
+ * @returns Suite id to workflow path.
+ * @throws {ForgeError} On a line that is not such an object.
+ */
+export function parseWorkflowSuites(out: string): Map<number, string> {
+  const paths = new Map<number, string>();
+  for (const line of out.split('\n')) {
+    if (line.trim() === '') continue;
+    const run = record(safeJson(line));
+    if (run === undefined) throw new ForgeError('gh returned a workflow run flow cannot read');
+    const path = str(run.path);
+    if (typeof run.check_suite_id === 'number' && path !== undefined && path !== '') {
+      paths.set(run.check_suite_id, path.replace(/@.*$/, ''));
+    }
+  }
+  return paths;
+}
+
+/**
+ * How many sources reported Security's check on one commit (backstop B,
+ * Security Dec 22): one workflow file per GitHub Actions suite, one app for
+ * anything else. Each new event makes a new suite of the same workflow, so
+ * re-runs count once; a second workflow, or an app, that also reports the
+ * name counts again. An Actions suite with no known workflow counts as its
+ * own source, so unknown never makes two sources look like one.
+ *
+ * @param suites - Suite id to app slug ({@link parseCheckRunAt}).
+ * @param paths - Suite id to workflow path ({@link parseWorkflowSuites}).
+ * @returns The number of distinct sources.
+ */
+export function checkSources(suites: Map<number, string>, paths: Map<number, string>): number {
+  const sources = new Set<string>();
+  for (const [suite, app] of suites) {
+    if (app === 'github-actions') {
+      sources.add(`actions:${paths.get(suite) ?? `unknown suite ${suite}`}`);
+    } else {
+      sources.add(`app:${app === '' ? `unknown suite ${suite}` : app}`);
+    }
+  }
+  return sources.size;
 }
 
 /**
@@ -1439,12 +1500,26 @@ export function createGithubForge(options: GithubForgeOptions): Forge {
           ...hostArgs,
           '--paginate',
           '--jq',
-          '.check_runs[] | {id, name, head_sha, status, conclusion}',
+          '.check_runs[] | {id, name, head_sha, status, conclusion, suite: .check_suite.id, app: .app.slug}',
           `repos/${target.repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(checkName)}&filter=all&per_page=100`,
         ],
         `reading "${checkName}" on ${target.repo} ${sha.slice(0, 7)}`
       );
-      return parseCheckRunAt(out, sha, checkName);
+      const read = parseCheckRunAt(out, sha, checkName);
+      if (read.suites.size <= 1) return read.state;
+      // More than one suite: re-runs of one workflow, or a second source.
+      const runs = await gh(
+        [
+          'api',
+          ...hostArgs,
+          '--paginate',
+          '--jq',
+          '.workflow_runs[] | {check_suite_id, path}',
+          `repos/${target.repo}/actions/runs?head_sha=${sha}&per_page=100`,
+        ],
+        `reading the workflow runs of ${target.repo} ${sha.slice(0, 7)}`
+      );
+      return checkSources(read.suites, parseWorkflowSuites(runs)) > 1 ? 'ambiguous' : read.state;
     },
 
     async mergeInfo(pr) {

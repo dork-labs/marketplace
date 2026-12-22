@@ -550,6 +550,7 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
       workerModel: model('implementation'),
       reviewerModel: model('review'),
       rubric: config.review.rubric,
+      securityCheck: config.land.securityCheck,
     },
     dryRun: ctx.dryRun,
     now: () => ctx.now(),

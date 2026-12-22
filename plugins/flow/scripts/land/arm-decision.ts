@@ -26,6 +26,7 @@
  * | `failing-checks` | a required check failed or was cancelled |
  * | `security-check-missing` | Security's check (`land.securityCheck`, default `pr-gates`) has not reported on the head, or flow could not read it |
  * | `security-check-stale` | the check was read on a commit other than the head |
+ * | `security-check-ambiguous` | more than one source (a second workflow file, or another app) reports that name on the head |
  * | `security-check-pending` | the check is still running on the head |
  * | `security-check-failed` | the check finished on the head with anything but success |
  *
@@ -155,19 +156,30 @@ export const HOLD_LABELS: readonly string[] = [
  * The checks that report Security's verdict (`.github/SECURITY-GATE.md`), and the
  * workflow that writes it. A label, a hold or a rerun clears these; no commit does.
  * The drain sends no worker for them and doesn't arm while one is red. `decideArm`
- * doesn't read them.
+ * reads only the repository's own Security check (`land.securityCheck`).
  */
 const SECURITY_CHECKS: readonly string[] = ['security-review', 'security-gate'];
 const SECURITY_VERDICT_WORKFLOW = 'security-review-initialize';
 
 /**
- * Whether a check reports Security's verdict rather than the code's.
+ * Whether a check reports Security's verdict rather than the code's: the
+ * label-era checks above, and the repository's own Security check
+ * (`land.securityCheck`, e.g. `pr-gates`), which is red until Security signs
+ * off the head. Neither is a build a worker can fix.
  *
  * @param check - The check's name, and its workflow when the forge said.
- * @returns `true` for {@link SECURITY_CHECKS} and anything in the verdict workflow.
+ * @param securityCheck - `land.securityCheck`, when the caller knows it.
+ * @returns `true` for those checks and anything in the verdict workflow.
  */
-export function isSecurityCheck(check: { name: string; workflow?: string }): boolean {
-  return SECURITY_CHECKS.includes(check.name) || check.workflow === SECURITY_VERDICT_WORKFLOW;
+export function isSecurityCheck(
+  check: { name: string; workflow?: string },
+  securityCheck?: string
+): boolean {
+  return (
+    SECURITY_CHECKS.includes(check.name) ||
+    check.workflow === SECURITY_VERDICT_WORKFLOW ||
+    (securityCheck !== undefined && check.name === securityCheck)
+  );
 }
 
 /**
@@ -207,8 +219,11 @@ export interface SecurityCheckFacts {
   name: string;
   /** The commit it was read on. */
   headSha: string;
-  /** The newest run there: finished green, still running, finished otherwise, or none. */
-  state: 'success' | 'pending' | 'failure' | 'missing';
+  /**
+   * The newest run there: finished green, still running, finished otherwise,
+   * none, or reported by more than one source (`ambiguous`).
+   */
+  state: 'success' | 'pending' | 'failure' | 'missing' | 'ambiguous';
 }
 
 /** Why the guard refused. */
@@ -228,7 +243,8 @@ export type RefusalSlug =
   | 'security-check-missing'
   | 'security-check-stale'
   | 'security-check-pending'
-  | 'security-check-failed';
+  | 'security-check-failed'
+  | 'security-check-ambiguous';
 
 /** The guard's answer. */
 export type ArmDecision =
@@ -512,6 +528,13 @@ function decideSecurityCheck(
     return refuse(
       'security-check-stale',
       `"${name}" was read on ${short(at)}, not on the head ${short(head)}; a sign-off on an older commit does not cover new ones`
+    );
+  }
+  // Before success: a green run from a second source must not count.
+  if (state === 'ambiguous') {
+    return refuse(
+      'security-check-ambiguous',
+      `more than one workflow or app reports "${name}" on ${short(head)}, so flow cannot tell which is Security's; ask a person to merge it by hand`
     );
   }
   if (state === 'success') return { verdict: 'ARM' };
