@@ -116,6 +116,24 @@ function sameExceptStamp(a: FlowRun, b: FlowRun): boolean {
 }
 
 /**
+ * Check a pending launch against its exact committed run before handing work
+ * to a host. Only the store's write timestamp can differ from that record.
+ * This is a fresh read, not a lock held across the asynchronous launch.
+ */
+export function holdsPendingLaunch(
+  store: FlowStateFile,
+  expected: FlowRun,
+  role: 'worker' | 'reviewer'
+): boolean {
+  const current = store.read()[expected.issueId];
+  return (
+    expected.drain?.[role]?.pending === true &&
+    current !== undefined &&
+    sameExceptStamp(current, expected)
+  );
+}
+
+/**
  * Check the existing file before a write: missing is an empty store; anything
  * that fails {@link FlowStateSchema} is refused.
  *

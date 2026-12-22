@@ -742,7 +742,7 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
       return choice.account === 'none' ? null : plannedAccount(input.accounts, choice.account);
     },
     async claim(input) {
-      await claimItem(ctx, setup, {
+      const { record } = await claimItem(ctx, setup, {
         identifier: input.identifier,
         sessionId: input.sessionId,
         workerPid: -1,
@@ -760,9 +760,9 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
         // The chat that ran `flow drain`, so DorkOS lists the run in it too.
         ...(launchedBy === null ? {} : { dispatchedBy: launchedBy }),
       });
-      // The claimed item left the order: the views are rewritten once, after
-      // the pass (DOR-5068).
+      // Refresh the work order once after the pass (DOR-5068).
       claimedThisPass = true;
+      return record;
     },
     async release(identifier) {
       await releaseItem(ctx, setup, { identifier, to: 'ready' });

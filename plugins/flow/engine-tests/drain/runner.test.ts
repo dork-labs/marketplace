@@ -38,14 +38,9 @@ import type { FlowRun } from '../../scripts/flow-run.ts';
 import { openFlowStateFile } from '../../scripts/flow-state-file.ts';
 import { main, VERBS } from '../../scripts/flow.ts';
 import type { CreatePrInput, Forge, PrStatus } from '../../scripts/forge/types.ts';
-import {
-  LaunchError,
-  type HostName,
-  type LaunchRequest,
-  type Launcher,
-  type SessionHandle,
-  type SessionState,
-} from '../../scripts/launchers/types.ts';
+import { LaunchError, type SessionState } from '../../scripts/launchers/types.ts';
+import * as claim from '../../scripts/cli/claim.ts';
+import { fakeLaunchers, type LauncherLog, type LauncherScript } from './recording-launchers.ts';
 import { FakeTracker } from '../../scripts/tracker/fake.ts';
 import { guardArm } from '../../scripts/land/arm-guard.ts';
 import { recordingGuard, refusal, type RecordingGuard } from '../fixtures/land/recording-guard.ts';
@@ -82,87 +77,6 @@ function git(cwd: string, ...args: string[]): string {
     ],
     { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   ).trim();
-}
-
-/** Every call a fake launcher saw. */
-interface LauncherLog {
-  starts: { host: HostName; req: LaunchRequest; handle: SessionHandle }[];
-  sends: { handle: SessionHandle; file: string; text: string; model?: string }[];
-  stops: SessionHandle[];
-}
-
-/** How the fake launcher should behave. */
-interface LauncherScript {
-  /** Throw this from the next start, before anything starts. */
-  failNext?: LaunchError;
-  /** Record the next start as started, then throw a plain error (the supervisor dies). */
-  crashNext?: boolean;
-  /** Called during each start, after the session "exists". */
-  onStart?: (req: LaunchRequest) => void;
-  /** Called during each state read. */
-  onState?: (handle: SessionHandle) => void;
-  /** Awaited during each stop. */
-  onStop?: (handle: SessionHandle) => Promise<void>;
-  /** Session states by session id (default busy). */
-  states: Map<string, SessionState>;
-  /** When set, every probe fails with this reason. */
-  probeFail?: string;
-}
-
-/** A launcher per host that records every call and starts nothing real. */
-function fakeLaunchers(log: LauncherLog, script: LauncherScript) {
-  let pid = 5000;
-  return (host: HostName): Launcher => ({
-    host,
-    supports: () => ({ ok: true }),
-    probe: async () =>
-      script.probeFail === undefined ? { ok: true } : { ok: false, reason: script.probeFail },
-    async start(req) {
-      if (script.failNext) {
-        const error = script.failNext;
-        script.failNext = undefined;
-        throw error;
-      }
-      const handle: SessionHandle = {
-        host,
-        runtime: req.runtime,
-        sessionId: req.sessionId,
-        account: req.account?.id ?? null,
-        cwd: req.cwd,
-        ...(host === 'dorkos' ? {} : { pid: (pid += 1) }),
-      };
-      log.starts.push({ host, req, handle });
-      script.onStart?.(req);
-      if (script.crashNext) {
-        script.crashNext = false;
-        throw new Error('simulated crash after the session started');
-      }
-      return handle;
-    },
-    async send(handle, file, opts) {
-      log.sends.push({
-        handle,
-        file,
-        text: readFileSync(file, 'utf8'),
-        ...(opts?.model ? { model: opts.model } : {}),
-      });
-      return {
-        result: 'delivered',
-        handle: opts?.model ? { ...handle, model: opts.model } : handle,
-      };
-    },
-    async state(handle) {
-      script.onState?.(handle);
-      return script.states.get(handle.sessionId) ?? { kind: 'busy' };
-    },
-    async stop(handle) {
-      log.stops.push(handle);
-      await script.onStop?.(handle);
-      // A stopped cli session reads exited, as the real launcher reports it.
-      script.states.set(handle.sessionId, { kind: 'exited', code: null });
-      return 'stopped';
-    },
-  });
 }
 
 /** A fake forge whose createPr and arm check the review gate at call time. */
@@ -281,6 +195,7 @@ const runner: ProcessRunner = async (cmd, args, opts) => {
   if (cmd === 'ps') return { code: 0, stdout: '  4242\n', stderr: '' };
   // The person gate's ancestry read: tests run under anything, so never the real chain.
   if (cmd === '/bin/ps') return { code: 1, stdout: '', stderr: '' };
+  if (cmd === 'git' && args[0] === 'merge-base') await world.onMergeBase?.();
   return realProcessRunner(cmd, args, opts);
 };
 
@@ -291,6 +206,7 @@ interface World {
   script: LauncherScript;
   forge: ReturnType<typeof fakeForge>;
   options: DrainOptions;
+  onMergeBase?: () => Promise<void>;
 }
 
 let world: World;
@@ -1383,6 +1299,75 @@ describe('flow drain: compare-and-set', () => {
     };
     writeFileSync(file, JSON.stringify(runs, null, 2));
   }
+
+  it.each(['removed', 'replaced'])(
+    'skips a worker whose claim was %s before launch',
+    async (change) => {
+      const store = openFlowStateFile(project.dir);
+      const realClaim = claim.claimItem;
+      let expected: FlowRun | undefined;
+      const raced = vi.spyOn(claim, 'claimItem').mockImplementationOnce(async (...args) => {
+        const result = await realClaim(...args);
+        const { issueId } = result.record;
+        if (change === 'removed') await store.removeRun(issueId);
+        else await store.updateRun(issueId, (run) => ({ ...run, branch: 'replacement' }));
+        expected = store.read()[issueId];
+        return result;
+      });
+      try {
+        const pass = await tick();
+        expect(raced).toHaveBeenCalledOnce();
+        expect(world.log.starts).toHaveLength(0);
+        expect(JSON.stringify(pass.json)).toContain('worker claim changed');
+        expect(Object.values(store.read())).toEqual(expected ? [expected] : []);
+      } finally {
+        raced.mockRestore();
+      }
+    }
+  );
+
+  it('keeps the replacement claim when a worker launch fails after it changed', async () => {
+    const store = openFlowStateFile(project.dir);
+    let replacement: FlowRun | undefined;
+    world.script.failNext = async ({ identifier }) => {
+      const { issueId } = runOf(identifier);
+      await store.updateRun(issueId, (run) => ({ ...run, branch: 'replacement' }));
+      replacement = store.read()[issueId];
+      return new LaunchError('unavailable', 'the host is down');
+    };
+    const pass = await tick();
+    expect(replacement).toBeDefined();
+    expect(Object.values(store.read())).toEqual([replacement]);
+    const item = world.tracker.backlog.items.find((i) => i.identifier === replacement?.identifier);
+    expect(item?.labels).toContain('agent/claimed');
+    expect(JSON.stringify(pass.json)).toContain('skipped release');
+  });
+
+  it('skips a reviewer replaced during worktree preparation and leaves its brief alone', async () => {
+    await pushedOnce();
+    const store = openFlowStateFile(project.dir);
+    let expected: FlowRun | undefined;
+    let brief = '';
+    world.onMergeBase = async () => {
+      const run = runOf('ACME-1');
+      const reviewer = run.drain?.reviewer;
+      if (!run.drain || !reviewer?.pending) return;
+      await store.upsertRun({
+        ...run,
+        drain: { ...run.drain, reviewer: { ...reviewer, tokenHash: 'replacement' } },
+      });
+      expected = store.read()[run.issueId];
+      brief = path.join(reviewer.worktree, '.dork/flow/drain/briefs/reviewer.md');
+      mkdirSync(path.dirname(brief), { recursive: true });
+      writeFileSync(brief, 'Replacement brief');
+    };
+    const pass = await tick();
+    expect(expected).toBeDefined();
+    expect(world.log.starts.map((s) => s.req.role)).toEqual(['worker']);
+    expect(JSON.stringify(pass.json)).toContain('reviewer claim changed');
+    expect(runOf('ACME-1')).toEqual(expected);
+    expect(readFileSync(brief, 'utf8')).toBe('Replacement brief');
+  });
 
   it('drops the decision when a report lands between the gather and the write', async () => {
     // Purpose: the supervisor never overwrites news it did not see; the

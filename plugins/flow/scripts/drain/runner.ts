@@ -53,7 +53,7 @@ import type { ProcessRunner } from '../cli/context.ts';
 import type { RuntimeSlug } from '../fleet/usage-ledger.ts';
 import { FlowError } from '../errors.ts';
 import { armRefusalFor, withArmRefusal, type FlowRun, type RunQuestion } from '../flow-run.ts';
-import type { FlowStateFile } from '../flow-state-file.ts';
+import { holdsPendingLaunch, type FlowStateFile } from '../flow-state-file.ts';
 import { judgeEjection } from '../forge/ejection.ts';
 import type { Forge } from '../forge/types.ts';
 import type { ArmGuard } from '../cli/context.ts';
@@ -328,7 +328,7 @@ export interface PassDeps {
    */
   restartAccount?(run: FlowRun): Promise<PlannedAccount | null>;
   /** Claim an item with `status: "queued"`. Throws a `PreconditionError` when it cannot. */
-  claim(input: DrainClaim): Promise<void>;
+  claim(input: DrainClaim): Promise<FlowRun>;
   /** Release a claim to ready at its resume stage, deleting the run. */
   release(identifier: string): Promise<void>;
   /** The tracker half of a park: the needs-input projection and one signed comment. */
@@ -930,6 +930,8 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     const { handle, token, account } = intent;
     const matches = (r: DrainRun) =>
       r.drain.reviewer?.sessionId === handle.sessionId && r.drain.reviewer.pending === true;
+    const changed = 'reviewer claim changed; skipped launch';
+    if (!holdsPendingLaunch(deps.store, run, 'reviewer')) return changed;
     try {
       await provisionReviewWorktree(deps.runProcess, {
         mainCheckout: deps.mainCheckout,
@@ -951,6 +953,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         findingsFile: path.join(handle.worktree, REVIEWER_FINDINGS_PATH),
         token,
       });
+      if (!holdsPendingLaunch(deps.store, run, 'reviewer')) return changed;
       const promptFile = path.join(handle.worktree, REVIEWER_BRIEF_PATH);
       mkdirSync(path.dirname(promptFile), { recursive: true });
       writeFileSync(promptFile, brief);
@@ -988,6 +991,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       if (!(error instanceof LaunchError) && !(error instanceof FlowError)) {
         throw error;
       }
+      if (!holdsPendingLaunch(deps.store, run, 'reviewer')) return changed;
       await supervisorWrite(run.issueId, (r) =>
         matches(r) ? { ...r, drain: { ...r.drain, reviewer: null } } : undefined
       );
@@ -1505,14 +1509,14 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         : await reviewerIntent(run, start.sha, restart === undefined ? [] : [restart.exclude]);
 
     // The compare-and-set: the decision stands only if no report landed since the gather.
-    const gathered = run.drain.rev;
+    let committed = run;
     let outcome = 'gone' as 'written' | 'dropped' | 'gone';
     const result = await deps.store.updateRun(run.issueId, (latest) => {
       if (!writable(latest)) {
         outcome = 'gone';
         return latest;
       }
-      if (latest.drain.rev !== gathered) {
+      if (latest.drain.rev !== run.drain.rev) {
         outcome = 'dropped';
         return latest;
       }
@@ -1541,10 +1545,10 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
           ? { parkedAt: now.toISOString() }
           : {}),
       };
-      const next: FlowRun = { ...latest, drain };
-      if (step.run.limit === undefined) delete next.limit;
-      else next.limit = step.run.limit;
-      return next;
+      committed = { ...latest, drain };
+      if (step.run.limit === undefined) delete committed.limit;
+      else committed.limit = step.run.limit;
+      return committed;
     });
     if (result.status === 'dropped') outcome = 'dropped';
     if (outcome !== 'written') {
@@ -1560,7 +1564,8 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     }
     for (const action of actions) {
       try {
-        phrases.push(await apply(run, action, intent));
+        const expected = action.kind === 'start-reviewer' ? committed : run;
+        phrases.push(await apply(expected, action, intent));
       } catch (error) {
         phrases.push(`${action.kind} failed: ${(error as Error).message}`);
       }
@@ -1692,7 +1697,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       pending: true,
       pendingSince: now.toISOString(),
     };
-    await deps.claim({
+    const claimed = await deps.claim({
       identifier: pick.identifier,
       sessionId,
       worktreePath: worktree,
@@ -1719,9 +1724,9 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         parkedFor: null,
       },
     });
-    const issueId = Object.values(deps.store.read()).find(
-      (run) => run.identifier === pick.identifier && run.sessionId === sessionId
-    )?.issueId;
+    const ownsClaim = () => holdsPendingLaunch(deps.store, claimed, 'worker');
+    if (!ownsClaim())
+      return note(undefined, pick.identifier, 'worker claim changed; skipped launch');
     let handle: SessionHandle;
     try {
       handle = await deps.launcher(host).start({
@@ -1738,34 +1743,28 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       });
     } catch (error) {
       if (!(error instanceof LaunchError)) throw error;
+      if (!ownsClaim())
+        return note(undefined, pick.identifier, 'worker claim changed; skipped release');
       await deps.release(pick.identifier);
-      note(
-        undefined,
-        pick.identifier,
-        `did not start (${error.code}: ${error.message}); released to ready`
-      );
+      const reason = `${error.code}: ${error.message}`;
+      note(undefined, pick.identifier, `did not start (${reason}); released to ready`);
       return;
     }
-    if (issueId !== undefined) {
-      await supervisorWrite(issueId, (r) =>
-        r.drain.worker?.sessionId === sessionId
-          ? {
-              ...r,
-              status: 'running',
-              sessionId: handle.sessionId,
-              workerPid: handle.pid ?? -1,
-              host,
-              runtime: account.runtime,
-              ...(account.implicit ? {} : { account: account.id }),
-              drain: { ...r.drain, worker: handle },
-            }
-          : undefined
-      );
-    }
-    note(
-      issueId === undefined ? undefined : current(issueId),
-      pick.identifier,
-      `claimed on ${account.label ?? account.id} (${host})`
+    await supervisorWrite(claimed.issueId, (r) =>
+      r.drain.worker?.sessionId === sessionId
+        ? {
+            ...r,
+            status: 'running',
+            sessionId: handle.sessionId,
+            workerPid: handle.pid ?? -1,
+            host,
+            runtime: account.runtime,
+            ...(account.implicit ? {} : { account: account.id }),
+            drain: { ...r.drain, worker: handle },
+          }
+        : undefined
     );
+    const label = account.label ?? account.id;
+    note(current(claimed.issueId), pick.identifier, `claimed on ${label} (${host})`);
   }
 }
