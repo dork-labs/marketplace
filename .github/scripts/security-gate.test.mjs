@@ -248,7 +248,7 @@ test('workflow path list covers Security’s marketplace list and both sides of 
     '.claude/hooks/git-guard.mjs',
     '.agents/skills/x/SKILL.md',
     '.dork/agent.json',
-    'scripts/should-arm-automerge.sh',
+    'scripts/check-merge-wording.sh',
     'scripts/fixtures/arm-decisions.json',
     'tools/schema-check/check.mjs',
     // Root agent config: what agents working here are told and allowed.

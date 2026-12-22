@@ -124,9 +124,10 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   also fails on a hook or MCP server that runs anything but the package's own script
   (README, "Hooks and MCP servers").
 - `scripts-test.yml`, check **`script fixtures`** (required). Runs the fixture suites for
-  the auto-merge arming gate, the three `.claude/hooks` guards (git, process, admin merge),
-  the wrapper that makes those guards refuse rather than skip when node is missing, and the
-  PR watcher, plus the security gate's own fixtures.
+  the three `.claude/hooks` guards (git, process, admin merge), the wrapper that makes
+  those guards refuse rather than skip when node is missing, the worktree git wrapper and
+  the security gate, plus `scripts/check-merge-wording.sh`, which fails on retired merge
+  wording anywhere outside history (`scripts/merge-wording/allowlist.txt`).
 - `security-gate.yml`, checks **`security-gate`** and **`security-review`** (advisory, not
   required). They still run, but nothing waits on them: a red one never holds a PR and
   needs no label, and PRs merge on the three required checks above. This follows dorkos
@@ -135,7 +136,7 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   repo has the cloud lens and a required `pr-gates`-style check with the dorkos hand-sign
   cases (Dependabot; outside PRs that touch workflows or manifests). `/flow`'s own arm
   guard already reads `pr-gates` green at the PR's head, not a label (Flow 0.107.0, #221).
-  `.github/SECURITY-GATE.md` still describes the old label flow.
+  `.github/SECURITY-GATE.md` describes the label-era gate as built.
 
 ## Landing changes
 
@@ -149,24 +150,20 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   merges. Being behind `main` blocks nothing, so never update a branch to satisfy a gate.
   Never admin-merge: `.claude/hooks/merge-guard.mjs` refuses the admin flag on `gh pr merge`
   and the other direct-merge spellings.
-- **Review the pushed branch, then open the PR.** The adversarial review runs against the
-  branch before a PR exists, calibrated by `REVIEW.md`; open the PR once it converges. The
-  `creating-pull-requests` skill has the order, the local gates and the PR watcher.
 - **Bump what you change.** Any change under `plugins/<name>/`, a README or doc included,
   raises that package's version in every file that declares it (`plugin.json`,
   `.dork/manifest.json`, `package.json`) and adds a `CHANGELOG.md` entry where the package
   keeps one. `skills and manifests` fails the PR otherwise.
-- **Arm your own PR when you open it:** `gh pr merge --auto --squash --match-head-commit <sha> <n>`.
-  It goes into the queue and merges by itself when the required checks pass. Nothing else
-  arms PRs yet, so an unarmed PR sits open.
-- **What may merge by itself.** The rules are `scripts/should-arm-automerge.sh`, pinned by its
-  fixtures: a PR is armed only when every signal is good. Never arm a draft; a PR labelled
-  `hold`, `do-not-merge`, `wip` or `blocked`; a conflicting PR or one whose mergeability GitHub
-  has not worked out yet; a PR with changes requested or an unresolved review thread; or a PR
-  with any check failing, cancelled or still running. The labels mean the same in
-  dork-labs/dorkos. A scheduled `merge-tail` workflow that applies these rules to every open
-  PR arrives once the `dorkos-merge-tail` GitHub App is set up on this repo (DOR-2270);
-  until then, authors arm their own.
+- **Opening a PR** is two commands, one after the other:
+  `gh pr create -R dork-labs/marketplace --title "<type>(<scope>): <summary>" --body-file <file>`,
+  then at once `gh pr merge --auto --squash --match-head-commit <head sha> <n> -R dork-labs/marketplace`.
+  It joins the queue and merges by itself once the required checks above pass. A
+  conflicting PR gets no CI at all, so merge `main` into the branch before you expect any.
+- **A merged PR closes the Linear ticket it names** in its title or branch name, or after
+  `Closes`, `Fixes` or `Resolves` anywhere in the body. Name a ticket that way only when
+  the PR finishes it; for partial work, use a descriptive branch name and a bare id or
+  `Refs DOR-123` in the body.
+- **Team agents:** the Dork Labs `landing-prs` skill says who acts on a PR and when.
 - **Tracker routing.** Work for this repo is tracked in Linear team DOR (the same team as
   dorkos), and an item that lands here carries the **`repo/marketplace`** label (group `repo`).
   An item with no `repo` label lands in dork-labs/dorkos. This repo is public: nothing from a

@@ -117,7 +117,7 @@ The `/flow` intent stages — `/flow:ideate`, `/flow:specify`, `/flow:decompose`
    git worktree add .worktrees/<folder> -b <branch-name> origin/main
    ```
 
-   **Do not key the branch by ticket id unless the branch will _complete_ that ticket.** Linear closes an issue whose identifier appears in the merged PR's branch name, so `dor-123` on a branch that only partly delivers DOR-123 closes it anyway. Use a descriptive slug for partial work; see `creating-pull-requests` → **A merged PR closes the ticket it names**.
+   **Do not key the branch by ticket id unless the branch will _complete_ that ticket.** Linear closes an issue whose identifier appears in the merged PR's branch name, so `dor-123` on a branch that only partly delivers DOR-123 closes it anyway. Use a descriptive slug for partial work; see CLAUDE.md "Landing changes" → **A merged PR closes the Linear ticket it names**.
 
    **Always base on `origin/main`.** Local `main` drifts behind origin, and a worktree started there carries a stale base into its PR diff.
 
@@ -203,4 +203,4 @@ Better still: start the work in a worktree from the outset so the divergence nev
 - Skills: `/worktree-create`, `/worktree-list`, `/worktree-remove`, `/worktree-prune`
 - Execution gate: the `/flow:execute` stage, the workspace-choice phase of the flow plugin's `executing-specs` skill
 - Cleanup: the `/flow:done` stage (`closing-work` skill)
-- PRs and ticket-closing rules: `creating-pull-requests`
+- PRs and ticket-closing rules: `CLAUDE.md` "Landing changes"

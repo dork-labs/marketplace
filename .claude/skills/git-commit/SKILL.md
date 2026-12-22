@@ -115,7 +115,7 @@ Otherwise, analyze the staged changes and generate an appropriate commit message
 2. Summarize the nature of changes (feat, fix, refactor, docs, chore, ci)
 3. Write a concise message focusing on "why" not "what"
 
-A Linear id (`DOR-123`) in the subject is fine when this work completes that ticket. See `creating-pull-requests` for why a PR title that names a ticket closes it.
+A Linear id (`DOR-123`) in the subject is fine when this work completes that ticket. CLAUDE.md "Landing changes" says why a PR title that names a ticket closes it.
 
 ### Step 5: Verification Gate
 
