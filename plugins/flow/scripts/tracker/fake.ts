@@ -74,7 +74,7 @@ export interface FakeState {
 /**
  * The fake team's states: the recorded Linear team's, with `Triage` in the
  * backlog category (the Linear adapter maps triage to backlog) and no
- * `Duplicate` state (the adapter cannot represent it).
+ * `Duplicate` state (the adapter reads it as canceled).
  */
 export const FAKE_STATES: readonly FakeState[] = [
   { name: 'Triage', category: 'backlog', position: -1 },

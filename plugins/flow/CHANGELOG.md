@@ -4,6 +4,12 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.107.1
+
+**Reinstall Flow to receive this fix.**
+
+- An issue in Linear's Duplicate state now counts as closed, the same as a canceled one. `flow order`, `flow snapshot` and the Flow panel leave it out without a warning. Before, they warned that flow could not represent the state and asked a groom to move it.
+
 ## 0.107.0
 
 **Reinstall Flow to receive this change.**
