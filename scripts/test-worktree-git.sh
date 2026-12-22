@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fixture suite for scripts/worktree-git.sh, the wrapper the /worktree:*
-# commands allow instead of prefix rules on git.
+# Fixture suite for scripts/worktree-git.sh, the wrapper the /worktree-*
+# skills allow instead of prefix rules on git.
 #
 # The failure that matters is silent: a check that stops refusing lets an
 # option through, and an option is how a git allow rule becomes a shell

@@ -33,7 +33,10 @@
  * The security label counts only when it was added after the current head
  * arrived (`securityLabelledAt` against `headArrivedAt`, server times a
  * commit's own dates cannot move: `Forge.labelledAt` and `Forge.headPushedAt`).
- * A label on a PR that needs none is never read. `securityLabelOnEveryPr`
+ * A label on a PR that needs none is never read. With `headBoundGate` (from
+ * `land.headBoundGate`: the repository's own required checks hold Security's
+ * sign-off to the current head) a person's label carries across pushes, and
+ * the head's arrival is not read. `securityLabelOnEveryPr`
  * (DOR-3724) makes every PR need it, whatever it touches: the guard sets it on
  * every arm but a person's approval.
  *
@@ -410,7 +413,8 @@ export function armMergeFor(
  *   (`null`, or the freeze marker), and, for a PR with the security label,
  *   `securityLabelledAt` (when it was last added) and `headArrivedAt` (when
  *   the head arrived), ISO-8601 or `null` when unknown; and
- *   `securityLabelOnEveryPr` (`true`: this arm needs the label on any PR); and,
+ *   `securityLabelOnEveryPr` (`true`: this arm needs the label on any PR);
+ *   `headBoundGate` (`true`: a person's label carries across pushes); and,
  *   on a `review:deep` PR, `deepLabelledAt` (when {@link SECURITY_DEEP_LABEL} was last added).
  * @param policy - The repository's security paths and label.
  * @returns `ARM`, or a refusal with its reason.
@@ -572,6 +576,14 @@ function labelFresh(
   head: string
 ): ArmDecision {
   const labelledAt = Date.parse(str(facts[timeField]) ?? '');
+  if (facts.headBoundGate === true) {
+    // The repository's own checks re-run Security's sign-off on every push.
+    if (!Number.isNaN(labelledAt)) return { verdict: 'ARM' };
+    return refuse(
+      'security-label-unverified',
+      `flow cannot tell that a person added "${label}" to the PR at ${short(head)}; flow arms this PR only after a person reads it and adds the label. ${ASK_A_PERSON}`
+    );
+  }
   const arrivedAt = Date.parse(str(facts.headArrivedAt) ?? '');
   if (Number.isNaN(arrivedAt)) {
     return refuse(

@@ -70,10 +70,10 @@ If Task tools are absent, use the JSON fallback in runtime guidance; skip API pr
 
 1. Read `03-tasks.json` (malformed: parse `03-tasks.md` headers
    `^### Task (\d+)\.(\d+): (.+)$`, or redo step 3).
-2. Skip tasks already in `TaskList()` for `[<slug>]` (safe to re-run).
+2. Skip tasks already in `TaskList()` for `[<slug>]`.
 3. `TaskCreate({ subject, description, activeForm })` for each missing one, one retry.
 4. `TaskUpdate({ taskId, addBlockedBy })` for dependencies that exist.
-5. Spot-check 2-3 descriptions for the forbidden phrases; warn, do not block.
+5. Spot-check 2-3 descriptions for the forbidden phrases; warn only.
 
 ### 5. Mirror into the tracker
 
@@ -87,7 +87,7 @@ If Task tools are absent, use the JSON fallback in runtime guidance; skip API pr
   this session claimed it, else `flow triage <id> --ready --stage execute`, which
   refuses an item missing either. DECOMPOSE is the second readiness producer after TRIAGE.
 
-No linked item or no tracker: skip the mirror; the files on disk are the result.
+No linked item, no tracker, or a write fails or waits: skip the mirror; the files on disk are the result.
 
 ### 6. Sub-issue promotion (rare)
 

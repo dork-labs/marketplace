@@ -5,7 +5,7 @@ description: Adding the label yourself, what catches people out, and what it doe
 
 # The `security-reviewed` label
 
-Flow turns on auto-merge by itself only after a person reads a PR and adds this label. Without it, the PR waits for your 👍 in DorkOS or for you to merge it by hand. You don't need a security team. On a solo project, that person is you.
+Flow turns on auto-merge by itself only after a person reads a PR and adds this label. Without it, the PR waits for your 👍 in DorkOS or for you to merge it by hand. On a solo project, that person is you.
 
 ## Add it yourself
 
@@ -27,10 +27,10 @@ If a drain is watching the PR with `drain.armAutoMerge` on, its next pass sees t
 
 ## What catches people out
 
-- **A new push.** The label stays on the PR but stops counting. Adding it again does nothing, because GitHub records no new event for a label that's already on. Take it off, then add it back.
+- **A new push.** The label stays on the PR but stops counting, unless `land.headBoundGate` is on (your required checks hold Security's sign-off to the head). Adding it again does nothing, because GitHub records no new event for a label that's already on. Take it off, then add it back.
 - **No required checks.** GitHub has nothing to wait for, so as soon as flow arms the PR, it merges. Your 👍 does the same. Merge by hand if you want one last look.
 - **A private repo on GitHub Free.** GitHub won't show flow the branch's rules there, so flow arms nothing (`not-squash`), whatever the label says. Merge by hand.
-- **`security-label-unverified`.** GitHub couldn't date the head or report a user account's latest add. The repo's activity feed normally dates the head, and it can lag a new push by a moment. If this doesn't clear, merge by hand.
+- **`security-label-unverified`.** GitHub couldn't date the head or report a user account's latest add. The activity feed dates the head and can lag a push. If this doesn't clear, merge by hand.
 - **Security paths and deep reviews.** A 👍 doesn't arm a PR that touches a security path, or one with a `land.preArm` check to run, until the label is on. A `review:deep` PR also needs `security-deep-reviewed`, the same way, and you create that one too.
 
 ## What it proves

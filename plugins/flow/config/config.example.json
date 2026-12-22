@@ -79,12 +79,16 @@
   },
   "review": {
     "adversarial": true,
+    "adversarialOn": "deep-or-security",
     "rubric": "REVIEW.md",
     "reviewers": 1,
     "designPaths": [],
     "lightPaths": [],
     "qaLabel": "qa-go",
     "designLabel": "design-ok"
+  },
+  "land": {
+    "headBoundGate": false
   },
   "context": {
     "perIssue": "fresh-session",

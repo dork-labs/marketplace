@@ -1,15 +1,15 @@
 ---
+name: worktree-remove
 description: Remove a git worktree safely
 argument-hint: '<branch-name> [--delete-branch]'
 allowed-tools: Bash(git worktree list), Bash(git worktree prune), Bash(scripts/worktree-git.sh status:*), Bash(scripts/worktree-git.sh tip:*), Bash(scripts/worktree-git.sh remove:*), Bash(scripts/worktree-git.sh delete-merged-branch:*)
-category: git
 ---
 
 # Worktree Remove
 
 Remove a git worktree after checking for uncommitted changes.
 
-Git runs through `scripts/worktree-git.sh`, run from the main checkout's root (never a worktree's copy), wherever a command takes a branch or a path: it checks each argument, then runs one fixed git command. Pass worktree paths exactly as `git worktree list` prints them. Do not reach for raw `git -C`, `git log` or `git ls-remote` instead: those are the prefix rules this command no longer allows, because their options can write files and run commands.
+Git runs through `scripts/worktree-git.sh`, run from the main checkout's root (never a worktree's copy), wherever a command takes a branch or a path: it checks each argument, then runs one fixed git command. Pass worktree paths exactly as `git worktree list` prints them. Do not reach for raw `git -C`, `git log` or `git ls-remote` instead: those are the prefix rules this skill no longer allows, because their options can write files and run commands.
 
 ## Arguments
 
@@ -22,8 +22,8 @@ Parse `$ARGUMENTS` for:
 
 **Examples:**
 
-- `/worktree:remove fix-flow-slug` — Remove worktree, keep branch
-- `/worktree:remove fix-flow-slug --delete-branch` — Remove worktree and branch
+- `/worktree-remove fix-flow-slug` — Remove worktree, keep branch
+- `/worktree-remove fix-flow-slug --delete-branch` — Remove worktree and branch
 
 ## Task
 

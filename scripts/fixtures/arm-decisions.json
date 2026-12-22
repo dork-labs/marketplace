@@ -2,7 +2,7 @@
   "about": [
     "The decision cases for the two things in this repo that decide whether a pull request may be armed to merge by itself: scripts/should-arm-automerge.sh (the repo gate, a future merge-tail bot) and flow's arm guard (plugins/flow/scripts/land/arm-decision.ts, run by flow before it arms).",
     "Both suites run every row: scripts/test-should-arm-automerge.sh checks `gate`, plugins/flow/engine-tests/land/arm-decision.test.ts checks `guard`. A row with only one of them fails both suites, so a change to either rule has to say what the other does with the same pull request.",
-    "Each case is the `green` payload bent by one jq `mutation`, so a failure names the field. The two answers differ on purpose where the guard is not a bot: GitHub's auto-merge waits for pending checks and for mergeability on its own, so the guard lets those through, and it refuses things the repo gate never looks at (a moved head, a fork, a base other than the repository's default branch, a merge that would not squash, a release freeze, a security path without its label, or with a label added before the head arrived: `securityLabelledAt` against `headArrivedAt`; or a `review:deep` PR without a fresh `security-deep-reviewed`: `deepLabelledAt`). `securityLabelOnEveryPr` is what the guard sets on every arm but a person's approval: then every PR needs that label, security path or not. `why` says why the row exists."
+    "Each case is the `green` payload bent by one jq `mutation`, so a failure names the field. The two answers differ on purpose where the guard is not a bot: GitHub's auto-merge waits for pending checks and for mergeability on its own, so the guard lets those through, and it refuses things the repo gate never looks at (a moved head, a fork, a base other than the repository's default branch, a merge that would not squash, a release freeze, a security path without its label, or with a label added before the head arrived: `securityLabelledAt` against `headArrivedAt`, unless `headBoundGate` says the repo's own checks hold Security's sign-off to the current head; or a `review:deep` PR without a fresh `security-deep-reviewed`: `deepLabelledAt`). `securityLabelOnEveryPr` is what the guard sets on every arm but a person's approval: then every PR needs that label, security path or not. `why` says why the row exists."
   ],
   "green": {
     "number": 1,
@@ -470,6 +470,25 @@
     },
     { "name": "file list unreadable, labelled", "mutation": ".files = null | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\"", "gate": "ARM", "guard": "ARM" },
     { "name": "file list unreadable, label older than the head", "mutation": ".files = null | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"", "gate": "ARM", "guard": "REFUSE security-label-stale" },
+    {
+      "name": "head-bound gate: security path, label older than the head",
+      "mutation": ".headBoundGate = true | .files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"",
+      "gate": "ARM",
+      "guard": "ARM",
+      "why": "land.headBoundGate: the repo's own required checks hold Security's sign-off to the current head, so a person's label carries across pushes."
+    },
+    { "name": "head-bound gate: security path, head arrival unknown", "mutation": ".headBoundGate = true | .files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-10-02T00:00:00Z\" | .headArrivedAt = null", "gate": "ARM", "guard": "ARM" },
+    { "name": "head-bound gate: every-PR rule, label older than the head", "mutation": ".headBoundGate = true | .securityLabelOnEveryPr = true | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"", "gate": "ARM", "guard": "ARM" },
+    { "name": "head-bound gate: file list unreadable, label older than the head", "mutation": ".headBoundGate = true | .files = null | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = \"2026-09-30T00:00:00Z\"", "gate": "ARM", "guard": "ARM" },
+    { "name": "head-bound gate: review:deep, both labels older than the head", "mutation": ".headBoundGate = true | .securityLabelOnEveryPr = true | .securityLabelledAt = \"2026-09-30T00:00:00Z\" | .labels = [{\"name\": \"security-reviewed\"}, {\"name\": \"review:deep\"}, {\"name\": \"security-deep-reviewed\"}] | .deepLabelledAt = \"2026-09-30T00:00:00Z\"", "gate": "ARM", "guard": "ARM" },
+    {
+      "name": "head-bound gate: security path, label no person added",
+      "mutation": ".headBoundGate = true | .files += [\"scripts/release/publish.sh\"] | .labels = [{\"name\": \"security-reviewed\"}] | .securityLabelledAt = null",
+      "gate": "ARM",
+      "guard": "REFUSE security-label-unverified",
+      "why": "The gate carries a person's label across pushes, never a bot's."
+    },
+    { "name": "head-bound gate: security path, no label", "mutation": ".headBoundGate = true | .files += [\"scripts/release/publish.sh\"]", "gate": "ARM", "guard": "REFUSE security-path-unlabelled" },
 
     {
       "name": "release freeze on",

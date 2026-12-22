@@ -45,7 +45,7 @@ const labelled = (at, name = 'security-reviewed') => ({
   created_at: at,
   actor: { login: 'someone', type: 'User' },
 });
-const push = (at) => ({ after: SHA, ref: `refs/heads/${REF}`, timestamp: at });
+const push = (at, after = SHA) => ({ after, ref: `refs/heads/${REF}`, timestamp: at });
 
 /** A fake GitHub with the one PR and the one queue entry these cases need. */
 function fakeGitHub({ files = [SENSITIVE], labels = [], timeline = [], activity = [] } = {}) {
@@ -112,6 +112,34 @@ const queued = (api) => checkMergeGroup(api, group, pattern, '0', deepPattern);
 async function verdict(gh) {
   await verdictForPullRequest(gh.api, event, lists);
   return gh.statuses[0];
+}
+/** A full head sha and this repository, for the runs that name a PR (security-verdict-target.mjs). */
+const FULL = 'f'.repeat(40);
+const REPO = 'example-org/example-repo';
+const opts = { repository: REPO };
+const requestRun = {
+  workflow_run: {
+    event: 'pull_request',
+    head_branch: REF,
+    head_repository: { full_name: REPO },
+    pull_requests: [{ number: 1, base: { ref: 'main' } }],
+  },
+};
+const dispatch = { inputs: { pr: '1', sha: FULL } };
+/** The fake PR at a full head sha in this repository; `written` lists each status's sha. */
+function sameRepo(gh) {
+  const pr = gh.api.pr;
+  const setStatus = gh.api.setStatus;
+  gh.written = [];
+  gh.api.pr = async (number) => {
+    const live = await pr(number);
+    return { ...live, head: { ...live.head, sha: FULL, repo: { full_name: REPO } } };
+  };
+  gh.api.setStatus = async (sha, ...rest) => {
+    gh.written.push(sha);
+    return setStatus(sha, ...rest);
+  };
+  return gh;
 }
 /** Main's verdict has written its status on this head, then the PR's gate reads it. */
 async function verifiedAfterVerdict(gh) {
@@ -230,7 +258,7 @@ describe('the PR’s gate waits for main’s fresh verdict, on this repo’s lis
     const poll = fastPoll();
     await assert.rejects(
       verifier(stale(fakeGitHub(approved)).api, poll),
-      /verdict not yet written for this head.*rerun security-review-initialize, then security-gate/
+      /verdict not yet written for this head.*run security-review-initialize for this PR \(gh workflow run security-review-initialize\.yml -f pr=<number> -f sha=<head sha>\), then security-gate/
     );
     assert.equal(poll.slept, 90_000);
   });
@@ -352,29 +380,62 @@ describe('what this repo adds to dorkos’s code', () => {
     const loadLists = () => {
       throw new Error('Security path list missing');
     };
-    for (const [name, payload] of [
-      ['pull_request_target', event],
-      ['merge_group', group],
+    for (const [name, payload, sha] of [
+      ['workflow_run', requestRun, FULL],
+      ['workflow_dispatch', dispatch, FULL],
+      ['merge_group', group, 'group1'],
     ]) {
-      const gh = fakeGitHub();
-      await gh.api.setStatus(SHA, 'success', 'Security label covers this SHA');
-      await assert.rejects(runVerdict(gh.api, payload, name, loadLists), /list missing/);
+      const gh = sameRepo(fakeGitHub());
+      await gh.api.setStatus(sha, 'success', 'Security label covers this SHA');
+      await assert.rejects(runVerdict(gh.api, payload, name, loadLists, opts), /list missing/);
       assert.equal(gh.statuses[0].state, 'failure', name);
       assert.match(gh.statuses[0].description, /^verdict errored: /, name);
+      assert.equal(gh.written.at(-1), sha, name);
     }
   });
 
-  test('with no loader named, main’s verdict judges from the workflow’s own lists', async () => {
-    const gh = fakeGitHub({ files: ['plugins/x/README.md'], activity: [push(EARLY)] });
-    await runVerdict(gh.api, event, 'pull_request_target');
-    assert.equal(gh.statuses[0].state, 'failure');
-    assert.match(gh.statuses[0].description, /no security-reviewed label/);
+  test('with no loader named, main’s verdict judges the live PR from the workflow’s own lists', async () => {
+    for (const [name, payload] of [
+      ['workflow_run', requestRun],
+      ['workflow_dispatch', dispatch],
+    ]) {
+      const gh = sameRepo(
+        fakeGitHub({ files: ['plugins/x/README.md'], activity: [push(EARLY, FULL)] })
+      );
+      const judged = [];
+      await runVerdict(gh.api, payload, name, undefined, {
+        ...opts,
+        onJudged: (pr) => judged.push(pr.head.sha),
+      });
+      assert.equal(gh.statuses[0].state, 'failure', name);
+      assert.match(gh.statuses[0].description, /no security-reviewed label/, name);
+      assert.deepEqual(judged, [FULL], name);
+    }
   });
 
-  test('an event the verdict doesn’t judge writes nothing', async () => {
-    const gh = fakeGitHub();
-    await assert.rejects(runVerdict(gh.api, event, 'push'), /runs only on/);
-    assert.deepEqual(gh.statuses, []);
+  test('a run that names no PR to judge writes nothing and reports nobody judged', async () => {
+    for (const [name, payload] of [
+      ['workflow_run', { workflow_run: { ...requestRun.workflow_run, pull_requests: [] } }],
+      ['workflow_dispatch', { inputs: { pr: '1', sha: 'c'.repeat(40) } }],
+    ]) {
+      const gh = sameRepo(fakeGitHub());
+      const judged = [];
+      const log = await runVerdict(gh.api, payload, name, () => lists, {
+        ...opts,
+        onJudged: (pr) => judged.push(pr),
+      });
+      assert.match(log, /no same-repo pull request|nothing judged/, name);
+      assert.deepEqual(gh.statuses, [], name);
+      assert.deepEqual(judged, [], name);
+    }
+  });
+
+  test('an event the verdict doesn’t judge writes nothing, pull_request_target included', async () => {
+    for (const name of ['push', 'pull_request', 'pull_request_target']) {
+      const gh = fakeGitHub();
+      await assert.rejects(runVerdict(gh.api, event, name), /runs only on/, name);
+      assert.deepEqual(gh.statuses, [], name);
+    }
   });
 
   // Every plugin PR already bumps plugin.json, a security path, so nothing here reads a

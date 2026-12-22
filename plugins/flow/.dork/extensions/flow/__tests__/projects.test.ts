@@ -155,6 +155,16 @@ describe('versionOf', () => {
     expect(versionOf(world.main, own)).toEqual({ flow: null, behaviour: 2, olderBehaviour: null });
   });
 
+  it('reads the install for all agents when the project has no copy of its own (DOR-3539)', () => {
+    const shared = path.join(world.root, 'dork');
+    install(shared, '0.105.0', 2);
+    const sharedFlow = path.join(shared, INSTALL_DIR);
+    expect(versionOf(world.main, own, sharedFlow).flow).toBe('0.105.0');
+    // The project's own copy wins when it has one.
+    install(world.main, '0.104.4', 2);
+    expect(versionOf(world.main, own, sharedFlow).flow).toBe('0.104.4');
+  });
+
   it('reads a missing or broken behaviour file as level 0', () => {
     expect(readBehaviour(path.join(world.root, 'none.json'))).toEqual({
       behaviour: 0,

@@ -4,11 +4,57 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
-## 0.104.1
+## 0.106.1
 
 **Reinstall Flow to receive this change.**
 
 - Before starting a worker or reviewer, Flow checks that its saved claim is still current. If the claim changed or disappeared during setup, Flow skips the launch. If a launch fails, Flow checks again before releasing the claim.
+
+## 0.106.0
+
+**Review findings are no longer filed as items unless they are a Must the pull request can't fix. Reinstall to get it.**
+
+- When an open item filed in the last day already cites the same pull request (a link, `owner/name#123`, `PR #123` or `#123`), `flow create` files nothing. It names that item and tells you to fix the finding in that pull request or add a `## Left out` line to its body. Planned work that is not a finding files under the first item with `--parent`. The pull request template gains a `## Left out` section.
+- A Must (`--priority 1` or `2`) still files as its own item, and so does an item captured from outside the team (`agent/from-outside`). A Must that cites a pull request now needs a `## Why not in the PR` section, or `flow create` refuses it (exit 2); one that cites it only for context says so there in a line. Items from outside the team are exempt. Sub-items filed with `--parent` are never refused against their parent or each other, so breaking work into steps works as before.
+- `/flow:done` will not close work while a Must its review filed has no stacked pull request, open (its id in `flow prs`) or merged (linked on the item): it works that Must first.
+- Triage may close a duplicate (relation first), shipped work (name the PR), a Could past its expiry, or a review finding below a Must with a one-line reason and no person. Closing a Must, or anything a person filed or commented on (no agent provenance line), any way but as shipped is still a floor gate. The scheduled `flow-triage` only reads, so it closes nothing and lists these closes.
+- `/flow:done` files only planned next work and Musts; it no longer files review findings as follow-ups. VERIFY's reviews put an unfixed finding in the pull request's `## Left out` section instead of filing it.
+- Scripts can tell this refusal apart: it exits 5 with `samePr` in the JSON, and its text starts `same PR:`.
+
+## 0.105.0
+
+**Flow now needs DorkOS 0.149.0 or newer. Update DorkOS first, then reinstall Flow.**
+
+- Once Flow is installed for all agents, installing it on one agent adds only flow's commands to that agent's project and leaves the app out, so DorkOS keeps one copy of the app instead of one per agent. Until then, each agent's install keeps the app, as before. DorkOS 0.149.0 is the first release with both parts (dork-labs/dorkos#5484 and #5490).
+- To get to one copy: install Flow for all agents, then update each agent.
+- Flow home shows the app's version at its foot. A project row shows `Commands v…` when that project's flow commands are on another version, and a project's settings show both versions, with the update that matches them. `flow status` says so too.
+
+## 0.104.4
+
+**Reinstall Flow to receive this change.**
+
+- New `land.headBoundGate` setting (off by default). Turn it on only when your own required checks hold Security's sign-off to a pull request's current head. Then a security label a person added keeps counting after later pushes, so a push no longer asks for it again. Off, nothing changes: a label from before a push doesn't count.
+- The review before a pull request opens now runs only on a `review:deep` item or a change to a security path, matched against the same path list flow's arm guard uses. Every other pull request opens and its checks judge it. Set `review.adversarialOn` to `every-pr` to review them all again. A `flow drain` run still reviews every change.
+
+## 0.104.3
+
+**Reinstall Flow to receive this change.** Only the instructions its agents read changed.
+
+- An agent that starts a worker now waits for it in the same turn, instead of ending its turn while the worker still runs.
+- A tracker write never holds up code. When a breadcrumb or the task mirror fails or waits for an approval, the work goes on from the files on disk.
+- Every pull request Flow opens now gets a fresh security review first, and its findings stay private.
+
+## 0.104.2
+
+**Nothing to reinstall.** Only Flow's own test tools changed.
+
+- Flow's tests now run on vitest 5, which closes a code-injection advisory in vitest's mock runner (`@vitest/mocker` before 4.1.12). The tinypool override from 0.104.1 is gone, since vitest 5 no longer uses tinypool, and `ws` (under jsdom) moves to 8.23.1. `npm audit` is clean.
+
+## 0.104.1
+
+**No reinstall needed.** This changes only the tools used to test Flow, not what Flow runs.
+
+- The test runner's worker pool, tinypool, moves to 2.2.0, past two critical advisories (GHSA-5gmw-xhrv-c9v3 and GHSA-85c8-ppgw-ccpr). Flow's tests run on it; nothing that ships with Flow does.
 
 ## 0.104.0
 
@@ -22,6 +68,7 @@ you until you **reinstall it** (Marketplace → flow → reinstall, or re-run yo
 - When you answer a question by clicking in DorkOS, the signature on your answer never names the agent's chat, agent or space. It is your answer, not the agent's.
 - A signature that still names a computer by its name, from before Flow 0.99.2, no longer counts as naming any computer. A reply to one starts a fresh session instead of joining the old one.
 - A signature is only ever a hint about where a reply might go. Flow never delivers a reply into a session this computer doesn't hold, whatever the signature says.
+
 ## 0.103.0
 
 **Reinstall Flow to see the work order in your tracker. Nothing is written there until you set `order.views` and run it.**

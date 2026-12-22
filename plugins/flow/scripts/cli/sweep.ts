@@ -80,6 +80,7 @@ async function sweepOne(
     requiredChecks: string[] | null;
     labels: ReviewLabels;
     policy: Parameters<typeof reviewRoute>[1];
+    headBoundGate: boolean;
     dryRun: boolean;
   }
 ): Promise<SweepResult> {
@@ -112,6 +113,7 @@ async function sweepOne(
         headSeenAt,
         labelledAt,
         route,
+        headBoundGate: shared.headBoundGate,
       },
       shared.labels
     );
@@ -260,6 +262,8 @@ export async function sweepOpenPrs(
       designPaths: config.review.designPaths,
       lightPaths: config.review.lightPaths,
     },
+    // The arm guard reads it again from the default branch before any arm.
+    headBoundGate: config.land.headBoundGate,
     dryRun,
   };
   const results: SweepResult[] = [];

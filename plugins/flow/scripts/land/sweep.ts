@@ -17,6 +17,10 @@
  * 4. the QA label likewise, when the route has a QA step (not `light`);
  * 5. the design label likewise, when the route has a design step.
  *
+ * With `land.headBoundGate` (the repository's own required checks hold
+ * Security's sign-off to the current head), a person's security label carries
+ * across pushes: step 3 needs only the label. QA and design are unchanged.
+ *
  * "Carries over by diff" is a reviewer's call: after a push, the reviewer
  * reads the range-diff and adds the label again, and that new label is at the
  * new head. Flow never carries a label over by itself.
@@ -66,6 +70,8 @@ export interface ClearanceFacts {
   labelledAt: Readonly<Record<string, string | null>>;
   /** The route. */
   route: ReviewRoute;
+  /** `land.headBoundGate`: the security label carries across pushes. Absent: `false`. */
+  headBoundGate?: boolean;
 }
 
 /** The three review labels. */
@@ -134,6 +140,7 @@ export function clearance(input: ClearanceFacts, labels: ReviewLabels): Clearanc
     if (at === null) {
       return no(`${step}-label-missing`, `it has no "${label}" label a person added`);
     }
+    if (step === 'security' && input.headBoundGate === true) continue;
     if (input.headSeenAt === null) {
       return no(
         'unreadable',

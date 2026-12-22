@@ -15,7 +15,7 @@ Flow doesn't arm a PR when:
 - the head isn't the reviewed commit, or none was recorded;
 - it targets a branch other than GitHub's default;
 - it wouldn't squash: a queue must squash (flow passes no method flag); without a queue, the repo must allow `--squash`;
-- it has no `security-reviewed` label a person added after the head arrived (your own approval needs it only on a security path, unless the drain arms it; so does every arm when `labelOn` is `security-paths`), or no such `security-deep-reviewed` on a `review:deep` PR. Read [the label guide](./security-label.mdx);
+- it has no `security-reviewed` label a person added after the head arrived (any time with `land.headBoundGate`; your own approval needs it only on a security path, unless the drain arms it; so does every arm when `labelOn` is `security-paths`), or no such `security-deep-reviewed` on a `review:deep` PR. Read [the label guide](./security-label.mdx);
 - a release freeze is on;
 - it comes from a fork;
 - it changes dependencies while another such PR is queued or armed;
@@ -59,4 +59,4 @@ Once a PR has merged, flow checks that the squash commit on the default branch i
 
 ## What this is not
 
-The guard is a rail for flow's own arms. Flow runs inside the agent, so the rules that hold for everyone belong on GitHub, as required checks and rulesets. On a solo repo, flow cannot distinguish your label from an agent using your login; you keep that promise.
+The guard is a rail for flow's own arms. Flow runs inside the agent, so the rules that hold for everyone belong on GitHub, as required checks and rulesets. On a solo repo, your label is a promise you keep.

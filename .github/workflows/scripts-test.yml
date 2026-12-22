@@ -32,6 +32,9 @@ name: scripts
 #   workflows: under pipefail, grep's early exit kills the writer with SIGPIPE
 #   and a match reads as a miss (dorkos-cloud #463). Under `if !`, that fails
 #   open.
+# - test-no-pull-request-target.sh refuses any workflow that starts on
+#   `pull_request_target`: GitHub stopped starting that event on public
+#   repositories on Dec 2, 2026, so such a workflow never runs at all.
 #
 # Each suite runs as its own step, and every step runs even when an earlier one
 # failed, so one red suite never hides another.
@@ -95,6 +98,10 @@ jobs:
       - name: No pipe into grep -q
         if: ${{ !cancelled() }}
         run: bash scripts/test-no-early-exit-grep.sh
+
+      - name: No pull_request_target workflow
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-no-pull-request-target.sh
 
       - name: Visual companion installs and stays on loopback
         if: ${{ !cancelled() }}

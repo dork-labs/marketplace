@@ -30,7 +30,9 @@
  *    how it merges (`Forge.mergeSettings`), and the release freeze
  *    (`freeze.ts`); for a PR with the security label or a deep review, also when
  *    the label was added and when the head arrived (`Forge.labelledAt`,
- *    `Forge.headPushedAt`), so a label from an older head never counts.
+ *    `Forge.headPushedAt`), so a label from an older head never counts, unless
+ *    `land.headBoundGate` says the repository's own checks hold Security's
+ *    sign-off to the current head.
  * 3. Decide (`arm-decision.ts`, pinned by `scripts/fixtures/arm-decisions.json`).
  * 4. Run the `land.preArm` entries the PR's files send (`pre-arm.ts`).
  *
@@ -348,6 +350,7 @@ export async function guardArm(input: GuardInput, io: GuardIo): Promise<GuardRes
       requiredChecks,
       reviewedSha,
       securityLabelOnEveryPr: rule.everyPr,
+      headBoundGate: land.headBoundGate === true,
       freeze: readFreeze(input.mainCheckout),
     },
     policy
@@ -430,6 +433,7 @@ export async function guardArm(input: GuardInput, io: GuardIo): Promise<GuardRes
       requiredChecks,
       reviewedSha,
       securityLabelOnEveryPr: ruleAfter.everyPr,
+      headBoundGate: land.headBoundGate === true,
       freeze: readFreeze(input.mainCheckout),
     },
     policy

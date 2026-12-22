@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "lets-encrypt-64-day-check",
+  "version": "0.1.0",
+  "type": "skill-pack",
+  "description": "One skill that checks whether a server's Let's Encrypt renewal setup survives the move to 64-day certificates on February 10, 2027",
+  "author": "144 Studio",
+  "license": "MIT",
+  "tags": ["tls", "certificates", "lets-encrypt", "acme", "ops"],
+  "category": "dev-tools",
+  "categories": ["dev-tools", "security"],
+  "icon": "🔐",
+  "layers": ["skills"]
+}

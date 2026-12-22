@@ -944,6 +944,16 @@ describe('the security label covers only the head it was added after', () => {
     expect(!result.ok && result.detail).toMatch(/predates the head/);
   });
 
+  it("carries a person's label across pushes only when the default branch sets headBoundGate", async () => {
+    const older = () =>
+      fakeForge({ facts: touching, labelledAt: '2026-09-30T00:00:00Z', headPushedAt: null }).forge;
+    expect(await guard(older())).toMatchObject({ ok: false, reason: 'security-label-unverified' });
+    baseLand({ securityPaths: { globs: ['src/auth.ts'] }, headBoundGate: true });
+    expect((await guard(older())).ok).toBe(true);
+    const bot = fakeForge({ facts: touching, labelledAt: null }).forge;
+    expect(await guard(bot)).toMatchObject({ ok: false, reason: 'security-label-unverified' });
+  });
+
   it('refuses a security path with no label, and reads no times', async () => {
     const { forge, calls } = fakeForge({ facts: { files: ['src/auth.ts'] } });
     expect(await guard(forge)).toMatchObject({ ok: false, reason: 'security-path-unlabelled' });

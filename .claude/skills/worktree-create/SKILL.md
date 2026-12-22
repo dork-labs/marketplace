@@ -1,15 +1,15 @@
 ---
+name: worktree-create
 description: Create an isolated git worktree for parallel work
 argument-hint: '<branch-name> [--from-current]'
 allowed-tools: Bash(git worktree list), Bash(git rev-parse --git-dir --git-common-dir), Bash(git fetch origin), Bash(scripts/worktree-git.sh branch-exists:*), Bash(scripts/worktree-git.sh add:*), Bash(scripts/worktree-git.sh add-existing:*), Bash(scripts/worktree-git.sh describe:*), Bash(npm ci:*), Read, EnterWorktree, AskUserQuestion
-category: git
 ---
 
 # Worktree Create
 
 Create an isolated git worktree under `.worktrees/` (gitignored). This repo has no `.gtrconfig` and no post-create hook, so the worktree is plain git: install dependencies yourself only if the work needs them.
 
-Git runs through `scripts/worktree-git.sh`, run from the main checkout's root (never a worktree's copy), wherever a command takes a branch or a path: it checks each argument, then runs one fixed git command. Pass worktree paths exactly as `git worktree list` prints them. Do not reach for raw `git -C`, `git log` or `git ls-remote` instead: those are the prefix rules this command no longer allows, because their options can write files and run commands.
+Git runs through `scripts/worktree-git.sh`, run from the main checkout's root (never a worktree's copy), wherever a command takes a branch or a path: it checks each argument, then runs one fixed git command. Pass worktree paths exactly as `git worktree list` prints them. Do not reach for raw `git -C`, `git log` or `git ls-remote` instead: those are the prefix rules this skill no longer allows, because their options can write files and run commands.
 
 ## Arguments
 
@@ -22,8 +22,8 @@ Parse `$ARGUMENTS` for:
 
 **Examples:**
 
-- `/worktree:create fix-flow-slug` — New worktree from `origin/main`
-- `/worktree:create fix-flow-slug --from-current` — New worktree from the current branch
+- `/worktree-create fix-flow-slug` — New worktree from `origin/main`
+- `/worktree-create fix-flow-slug --from-current` — New worktree from the current branch
 
 ## Task
 
