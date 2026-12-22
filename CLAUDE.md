@@ -127,14 +127,15 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   the auto-merge arming gate, the three `.claude/hooks` guards (git, process, admin merge),
   the wrapper that makes those guards refuse rather than skip when node is missing, and the
   PR watcher, plus the security gate's own fixtures.
-- `security-gate.yml`, check **`security-gate`** (not required yet). A change to a
-  security path (anything under `plugins/`, docs and tests included; CI, agent config,
-  dependencies)
-  needs DorkOS Security's `security-reviewed` label, added after the PR's last push, with
-  no `hold`. On an open PR it only waits, so green doesn't mean reviewed: read the
-  `security-review` status, which main's copy of the gate writes. The queue never waits.
-  `.github/SECURITY-GATE.md` has the path list, how approval works, and the steps to make
-  it required.
+- `security-gate.yml`, checks **`security-gate`** and **`security-review`** (advisory, not
+  required). They still run, but nothing waits on them: a red one never holds a PR and
+  needs no label, and PRs merge on the three required checks above. This follows dorkos
+  `contributing/ci.md` "Merging": Security reads a PR at most once, never a rebase, and
+  never asks for a hold. DorkOS Security (2026-12-22) retires this label-era gate once this
+  repo has the cloud lens and a required `pr-gates`-style check with the dorkos hand-sign
+  cases (Dependabot; outside PRs that touch workflows or manifests). `/flow`'s own arm
+  guard already reads `pr-gates` green at the PR's head, not a label (Flow 0.107.0, #221).
+  `.github/SECURITY-GATE.md` still describes the old label flow.
 
 ## Landing changes
 
@@ -155,7 +156,7 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   raises that package's version in every file that declares it (`plugin.json`,
   `.dork/manifest.json`, `package.json`) and adds a `CHANGELOG.md` entry where the package
   keeps one. `skills and manifests` fails the PR otherwise.
-- **Arm your own PR once it is open and reviewed:** `gh pr merge --auto --squash <n>`.
+- **Arm your own PR when you open it:** `gh pr merge --auto --squash --match-head-commit <sha> <n>`.
   It goes into the queue and merges by itself when the required checks pass. Nothing else
   arms PRs yet, so an unarmed PR sits open.
 - **What may merge by itself.** The rules are `scripts/should-arm-automerge.sh`, pinned by its
