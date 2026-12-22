@@ -31,8 +31,12 @@ import { fileURLToPath } from 'node:url';
 /** The five workflow-state categories - the ONLY categories an adapter may emit (INV-1). */
 const STATE_CATEGORIES: string[] = ['backlog', 'unstarted', 'started', 'completed', 'canceled'];
 
-/** The seven mutually-exclusive WorkItem types, sourced from the `type/*` label family. */
-const WORK_ITEM_TYPES: string[] = [
+/**
+ * The seven mutually-exclusive WorkItem types, sourced from the `type/*` label
+ * family. A copy of `FLOW_TYPES` (`type-labels.ts`), kept here because this
+ * script imports nothing; `type-lists.test.ts` pins the two equal.
+ */
+export const WORK_ITEM_TYPES: string[] = [
   'idea',
   'research',
   'hypothesis',

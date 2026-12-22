@@ -29,6 +29,7 @@
  */
 
 import { ConfigError, PreconditionError, TrackerError } from '../errors.ts';
+import { FLOW_TYPES } from '../type-labels.ts';
 import { labelsAfterChange } from '../work-state.ts';
 import type {
   BacklogSnapshot,
@@ -197,16 +198,8 @@ export interface FakeTrackerOptions {
   persist?: (backlog: FakeBacklog) => void;
 }
 
-/** The work item types a `type/*` label may name. */
-const WORK_ITEM_TYPES: readonly string[] = [
-  'idea',
-  'research',
-  'hypothesis',
-  'task',
-  'monitor',
-  'signal',
-  'meta',
-];
+/** The work item types a `type/*` label may name: flow's one list. */
+const WORK_ITEM_TYPES: readonly string[] = FLOW_TYPES;
 
 /** The default account the adapter acts as. */
 const DEFAULT_USER: TrackerAccount = { id: 'user-flow-agent', name: 'Flow agent' };

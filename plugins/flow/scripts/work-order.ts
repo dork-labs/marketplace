@@ -148,7 +148,7 @@ export interface ProjectEntry {
   status: 'started' | 'planned' | 'paused' | 'backlog';
   /** One reason per key that decided its place. */
   why: OrderReason[];
-  /** What a person should fix: "needs a priority", "over cap", "can't start: waits on <P>". */
+  /** What a person should fix or may do: "needs a priority", "over cap", "can't start: waits on <P>", "ready to start". */
   flags: string[];
   /** Its target date, `YYYY-MM-DD`, when it has one: data only, it never moves the project. */
   targetDate?: string;

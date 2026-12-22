@@ -276,6 +276,8 @@ export interface ProjectInfo {
   createdAt?: string;
   /** The tracker's manual sort position, when it has one. */
   sortOrder?: number;
+  /** Why it is pinned, from a line starting `pin:` in its description, when one says. */
+  pinReason?: string;
 }
 
 /**

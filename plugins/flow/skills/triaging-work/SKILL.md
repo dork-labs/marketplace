@@ -20,9 +20,9 @@ flow triage <id> --ready --stage <execute|ideate> --json   # agent/ready + stage
 flow triage <id> --park '<question>' --json               # signed question + agent/needs-input
 ```
 
-`--park` asks one question, once. A question longer than one plain line goes in
-`.dork/flow/tmp/<id>-question.md` via `--question-file`. Type, priority and size stay
-adapter writes. Exit 3: the tracker cannot take the write; 4: retry; 5: the item is
+`--park` asks one question, once. A multi-line question goes in
+`.dork/flow/tmp/<id>-question.md` via `--question-file`. `--type <kind>` reclassifies in the
+same write; priority and size stay adapter writes. Exit 3: the tracker cannot take the write; 4: retry; 5: the item is
 closed or in progress, leave it.
 
 | Input                                         | Path                                 |

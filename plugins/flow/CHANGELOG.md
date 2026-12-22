@@ -4,6 +4,16 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.108.0
+
+**Reinstall Flow to receive this change.**
+
+- `flow order` flags a Planned project `ready to start` when Started projects are under `projects.startedCap`, it has a priority and a target date, and no open project is in its way. It never starts a project for you.
+- A pinned project's why gives its reason: the first line of the project's description that starts with `pin:`, the same marker a pinned issue's comment uses. Without one it still says "pinned".
+- `flow next --for-project` and `flow order --for-project` find projects the same way, so a Planned project with no open issue of its own is found by both.
+- Flow keeps one list of item types. The adapter checker keeps its own copy because it imports nothing, and a test fails if the two drift.
+- The triage guide says `flow triage --type` reclassifies an item in the same write.
+
 ## 0.107.1
 
 **Reinstall Flow to receive this fix.**
