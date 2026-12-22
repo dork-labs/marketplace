@@ -304,7 +304,7 @@ default, so a config that never mentions it keeps the one-item tick.
 | `pollSeconds`          | whole number ≥ 10, `60`                                          | Seconds between passes when `flow drain` runs on its own.                      |
 | `waitIfResetWithinMinutes` | whole number ≥ 0, `60`                                       | When an account's limit resets this soon, wait for it instead of moving the item. `0` never waits. |
 | `modelFallback`        | `{ runtime: [model, ...] }`, `{}`                                | When only one model's allowance runs out, the models to continue on, in order (names from `models.bindings` or model ids). Empty: off. |
-| `armAutoMerge`         | boolean, `false`                                                 | Whether flow arms the PRs the drain opens, once each has the security label.   |
+| `armAutoMerge`         | boolean, `false`                                                 | Whether flow arms the PRs the drain opens, once Security's check is green on each one's head. |
 | `host`                 | `auto` \| `cli` \| `cmux` \| `dorkos`, `auto`                    | Where sessions start. About this machine: set it in `config.local.json`.       |
 | `permissionMode`       | `default` \| `acceptEdits` \| `bypassPermissions`, `acceptEdits` | The mode sessions start in. About this machine: set it in `config.local.json`. `bypassPermissions` also needs a person's approval in DorkOS (Flow's **Allow unattended bypass**), for 30 days or until the settings change; without it, sessions start in `acceptEdits`. |
 
@@ -315,8 +315,8 @@ by itself when one runs out, is not here: that is `handoff` in the machine's
 ## The `land` block
 
 `land` says what flow checks before it arms auto-merge on a pull request, and
-whom it names on a PR it opens. Flow reads the checks (`preArm` and
-`securityPaths`) **only from the committed `config.json` on the repository's
+whom it names on a PR it opens. Flow reads the checks (`preArm`,
+`securityCheck` and `securityPaths`) **only from the committed `config.json` on the repository's
 default branch**, as GitHub names it, fetched fresh from `origin`; never from the
 PR's branch, your working tree or `config.local.json`. A PR that changes them is
 still held to the default branch's version; its own takes effect once it
@@ -330,10 +330,10 @@ machine's settings (`config.local.json` over `config.json`).
     { "paths": ["apps/client/**"], "run": "bash scripts/ci/browser-tests.sh", "timeout": 20 },
     { "paths": ["apps/**"], "wait": "workflow", "workflow": "browser-shards.yml", "timeout": 45 }
   ],
+  "securityCheck": "pr-gates",
   "securityPaths": {
     "globs": ["apps/server/src/routes/**", ".github/**"],
-    "pattern": null,
-    "label": "security-reviewed"
+    "pattern": null
   }
 }
 ```
@@ -351,10 +351,11 @@ and in `config.local.json`:
 | `preArm[].run` | command | The fallback for a repo without CI; prefer `wait: workflow` wherever there is CI. Runs in a fresh, clean checkout of the reviewed commit, made in a scratch repository that reads only your repository's objects (never the worker's worktree, its git config, attributes, filters or replace refs; removed afterwards). No shell: words split on spaces, quotes group them, and `; & \| < > $` or a backslash are refused. A minimal environment: a fixed PATH (node's own folder, then `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`; call anything else by its absolute path), TMPDIR, TZ, TERM, the locale, `CI=true` and an empty scratch HOME, no tokens. The checkout has no installed dependencies, so a command that needs them is a committed script that installs them; list it as a security path. A non-zero exit refuses to arm, with the output in the message. |
 | `preArm[].wait`, `.workflow` | `"workflow"`, a workflow file name | Dispatches `gh workflow run <workflow> --ref <pr-branch> -f sha=<reviewed commit> -f nonce=<random>` and waits for that one run. The workflow must take `sha` and `nonce` inputs, put the nonce in its `run-name`, and fail unless it checked out `sha`. |
 | `preArm[].timeout` | minutes 1–360, `30` | How long the check may take before flow refuses. |
-| `securityPaths.globs`, `.pattern` | globs, `[]`; a regular expression, `null` | This repo's security paths, matched as written and also in any case like the built-ins (the pattern with the `i` and `u` flags, or just `i`; write it in plain ASCII). Package manifests, lockfiles and `.agents/flow/config.json` always count, in any case, and `.github/workflows/**` and `.github/actions/**` do too while any `wait: workflow` entry exists. |
-| `securityPaths.label` | label, `security-reviewed` | The label that says a person has looked. Flow only reads it, and never creates, adds or removes it. It counts only when a person added it after the PR's head arrived, so after a push a person takes it off and adds it back: adding it while it's on records nothing. With `headBoundGate` on, it carries across pushes. `docs/security-label.mdx` has the steps. |
-| `securityPaths.labelOn` | `"every-pr"` or `"security-paths"`, `"every-pr"` | Which PRs need the label before an agent may arm them. `every-pr`: all of them. `security-paths`: only those that touch a security path, so an agent arms any other PR on a clean review and GitHub merges it when the required checks pass, as before 0.86.0. Then the default branch must require at least one check besides `security-gate` and `security-review` (none, or none flow can read, refuses `no-required-checks`); agent and editor settings, `.github/**`, `REVIEW.md` and the configured rubric, `.gitattributes`, `scripts/`, Makefiles and task files, Dockerfiles, git hooks, CI-scope configs and every submodule count as security paths too (`scripts/land/label-on.ts` has the list), and your `globs` can add to them but never remove them; a PR that is or ever was `review:deep` still needs both labels. Read only from the default branch, so a PR that changes it, a security path itself, still needs the label. `flow status` and the Flow panel say when it's on. A misled agent can merge a bad change that passes the checks and stays off the path list: only a GitHub ruleset is a real boundary. DorkOS's own repos never set it. |
-| `headBoundGate` | `true` or `false`, `false` | Turn on only when this repo's own required checks hold Security's sign-off to the PR's current head (they re-run on every push). Then a person's security label carries across pushes, and a push never asks for it again. Off: a label added before the head arrived doesn't count. Read only from the default branch. |
+| `securityCheck` | check name, `pr-gates` | The check run that carries Security's sign-off. Flow arms a PR only when the newest check run with exactly this name on the PR's current head finished with `success`. Check runs only, never commit statuses. A green run on an older head does not count, so after a push the check must pass again. Flow only reads it, and never re-runs or sets it. `docs/security-label.mdx` has the details. |
+| `securityPaths.globs`, `.pattern` | globs, `[]`; a regular expression, `null` | This repo's security paths, matched as written and also in any case like the built-ins (the pattern with the `i` and `u` flags, or just `i`; write it in plain ASCII). Package manifests, lockfiles and `.agents/flow/config.json` always count, in any case, and `.github/workflows/**` and `.github/actions/**` do too while any `wait: workflow` entry exists. They decide whom a new PR names (`securityPaths.reviewer`) and what VERIFY's adversarial review covers. They no longer decide an arm. |
+| `securityPaths.label` | label | Deprecated since 0.107.0, ignored. Flow reads no label for Security's sign-off. |
+| `securityPaths.labelOn` | `"every-pr"` or `"security-paths"` | Deprecated since 0.107.0, ignored. |
+| `headBoundGate` | `true` or `false` | Deprecated since 0.107.0, ignored. Security's check is always read at the current head. |
 | `securityPaths.reviewer` | handle, `null` | Who flow names on a new PR that touches a security path (by the default branch's list), that flow means to arm, or when it cannot tell. Set it in `config.local.json`. |
 | `reviewer` | handle, `null` | Who flow names on any other new PR. Set it in `config.local.json`. A handle is `user`, `@user` or `org/team`. |
 
@@ -373,7 +374,20 @@ Before every arm (`flow pr --arm`, `flow sweep`, `flow review --approve` with
    method must be squash, and flow arms with no method flag because the queue
    sets it. With no queue, the repository and its rulesets must allow squash,
    and flow arms with `--squash`. Settings it can't read refuse;
-5. it has no `securityPaths.label`, or the newest add wasn't a person's, or it was added before the head arrived (unless `headBoundGate` is on). This holds for every PR, whatever it touches, because `--arm` and `drain.armAutoMerge` prove no review. With `securityPaths.labelOn: "security-paths"`, an agent's arm needs it only on a security path or a PR that is or was `review:deep`, and refuses unless the default branch requires a check besides Security's. The one exception is a person's `flow review --approve`, which needs the label only on a security path, unless it hands the arm to the drain, whose re-arm needs it on every PR. A PR labelled `review:deep` needs `security-deep-reviewed` under the same rules on any arm;
+5. Security's check (`securityCheck`, default `pr-gates`) is not green on the
+   PR's current head: the newest check run with exactly that name on the head
+   commit must have finished with `success`. Never reported, or flow could not
+   read it, refuses `security-check-missing`; still running refuses
+   `security-check-pending`; any other finish (failure, skipped, neutral,
+   cancelled) refuses `security-check-failed`; a run read on a commit other than
+   the head refuses `security-check-stale`. A green run on an older head does
+   not count. This holds for every PR and every arm, a person's
+   `flow review --approve` included. These refusals clear on their own once
+   Security signs off and the check goes green, so on a drain run
+   `flow review --approve` hands the arm to the drain, which asks again each
+   pass. Flow reads no label for this. Which sign-off makes the check pass is
+   up to the repository: in DorkOS, `pr-gates` passes on the cloud Security
+   lens's verdict or Security's signed review at the head;
 6. a release freeze is on (`flow freeze on`);
 7. it comes from a fork;
 8. it changes a dependency file (any built-in security path but flow's config)
@@ -430,8 +444,7 @@ paths the PR touches (`flow pr` reports it as `route`; `flow sweep` reads it):
 "review": {
   "designPaths": ["apps/client/**", "apps/site/**", "packages/ui/**", "docs/**"],
   "lightPaths": ["apps/client/src/locales/**"],
-  "qaLabel": "qa-go",
-  "designLabel": "design-ok"
+  "qaLabel": "qa-go"
 }
 ```
 
@@ -443,13 +456,13 @@ paths the PR touches (`flow pr` reports it as `route`; `flow sweep` reads it):
   `.claude/`, `.agents/`, `.dork/`) is behaviour, so it is never light, and so are
   dependency files that are code (`patches/`, `.pnpmfile.cjs`, `.yarn/releases/`,
   `.pnp.cjs`, `setup.py`, the Gradle and Maven wrappers). `package.json` counts as
-  light although its `scripts` can run on install: that skips QA only, and its
-  security label is still required. A light PR still gets
-  Security's read, and a lockfile or manifest still needs `securityPaths.label`
-  before flow arms it.
+  light although its `scripts` can run on install: that skips QA only. A light
+  PR still gets Security's read, and flow still arms it only once Security's
+  check (`land.securityCheck`) is green on its head.
 - **Design** is on only when the PR touches `designPaths`. It runs at PR open,
   from the diff, alongside Security, and does not wait for QA. A copy-only PR under
-  a design path is light with the design read on.
+  a design path is light with the design read on. The design read is a note:
+  it never holds an arm.
 - A file list the forge cannot give whole is never light, and turns design on
   whenever `designPaths` is set.
 
@@ -458,18 +471,20 @@ paths the PR touches (`flow pr` reports it as `route`; `flow sweep` reads it):
 | `designPaths` | globs, `[]` | The paths that send a PR to the design step. Empty: no design step. |
 | `lightPaths` | globs, `[]` | More copy paths that count as light, on top of the built-ins. |
 | `qaLabel` | label, `qa-go` | The label that says QA passed the PR's current head. Flow only reads it. |
-| `designLabel` | label, `design-ok` | The label that says the design read passed the current head. Flow only reads it. |
+| `designLabel` | label | Deprecated since 0.107.0, ignored. The design read never holds an arm. |
 
 **The sweep** (`flow sweep`, and every drain pass) arms each open PR that is
-cleared but unarmed: every required check green, and the security label (plus
-`qaLabel` and `designLabel` where the route needs them) added **after** the PR's
-current head arrived: the PR's last force-push when it left that head, else the
-first check suite a push to the PR's branch made for it. These are server times
-a commit's own dates cannot move; a suite a workflow makes when a label is added
-does not count; a head whose arrival flow cannot tell is not cleared. With `land.headBoundGate`, the security label needs no such time. A label from before a push covers an older commit; the
-reviewer reads the range-diff and adds it back, which is how an OK carries over
-by diff. Flow never moves a label itself. A cleared PR is armed only when the arm
-guard allows, at exactly that head; every other unarmed PR is listed with why. Like
+cleared but unarmed: every required check green and, only when its route has a
+QA step (not `light`), `qaLabel` added by a person **after** the PR's current
+head arrived: the PR's last force-push when it left that head, else the first
+check suite a push to the PR's branch made for it. These are server times a
+commit's own dates cannot move; a suite a workflow makes when a label is added
+does not count; a head whose arrival flow cannot tell is not cleared. A label
+from before a push covers an older commit; the reviewer reads the range-diff and
+adds it back, which is how an OK carries over by diff. Flow never moves a label
+itself. A cleared PR is armed only when the arm guard allows, at exactly that
+head, so Security's check must be green there too; every other unarmed PR is
+listed with why. Like
 `flow pr`, it arms only when `drain.armAutoMerge` is on or you pass `--arm`;
 otherwise it says what it would arm. It leaves `land.preArm` checks alone: a PR they apply to is
 reported `pre-arm-deferred`.

@@ -15,7 +15,7 @@
  * @module @dorkos/flow/extension/model
  */
 
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { readJsonFile } from '../../../../scripts/atomic-json.ts';
@@ -25,13 +25,6 @@ import {
   PAUSE_FILE,
   PROJECT_CONFIG_DIR,
 } from '../../../../scripts/config-names.ts';
-import {
-  LABEL_ON_NOTICE,
-  labelOnShown,
-  ORIGIN_CONFIG_REFS,
-  parseOrUndefined,
-  type LabelOn,
-} from '../../../../scripts/land/label-on.ts';
 import {
   readLastPass,
   unsupervisedLanes,
@@ -124,7 +117,6 @@ export interface FlowCondition {
     | 'settings-problem'
     | 'nothing-ready'
     | 'unsupervised'
-    | 'agents-merge'
     | 'order-drift';
   /** When it began. */
   since: string;
@@ -132,8 +124,8 @@ export interface FlowCondition {
   escalated: boolean;
   /**
    * For nothing-ready: items waiting to be sorted. For unsupervised: the lanes
-   * nothing watches. For agents-merge and order-drift: the words to show
-   * (`label-on.ts`, `order-views-status.ts`).
+   * nothing watches. For order-drift: the words to show
+   * (`order-views-status.ts`).
    */
   detail: {
     untriaged?: number;
@@ -661,36 +653,6 @@ export function projectRuns(input: {
 }
 
 /**
- * `land.securityPaths.labelOn` for the panel (DOR-3768): on when origin's
- * default branch as last fetched (`ORIGIN_CONFIG_REFS`), or the main checkout's `config.json`, has it on. No fetch.
- *
- * @param root - The project's main checkout.
- * @returns The setting.
- */
-export function readLabelOn(root: string): LabelOn {
-  let atOrigin: unknown;
-  for (const ref of ORIGIN_CONFIG_REFS) {
-    try {
-      atOrigin = parseOrUndefined(
-        execFileSync('git', ['show', ref], {
-          cwd: root,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'ignore'],
-          timeout: 5_000,
-        })
-      );
-      break;
-    } catch {
-      atOrigin = undefined;
-    }
-  }
-  return labelOnShown(
-    readJsonFile(path.join(root, PROJECT_CONFIG_DIR, CONFIG_FILE)).value,
-    atOrigin
-  );
-}
-
-/**
  * Whether the project names both work order views (`order.views.issues` and
  * `.projects`, DOR-5068) in its config or its local config: without them a
  * leftover result file raises nothing.
@@ -730,8 +692,6 @@ export function conditionsOf(
     escalated?: ReadonlySet<FlowCondition['kind']>;
     /** Drain lanes nothing watches (`unsupervisedLanes`), or `null`. */
     unsupervised?: Unsupervised | null;
-    /** `land.securityPaths.labelOn` from the committed config (DOR-3768). */
-    labelOn?: LabelOn;
     /** The work order views' last saved result (DOR-5068), or `null`. */
     orderViews?: OrderViewsStatus | null;
   } = {}
@@ -795,15 +755,6 @@ export function conditionsOf(
       since: extra.orderViews.driftSince ?? extra.orderViews.at,
       escalated: false,
       detail: { notice: driftLine },
-    });
-  }
-  // Not a fault, a standing risk a person chose: shown for as long as it is on.
-  if (extra.labelOn === 'security-paths') {
-    conditions.push({
-      kind: 'agents-merge',
-      since: now.toISOString(),
-      escalated: false,
-      detail: { notice: LABEL_ON_NOTICE },
     });
   }
   return conditions;
@@ -935,7 +886,6 @@ export function buildProject(input: {
               now,
               stallAfterMs: drainSettings.stallAfterMinutes * 60_000,
             }),
-      labelOn: readLabelOn(entry.root),
       orderViews: orderViewsConfigured(entry.root) ? readOrderViewsStatus(entry.root) : null,
     }),
     version: entry.version,

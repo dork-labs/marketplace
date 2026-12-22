@@ -139,7 +139,7 @@ function reviewersFor(ctx: VerbContext): Reviewers | string {
 /**
  * Name the new PR's reviewer in a comment: the security reviewer when the PR
  * touches a security path (by the list on the default branch; also when flow cannot
- * tell) or flow means to arm it, since an arm needs that reviewer's label, else the default reviewer; nothing when neither is set. A failure is
+ * tell) or flow means to arm it, since an arm needs Security's check green on the head, else the default reviewer; nothing when neither is set. A failure is
  * reported, never thrown: the PR is open either way.
  */
 async function mentionReviewer(
@@ -170,7 +170,7 @@ async function mentionReviewer(
     route === 'security'
       ? security
         ? `${reviewer}: this PR touches security paths. Please review it at ${short(head)}.`
-        : `${reviewer}: flow arms this PR only with your "${land?.securityPaths.label}" label. Please review it at ${short(head)}.`
+        : `${reviewer}: flow arms this PR only once "${land?.securityCheck ?? 'pr-gates'}" is green on its head. Please review it at ${short(head)}.`
       : `${reviewer}: this PR is ready for your review at ${short(head)}.`;
   try {
     await forge.comment(pr.number, signedPrBody(ctx, body, launcher));

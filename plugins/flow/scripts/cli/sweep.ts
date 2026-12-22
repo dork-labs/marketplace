@@ -8,8 +8,8 @@
  * its route needs was added (`land/sweep.ts`). A cleared PR goes to the arm
  * guard with its current head as the reviewed commit, and is armed only when
  * the guard allows, at exactly that head (`--match-head-commit`). The guard
- * refuses on a moved head, red checks, a hold label, a draft, a security label
- * that is not on or older than the head, a freeze and the rest; its
+ * refuses on a moved head, red checks, a hold label, a draft, Security's check
+ * not green on the head, a freeze and the rest; its
  * `land.preArm` checks are left to the drain (`pre-arm-deferred`).
  *
  * It arms only when `drain.armAutoMerge` is on or `--arm` is passed, like
@@ -80,7 +80,6 @@ async function sweepOne(
     requiredChecks: string[] | null;
     labels: ReviewLabels;
     policy: Parameters<typeof reviewRoute>[1];
-    headBoundGate: boolean;
     dryRun: boolean;
   }
 ): Promise<SweepResult> {
@@ -90,18 +89,14 @@ async function sweepOne(
     const status = await forge.prStatus(pr.number);
     const facts = await forge.armFacts(pr.number);
     route = reviewRoute(facts.files, shared.policy);
-    const wanted = [
-      shared.labels.security,
-      ...(route.steps.qa ? [shared.labels.qa] : []),
-      ...(route.steps.design ? [shared.labels.design] : []),
-    ];
+    const wanted = route.steps.qa ? [shared.labels.qa] : [];
     const labelledAt: Record<string, string | null> = {};
     for (const label of wanted) {
       labelledAt[label.toLowerCase()] =
         forge.labelledAt === undefined ? null : await forge.labelledAt(pr.number, label);
     }
     const headSeenAt =
-      forge.headPushedAt === undefined
+      forge.headPushedAt === undefined || wanted.length === 0
         ? null
         : await forge.headPushedAt(pr.number, facts.headRefOid, facts.headRefName);
     const verdict = clearance(
@@ -113,7 +108,6 @@ async function sweepOne(
         headSeenAt,
         labelledAt,
         route,
-        headBoundGate: shared.headBoundGate,
       },
       shared.labels
     );
@@ -252,18 +246,12 @@ export async function sweepOpenPrs(
   }
   const shared = {
     requiredChecks,
-    labels: {
-      security: config.land.securityPaths.label,
-      qa: config.review.qaLabel,
-      design: config.review.designLabel,
-    },
+    labels: { qa: config.review.qaLabel },
     policy: {
       arm: policyFor(config.land),
       designPaths: config.review.designPaths,
       lightPaths: config.review.lightPaths,
     },
-    // The arm guard reads it again from the default branch before any arm.
-    headBoundGate: config.land.headBoundGate,
     dryRun,
   };
   const results: SweepResult[] = [];

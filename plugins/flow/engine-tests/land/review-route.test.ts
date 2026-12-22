@@ -11,7 +11,7 @@ import { reviewRoute, type RoutePolicy } from '../../scripts/land/review-route.t
 const arm: ArmPolicy = {
   securityGlobs: [],
   securityPattern: null,
-  securityLabel: 'security-reviewed',
+  securityCheck: 'pr-gates',
 };
 
 const policy: RoutePolicy = {
@@ -22,12 +22,12 @@ const policy: RoutePolicy = {
 
 const SHA = 'a'.repeat(40);
 
-/** A PR the guard would arm, but for what `files` and `labels` say. */
-function armFacts(files: string[], labels: string[] = []): Record<string, unknown> {
+/** A PR the guard would arm, but for what `files` and Security's check say. */
+function armFacts(files: string[], check = 'success'): Record<string, unknown> {
   return {
     state: 'OPEN',
     isDraft: false,
-    labels: labels.map((name) => ({ name })),
+    labels: [],
     reviewDecision: '',
     checks: [{ name: 'ci', bucket: 'pass' }],
     headRefOid: SHA,
@@ -39,25 +39,23 @@ function armFacts(files: string[], labels: string[] = []): Record<string, unknow
     files,
     reviewedSha: SHA,
     freeze: null,
-    headArrivedAt: '2026-10-01T00:00:00Z',
-    securityLabelledAt: labels.length > 0 ? '2026-10-02T00:00:00Z' : null,
+    securityCheck: { name: 'pr-gates', headSha: SHA, state: check },
   };
 }
 
 describe('the light class', () => {
-  it('a deps-only PR is light, and still needs the Security label to arm', () => {
+  it("a deps-only PR is light, and still needs Security's check to arm", () => {
     const files = ['package.json', 'package-lock.json', 'apps/server/package.json'];
     const route = reviewRoute(files, policy);
     expect(route.class).toBe('light');
     expect(route.steps).toEqual({ security: true, qa: false, design: false });
-    expect(route.securityLabelRequired).toBe(true);
     expect(route.securityPaths).toEqual(files);
-    // The arm guard agrees: no label, no arm; the label lets it through.
-    expect(decideArm(armFacts(files), arm)).toMatchObject({
+    // The arm guard agrees: no green check, no arm; the green check lets it through.
+    expect(decideArm(armFacts(files, 'missing'), arm)).toMatchObject({
       verdict: 'REFUSE',
-      reason: 'security-path-unlabelled',
+      reason: 'security-check-missing',
     });
-    expect(decideArm(armFacts(files, ['security-reviewed']), arm)).toEqual({ verdict: 'ARM' });
+    expect(decideArm(armFacts(files), arm)).toEqual({ verdict: 'ARM' });
   });
 
   it('docs, tests and CI together are light; Security stays on the route', () => {
@@ -110,12 +108,11 @@ describe('the light class', () => {
     expect(reviewRoute(['scripts/fixtures/arm-decisions.json'], policy).class).toBe('standard');
   });
 
-  it('an unknown or empty file list is never light, and Security wants its label', () => {
+  it('an unknown or empty file list is never light', () => {
     for (const files of [null, []]) {
       const route = reviewRoute(files, policy);
       expect(route.class).toBe('standard');
       expect(route.steps).toEqual({ security: true, qa: true, design: true });
-      expect(route.securityLabelRequired).toBe(true);
     }
     expect(reviewRoute(null, { ...policy, designPaths: [] }).steps.design).toBe(false);
   });

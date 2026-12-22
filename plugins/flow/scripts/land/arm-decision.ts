@@ -6,8 +6,8 @@
  *
  * This is a guard rail, not the gate. Flow runs inside the agent, so anything
  * it decides the agent could in principle step around; the gate that holds is
- * on GitHub (a required security status and the ruleset). The guard only ever
- * refuses, and it never sets that status or the security label itself.
+ * on GitHub (the required checks and the ruleset). The guard only ever
+ * refuses, and it never sets a check or a label itself.
  *
  * It refuses, in this order (the first that applies is the answer):
  *
@@ -24,34 +24,28 @@
  * | `freeze` | a release freeze is on |
  * | `changes-requested` | a reviewer asked for changes |
  * | `failing-checks` | a required check failed or was cancelled |
- * | `security-label-missing` | `securityLabelOnEveryPr` is set and it has no security label, or it is `review:deep` with no deep label |
- * | `files-unreadable` | the file list is incomplete, and the PR has no security label |
- * | `security-path-unlabelled` | it touches a security path without the security label |
- * | `security-label-unverified` | it needs the security or deep label, and flow cannot tell when the label was added or when the head arrived |
- * | `security-label-stale` | it needs the security or deep label, and the label was added before the head arrived |
+ * | `security-check-missing` | Security's check (`land.securityCheck`, default `pr-gates`) has not reported on the head, or flow could not read it |
+ * | `security-check-stale` | the check was read on a commit other than the head |
+ * | `security-check-pending` | the check is still running on the head |
+ * | `security-check-failed` | the check finished on the head with anything but success |
  *
- * The security label counts only when it was added after the current head
- * arrived (`securityLabelledAt` against `headArrivedAt`, server times a
- * commit's own dates cannot move: `Forge.labelledAt` and `Forge.headPushedAt`).
- * A label on a PR that needs none is never read. With `headBoundGate` (from
- * `land.headBoundGate`: the repository's own required checks hold Security's
- * sign-off to the current head) a person's label carries across pushes, and
- * the head's arrival is not read. `securityLabelOnEveryPr`
- * (DOR-3724) makes every PR need it, whatever it touches: the guard sets it on
- * every arm but a person's approval.
+ * Security's sign-off is that one check, green at exactly the PR's current
+ * head (`securityCheck` in the facts: the newest run of that name on the head
+ * commit, `Forge.checkRunAt`). The repository's check decides what counts as
+ * a sign-off (DorkOS's `pr-gates` takes the cloud lens verdict or Security's
+ * signed review), so flow reads no label: not the security label, not
+ * `security-deep-reviewed`, not the design label. Every PR needs it, whatever
+ * it touches and whoever arms it.
  *
- * A PR labelled `review:deep` also needs `security-deep-reviewed`, on any arm, by
- * the same rules (`deepLabelledAt`, DOR-3766). It adds to the security label and
- * never stands in for it. The gate never reads `review:deep`: it goes by its own
- * path list, and only the gate holds.
- *
- * A pending check passes (GitHub's auto-merge waits for it; a check stuck
+ * Any other pending check passes (GitHub's auto-merge waits for it; a check stuck
  * pending is the watcher's job). Which checks are required comes from the
  * forge; when it cannot say, every check counts as required.
  *
- * Package manifests, lockfiles and flow's own committed config are security
- * paths in every repository ({@link BUILTIN_SECURITY_GLOBS}); the repository
- * adds its own list in `land.securityPaths`.
+ * Security paths no longer decide an arm. They still route a new PR to its
+ * reviewer and pick what VERIFY reviews ({@link securityPathsTouched}):
+ * package manifests, lockfiles and flow's own committed config count in every
+ * repository ({@link BUILTIN_SECURITY_GLOBS}); the repository adds its own
+ * list in `land.securityPaths`.
  *
  * Dependency-free.
  *
@@ -176,12 +170,6 @@ export function isSecurityCheck(check: { name: string; workflow?: string }): boo
   return SECURITY_CHECKS.includes(check.name) || check.workflow === SECURITY_VERDICT_WORKFLOW;
 }
 
-/** The label that asks for a deep review, in the spelling this team uses. */
-export const DEEP_REVIEW_LABEL = 'review:deep';
-
-/** The label that says the deep review was done: `.github/SECURITY-GATE.md`'s spelling. */
-export const SECURITY_DEEP_LABEL = 'security-deep-reviewed';
-
 /**
  * How flow arms a PR that may squash (DOR-3256): `queue` when the base has a
  * merge queue that squashes (the queue sets the method, so flow passes no
@@ -203,14 +191,24 @@ export interface MergeSettings {
   allowedMethods: string[] | null;
 }
 
-/** The repository's security-path list and label (from `land.securityPaths`). */
+/** The repository's security paths (`land.securityPaths`) and Security's check (`land.securityCheck`). */
 export interface ArmPolicy {
   /** Globs, on top of {@link BUILTIN_SECURITY_GLOBS}. */
   securityGlobs: readonly string[];
   /** A regular expression tested against each path, or `null`. */
   securityPattern: string | null;
-  /** The label that says a person has looked. */
-  securityLabel: string;
+  /** The check that carries Security's sign-off, green at the head before any arm. */
+  securityCheck: string;
+}
+
+/** Security's check as the guard read it on one commit (`Forge.checkRunAt`). */
+export interface SecurityCheckFacts {
+  /** The check's name. */
+  name: string;
+  /** The commit it was read on. */
+  headSha: string;
+  /** The newest run there: finished green, still running, finished otherwise, or none. */
+  state: 'success' | 'pending' | 'failure' | 'missing';
 }
 
 /** Why the guard refused. */
@@ -227,11 +225,10 @@ export type RefusalSlug =
   | 'freeze'
   | 'changes-requested'
   | 'failing-checks'
-  | 'security-label-missing'
-  | 'files-unreadable'
-  | 'security-path-unlabelled'
-  | 'security-label-unverified'
-  | 'security-label-stale';
+  | 'security-check-missing'
+  | 'security-check-stale'
+  | 'security-check-pending'
+  | 'security-check-failed';
 
 /** The guard's answer. */
 export type ArmDecision =
@@ -275,16 +272,6 @@ function labelNames(facts: Record<string, unknown>): string[] | null {
   return names;
 }
 
-/**
- * What every refusal a person can clear with the label ends with (DOR-3768).
- * An agent reads these too, so it says who acts and never how: how-to steps live
- * in text aimed at people (`docs/security-label.mdx`, the panel's Ship row).
- */
-const ASK_A_PERSON = 'Ask them to, or to merge it by hand. An agent must not add it';
-
-/** How many paths a refusal names. */
-const MAX_PATHS_SHOWN = 5;
-
 /** The refusal shape. */
 function refuse(reason: RefusalSlug, detail: string): ArmDecision {
   return { verdict: 'REFUSE', reason, detail };
@@ -292,9 +279,11 @@ function refuse(reason: RefusalSlug, detail: string): ArmDecision {
 
 /**
  * The red checks that count: failed or cancelled, and required (every check,
- * when the required list is unknown).
+ * when the required list is unknown). Security's own check is left out: it is
+ * red until Security signs off, which is no code failure, and
+ * {@link decideSecurityCheck} refuses it by name.
  */
-function redRequiredChecks(facts: Record<string, unknown>): string[] {
+function redRequiredChecks(facts: Record<string, unknown>, securityCheck: string): string[] {
   const checks = Array.isArray(facts.checks) ? facts.checks : [];
   const required = Array.isArray(facts.requiredChecks)
     ? new Set(facts.requiredChecks.filter((n): n is string => typeof n === 'string'))
@@ -305,6 +294,7 @@ function redRequiredChecks(facts: Record<string, unknown>): string[] {
     const bucket = (str(check?.bucket) ?? '').toLowerCase();
     if (bucket !== 'fail' && bucket !== 'cancel') continue;
     const name = str(check?.name) ?? '(unnamed check)';
+    if (name === securityCheck) continue;
     if (required === null || required.has(name)) red.push(name);
   }
   return red;
@@ -407,16 +397,11 @@ export function armMergeFor(
  *   reviewDecision, checks with `bucket`s, headRefOid, baseRefName,
  *   isCrossRepository), plus `defaultBranch` (the repository's default
  *   branch, as the forge says), `mergeSettings` ({@link MergeSettings}),
- *   `requiredChecks` (`null`: unknown), `files` (every
- *   path the PR touches, both names of a rename; `null`: the list is
- *   incomplete), `reviewedSha` (the commit the review covered) and `freeze`
- *   (`null`, or the freeze marker), and, for a PR with the security label,
- *   `securityLabelledAt` (when it was last added) and `headArrivedAt` (when
- *   the head arrived), ISO-8601 or `null` when unknown; and
- *   `securityLabelOnEveryPr` (`true`: this arm needs the label on any PR);
- *   `headBoundGate` (`true`: a person's label carries across pushes); and,
- *   on a `review:deep` PR, `deepLabelledAt` (when {@link SECURITY_DEEP_LABEL} was last added).
- * @param policy - The repository's security paths and label.
+ *   `requiredChecks` (`null`: unknown), `reviewedSha` (the commit the review
+ *   covered), `freeze` (`null`, or the freeze marker) and `securityCheck`
+ *   ({@link SecurityCheckFacts}: Security's check as read on the head;
+ *   absent or `null` when it could not be read).
+ * @param policy - The repository's security paths and Security's check.
  * @returns `ARM`, or a refusal with its reason.
  */
 export function decideArm(input: unknown, policy: ArmPolicy): ArmDecision {
@@ -490,120 +475,56 @@ export function decideArm(input: unknown, policy: ArmPolicy): ArmDecision {
   if (str(facts.reviewDecision)?.toUpperCase() === 'CHANGES_REQUESTED') {
     return refuse('changes-requested', 'a reviewer asked for changes');
   }
-  const red = redRequiredChecks(facts);
+  const red = redRequiredChecks(facts, policy.securityCheck);
   if (red.length > 0) {
     return refuse('failing-checks', `required checks are red: ${red.join(', ')}`);
   }
-  const security = decideSecurityLabel(facts, labels, policy, reviewed);
-  if (security.verdict === 'REFUSE' || !labels.includes(DEEP_REVIEW_LABEL)) return security;
-  if (!labels.includes(SECURITY_DEEP_LABEL)) {
-    return refuse(
-      'security-label-missing',
-      `it is labelled "${DEEP_REVIEW_LABEL}" and has no "${SECURITY_DEEP_LABEL}" label; flow arms it only after a person reviews its head in depth and adds that label. ${ASK_A_PERSON}`
-    );
-  }
-  return labelFresh(facts, 'deepLabelledAt', SECURITY_DEEP_LABEL, reviewed);
+  return decideSecurityCheck(facts, policy, reviewed);
 }
 
 /**
- * Paths for a sentence an agent reads. A PR's author picks them, so they are
- * quoted and few, and they can't push the sentence's end out of a clipped copy.
+ * Security's sign-off: the check `policy.securityCheck` names, read at the
+ * PR's current head (`securityCheck` in the facts). Only a finished, green run
+ * at exactly that commit passes; a pending one refuses too, so flow never arms
+ * on a sign-off it has not seen.
  */
-function listPaths(paths: readonly string[]): string {
-  const shown = paths.slice(0, MAX_PATHS_SHOWN).map((p) => JSON.stringify(p.slice(0, 60)));
-  const more = paths.length - shown.length;
-  return `${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
-}
-
-/** The security label's rule: on every PR, or on what touches a security path. */
-function decideSecurityLabel(
+function decideSecurityCheck(
   facts: Record<string, unknown>,
-  labels: readonly string[],
   policy: ArmPolicy,
-  reviewed: string
-): ArmDecision {
-  const labelled = labels.includes(policy.securityLabel.toLowerCase());
-  if (facts.securityLabelOnEveryPr === true) {
-    if (!labelled) {
-      return refuse(
-        'security-label-missing',
-        `it has no "${policy.securityLabel}" label; flow arms this PR only after a person reads it and adds the label. ${ASK_A_PERSON}`
-      );
-    }
-    return labelFresh(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
-  }
-  const files = Array.isArray(facts.files)
-    ? facts.files.filter((f): f is string => typeof f === 'string')
-    : null;
-  if (files === null || files.length !== (facts.files as unknown[]).length) {
-    if (!labelled) {
-      return refuse(
-        'files-unreadable',
-        `the forge did not give the full list of changed files, so flow cannot rule out a security path; flow arms this PR only after a person reads it and adds the "${policy.securityLabel}" label. ${ASK_A_PERSON}`
-      );
-    }
-    return labelFresh(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
-  }
-  const hits = securityHits(files, policy);
-  if (hits === null) {
-    if (!labelled) {
-      return refuse(
-        'files-unreadable',
-        `land.securityPaths.pattern is not a valid regular expression, so flow cannot rule out a security path; flow arms this PR only after a person reads it and adds the "${policy.securityLabel}" label. ${ASK_A_PERSON}`
-      );
-    }
-    return labelFresh(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
-  }
-  if (hits.length === 0) return { verdict: 'ARM' };
-  if (!labelled) {
-    return refuse(
-      'security-path-unlabelled',
-      `it touches security paths (${listPaths(hits)}) and has no "${policy.securityLabel}" label; flow arms this PR only after a person reads it and adds the label. ${ASK_A_PERSON}`
-    );
-  }
-  return labelFresh(facts, 'securityLabelledAt', policy.securityLabel, reviewed);
-}
-
-/**
- * Whether a label a PR needs was added after the head arrived. An unknown or
- * unreadable time on either side refuses, and so does a tie: the label has to
- * come after the head, not with it.
- */
-function labelFresh(
-  facts: Record<string, unknown>,
-  timeField: 'securityLabelledAt' | 'deepLabelledAt',
-  label: string,
   head: string
 ): ArmDecision {
-  const labelledAt = Date.parse(str(facts[timeField]) ?? '');
-  if (facts.headBoundGate === true) {
-    // The repository's own checks re-run Security's sign-off on every push.
-    if (!Number.isNaN(labelledAt)) return { verdict: 'ARM' };
+  const name = policy.securityCheck;
+  const check = record(facts.securityCheck);
+  const state = str(check?.state);
+  if (
+    check === undefined ||
+    str(check.name) !== name ||
+    state === 'missing' ||
+    state === undefined
+  ) {
     return refuse(
-      'security-label-unverified',
-      `flow cannot tell that a person added "${label}" to the PR at ${short(head)}; flow arms this PR only after a person reads it and adds the label. ${ASK_A_PERSON}`
+      'security-check-missing',
+      `"${name}" has not reported on ${short(head)}; flow arms this PR only once Security's check is green on its head`
     );
   }
-  const arrivedAt = Date.parse(str(facts.headArrivedAt) ?? '');
-  if (Number.isNaN(arrivedAt)) {
+  const at = str(check.headSha);
+  if (at === undefined || at.toLowerCase() !== head.toLowerCase()) {
     return refuse(
-      'security-label-unverified',
-      `flow cannot tell when ${short(head)} arrived as the head (GitHub gave no force-push, check suite or push it could date it by), so it cannot tell whether "${label}" covers it. Ask a person to merge it by hand`
+      'security-check-stale',
+      `"${name}" was read on ${short(at)}, not on the head ${short(head)}; a sign-off on an older commit does not cover new ones`
     );
   }
-  if (Number.isNaN(labelledAt)) {
+  if (state === 'success') return { verdict: 'ARM' };
+  if (state === 'pending') {
     return refuse(
-      'security-label-unverified',
-      `flow cannot tell when a person added "${label}", so it cannot tell whether it covers ${short(head)}; flow arms this PR only after a person reads it and adds the label. ${ASK_A_PERSON}`
+      'security-check-pending',
+      `"${name}" is still running on ${short(head)}; flow arms this PR once it is green`
     );
   }
-  if (labelledAt <= arrivedAt) {
-    return refuse(
-      'security-label-stale',
-      `"${label}" predates the head: it was added before ${short(head)} arrived, so flow arms this PR only after a person reads the new commits and adds the label again. ${ASK_A_PERSON}`
-    );
-  }
-  return { verdict: 'ARM' };
+  return refuse(
+    'security-check-failed',
+    `"${name}" is not green on ${short(head)}; Security has not signed off this commit`
+  );
 }
 
 /**

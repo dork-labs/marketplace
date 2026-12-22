@@ -8,18 +8,16 @@
  * 1. it is neither armed nor in the merge queue;
  * 2. every required check passed (a check still running is not green, and a
  *    required check that never reported has not passed);
- * 3. the security label was added after the current head
- *    arrived as the PR's head (`Forge.headPushedAt`: the last force-push
- *    that left it, else the first check suite a push to the PR's branch made
- *    for it; server times a commit's own dates cannot move, and a suite a
- *    `labeled` workflow makes later does not count). A head whose arrival
- *    cannot be told is not cleared;
- * 4. the QA label likewise, when the route has a QA step (not `light`);
- * 5. the design label likewise, when the route has a design step.
+ * 3. when the route has a QA step (not `light`), the QA label was added after
+ *    the current head arrived as the PR's head (`Forge.headPushedAt`: the last
+ *    force-push that left it, else the first check suite a push to the PR's
+ *    branch made for it; server times a commit's own dates cannot move, and a
+ *    suite a `labeled` workflow makes later does not count). A head whose
+ *    arrival cannot be told is not cleared.
  *
- * With `land.headBoundGate` (the repository's own required checks hold
- * Security's sign-off to the current head), a person's security label carries
- * across pushes: step 3 needs only the label. QA and design are unchanged.
+ * Security's sign-off is no label here: the arm guard wants Security's check
+ * (`land.securityCheck`) green on the head. The design read is a note and
+ * never holds a PR.
  *
  * "Carries over by diff" is a reviewer's call: after a push, the reviewer
  * reads the range-diff and adds the label again, and that new label is at the
@@ -39,16 +37,7 @@ import type { ReviewRoute } from './review-route.ts';
 
 /** Why a PR is not cleared. */
 export type NotClearedReason =
-  | 'armed'
-  | 'queued'
-  | 'checks-not-green'
-  | 'unreadable'
-  | 'security-label-missing'
-  | 'security-label-stale'
-  | 'qa-label-missing'
-  | 'qa-label-stale'
-  | 'design-label-missing'
-  | 'design-label-stale';
+  'armed' | 'queued' | 'checks-not-green' | 'unreadable' | 'qa-label-missing' | 'qa-label-stale';
 
 /** The sweep's verdict on one PR. */
 export type Clearance =
@@ -70,18 +59,12 @@ export interface ClearanceFacts {
   labelledAt: Readonly<Record<string, string | null>>;
   /** The route. */
   route: ReviewRoute;
-  /** `land.headBoundGate`: the security label carries across pushes. Absent: `false`. */
-  headBoundGate?: boolean;
 }
 
-/** The three review labels. */
+/** The review labels the sweep reads. */
 export interface ReviewLabels {
-  /** `land.securityPaths.label`. */
-  security: string;
   /** `review.qaLabel`. */
   qa: string;
-  /** `review.designLabel`. */
-  design: string;
 }
 
 /**
@@ -128,31 +111,24 @@ export function clearance(input: ClearanceFacts, labels: ReviewLabels): Clearanc
   const red = notGreen(input.facts, input.requiredChecks);
   if (red.length > 0)
     return no('checks-not-green', `required checks are not green: ${red.join(', ')}`);
+  if (!input.route.steps.qa) return { cleared: true };
   const head = input.facts.headRefOid.slice(0, 7);
-  const steps: { label: string; step: 'security' | 'qa' | 'design'; on: boolean }[] = [
-    { label: labels.security, step: 'security', on: input.route.steps.security },
-    { label: labels.qa, step: 'qa', on: input.route.steps.qa },
-    { label: labels.design, step: 'design', on: input.route.steps.design },
-  ];
-  for (const { label, step, on } of steps) {
-    if (!on) continue;
-    const at = input.labelledAt[label.toLowerCase()] ?? null;
-    if (at === null) {
-      return no(`${step}-label-missing`, `it has no "${label}" label a person added`);
-    }
-    if (step === 'security' && input.headBoundGate === true) continue;
-    if (input.headSeenAt === null) {
-      return no(
-        'unreadable',
-        `flow cannot tell when ${head} was pushed, so it cannot tell whether "${label}" covers it`
-      );
-    }
-    if (Date.parse(at) <= Date.parse(input.headSeenAt)) {
-      return no(
-        `${step}-label-stale`,
-        `"${label}" was added before the head moved to ${head}; it covers an older commit, so the ${step} review looks again (by range-diff when that is enough) and adds it back`
-      );
-    }
+  const label = labels.qa;
+  const at = input.labelledAt[label.toLowerCase()] ?? null;
+  if (at === null) {
+    return no('qa-label-missing', `it has no "${label}" label a person added`);
+  }
+  if (input.headSeenAt === null) {
+    return no(
+      'unreadable',
+      `flow cannot tell when ${head} was pushed, so it cannot tell whether "${label}" covers it`
+    );
+  }
+  if (Date.parse(at) <= Date.parse(input.headSeenAt)) {
+    return no(
+      'qa-label-stale',
+      `"${label}" was added before the head moved to ${head}; it covers an older commit, so the qa review looks again (by range-diff when that is enough) and adds it back`
+    );
   }
   return { cleared: true };
 }

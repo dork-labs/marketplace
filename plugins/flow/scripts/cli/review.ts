@@ -90,6 +90,17 @@ const GATE_PHASES = new Set(['pr-ready', 'watching']);
 /** How often `--wait` looks at the PR's checks again. */
 const CHECK_POLL_MS = 60_000;
 
+/** Arm-guard refusals the drain clears by asking again, so an approval hands the arm to it. */
+const DRAIN_CLEARS: readonly string[] = [
+  'pre-arm-deferred',
+  'dependency-queue-busy',
+  'dependency-queue-unreadable',
+  'security-check-missing',
+  'security-check-pending',
+  'security-check-failed',
+  'security-check-stale',
+];
+
 /** `--wait [minutes]`: how long the reviewer agent waits for checks to finish (0 without it). */
 function waitMinutes(ctx: VerbContext): number {
   const value = ctx.args.flags['wait-minutes'];
@@ -594,9 +605,6 @@ async function review(ctx: VerbContext): Promise<VerbResult> {
             reviewedSha: approved,
             worktree: existing.worktreePath,
             preArm: 'defer',
-            // Past the person gate above, this is a person's arm. A reviewer
-            // agent's is any other agent's: it needs the label on every PR.
-            ...(by === 'person' ? { labelRule: 'security-paths' as const } : {}),
           });
           if (guard.ok) {
             armMerge = guard.merge;
@@ -605,31 +613,18 @@ async function review(ctx: VerbContext): Promise<VerbResult> {
             armAt = null;
             // A drain run approved at its reviewed commit: the drain runs the
             // checks and arms it once they pass. That is a hand-off, not a
-            // refusal, so armRefused stays null unless the drain waits for a label.
+            // refusal, so armRefused stays null unless it waits on Security.
             handToDrain =
-              // Refusals the drain clears by itself: its pre-arm checks, and
-              // another dependency PR ahead in the queue.
-              ['pre-arm-deferred', 'dependency-queue-busy', 'dependency-queue-unreadable'].includes(
-                guard.reason
-              ) &&
+              // Refusals the drain clears by asking again: its pre-arm checks,
+              // another dependency PR ahead in the queue, and Security's check,
+              // which turns green on its own once Security signs off the head.
+              DRAIN_CLEARS.includes(guard.reason) &&
               isWritableDrain(existing) &&
               existing.drain.pr?.number === pr.number &&
               existing.drain.reviewedSha?.toLowerCase() === approved.toLowerCase();
-            if (!handToDrain) {
+            // Waiting on Security is a hand-off the person should still see.
+            if (!handToDrain || guard.reason.startsWith('security-check-')) {
               armRefused = { reason: guard.reason, detail: guard.detail };
-            } else if (by === 'person') {
-              // The drain asks with the every-PR rule (the run file proves no
-              // person's approval), so say now if it will wait for the label.
-              const drainAsks = await ctx.armGuard({
-                forge: target.forge,
-                pr: pr.number,
-                reviewedSha: approved,
-                worktree: existing.worktreePath,
-                preArm: 'defer',
-              });
-              if (!drainAsks.ok && drainAsks.reason.startsWith('security-label-')) {
-                armRefused = { reason: drainAsks.reason, detail: drainAsks.detail };
-              }
             }
           }
         }

@@ -22,6 +22,7 @@ import {
   BUILTIN_SECURITY_GLOBS,
   decideArm,
   formatDecision,
+  securityPathsTouched,
   type ArmPolicy,
 } from '../../scripts/land/arm-decision.ts';
 import { armRefusalFor } from '../../scripts/flow-run.ts';
@@ -38,7 +39,7 @@ interface Case {
 
 interface Fixtures {
   green: Record<string, unknown>;
-  guardPolicy: { securityGlobs: string[]; securityPattern: string | null; securityLabel: string };
+  guardPolicy: { securityGlobs: string[]; securityPattern: string | null; securityCheck: string };
   cases: Case[];
 }
 
@@ -69,7 +70,7 @@ const fixtures = (
         guardPolicy: {
           securityGlobs: [],
           securityPattern: null,
-          securityLabel: 'security-reviewed',
+          securityCheck: 'pr-gates',
         },
         cases: [],
       }
@@ -78,8 +79,13 @@ const fixtures = (
 const policy: ArmPolicy = {
   securityGlobs: fixtures.guardPolicy.securityGlobs,
   securityPattern: fixtures.guardPolicy.securityPattern,
-  securityLabel: fixtures.guardPolicy.securityLabel,
+  securityCheck: fixtures.guardPolicy.securityCheck,
 };
+
+/** Whether `file` is a security path under `own` (the routing list; it no longer decides an arm). */
+function isSecurityPath(file: string, own: ArmPolicy): boolean {
+  return securityPathsTouched([file], own).length > 0;
+}
 
 /** The green payload bent by `mutation`, through jq like the bash suite. */
 function payload(mutation: string): unknown {
@@ -101,29 +107,13 @@ describe.skipIf(variants === null)('security path spellings (shared with dork-la
   const builtin: ArmPolicy = {
     securityGlobs: [],
     securityPattern: null,
-    securityLabel: 'security-reviewed',
+    securityCheck: 'pr-gates',
   };
-  const facts = (file: string) => ({
-    state: 'OPEN',
-    isDraft: false,
-    labels: [],
-    reviewDecision: 'APPROVED',
-    checks: [],
-    headRefOid: '1'.repeat(40),
-    reviewedSha: '1'.repeat(40),
-    baseRefName: 'main',
-    defaultBranch: 'main',
-    mergeSettings: { queueMethod: 'SQUASH', squashAllowed: true, allowedMethods: null },
-    isCrossRepository: false,
-    requiredChecks: [],
-    files: [file],
-    freeze: null,
-  });
   it.each(variants?.match ?? [])('%s counts as a security path', (file) => {
-    expect(formatDecision(decideArm(facts(file), builtin))).toBe('REFUSE security-path-unlabelled');
+    expect(isSecurityPath(file, builtin)).toBe(true);
   });
   it.each(variants?.noMatch ?? [])('%s does not', (file) => {
-    expect(formatDecision(decideArm(facts(file), builtin))).toBe('ARM');
+    expect(isSecurityPath(file, builtin)).toBe(false);
   });
 });
 
@@ -160,9 +150,12 @@ describe.skipIf(!runnable)(
       ['default branch is not main', 'ARM'],
       ['merge queue merges', 'REFUSE not-squash'],
       ['no merge queue, squash turned off', 'REFUSE not-squash'],
-      ['security path without the label', 'REFUSE security-path-unlabelled'],
-      ['package manifest without the label', 'REFUSE security-path-unlabelled'],
-      ['root lockfile without the label', 'REFUSE security-path-unlabelled'],
+      ["Security's check missing on the head", 'REFUSE security-check-missing'],
+      ["Security's check still running", 'REFUSE security-check-pending'],
+      ["Security's check red", 'REFUSE security-check-failed'],
+      ["Security's check green on an older head only", 'REFUSE security-check-stale'],
+      ['a security label does not stand in for the check', 'REFUSE security-check-missing'],
+      ['security path, check green, no label', 'ARM'],
       ['a failing check', 'REFUSE failing-checks'],
       ['a check still running', 'ARM'],
       ['release freeze on', 'REFUSE freeze'],
@@ -187,7 +180,7 @@ describe.skipIf(!runnable)(
       expect(decision.verdict === 'REFUSE' && decision.detail).toMatch(/could not read.*labels/i);
     });
 
-    it('an actual empty labels array can still arm on the security-path rule', () => {
+    it('an actual empty labels array can still arm', () => {
       expect(decideArm({ ...fixtures.green, labels: [] }, policy)).toEqual({ verdict: 'ARM' });
     });
 
@@ -210,178 +203,169 @@ describe.skipIf(!runnable)(
       expect(decision.verdict === 'REFUSE' && decision.detail).toMatch(/2222222.*1111111/);
     });
 
-    it('names the security paths it found', () => {
-      const decision = decideArm(payload('.files += ["scripts/release/publish.sh"]'), policy);
-      expect(decision.verdict === 'REFUSE' && decision.detail).toContain(
-        'scripts/release/publish.sh'
+    it("a refusal on Security's check names the check and both commits", () => {
+      const decision = decideArm(
+        payload('.securityCheck.headSha = "2222222222222222222222222222222222222222"'),
+        policy
       );
-      expect(decision.verdict === 'REFUSE' && decision.detail).toContain('security-reviewed');
-    });
-
-    it('a configured pattern counts like the globs', () => {
-      const withPattern: ArmPolicy = {
-        ...policy,
-        securityGlobs: [],
-        securityPattern: '^apps/server/src/(http|routes)/',
-      };
-      expect(
-        formatDecision(decideArm(payload('.files = ["apps/server/src/routes/x.ts"]'), withPattern))
-      ).toBe('REFUSE security-path-unlabelled');
-      expect(formatDecision(decideArm(payload('.files = ["apps/client/x.ts"]'), withPattern))).toBe(
-        'ARM'
+      expect(decision.verdict === 'REFUSE' && decision.detail).toMatch(
+        /"pr-gates".*2222222.*1111111/
       );
     });
 
-    it('a pattern that is not a valid regular expression refuses rather than matching nothing', () => {
-      const broken: ArmPolicy = { ...policy, securityPattern: '(' };
-      expect(formatDecision(decideArm(payload('.'), broken))).toBe('REFUSE files-unreadable');
-    });
-
-    it('built-in security paths match after NFKC folding, in any case', () => {
-      const builtin: ArmPolicy = { ...policy, securityGlobs: [] };
-      for (const file of [
-        'pac\u212Aage.json',
-        'PACKAGE.JSON',
-        'apps/web/Package.json',
-        '.NPMRC',
-        '\uFF50ackage.json',
-      ]) {
-        expect(
-          formatDecision(decideArm(payload(`.files = [${JSON.stringify(file)}]`), builtin)),
-          file
-        ).toBe('REFUSE security-path-unlabelled');
-      }
-    });
-
-    it('built-in security paths still match what they matched before folding (a fullwidth slash in a name)', () => {
-      const builtin: ArmPolicy = { ...policy, securityGlobs: [] };
-      for (const file of ['Podfile\uFF0Fx', 'android/gradlew\uFF0Fx', 'constraints\uFF0Fa.txt']) {
-        expect(
-          formatDecision(decideArm(payload(`.files = [${JSON.stringify(file)}]`), builtin)),
-          file
-        ).toBe('REFUSE security-path-unlabelled');
-      }
-    });
-
-    // Security's Must on #121: a Mac opens APPS/Server/src/auth/x.ts in the
-    // real auth/ folder, so the repo's own globs and pattern fold too.
-    it("the repo's own security globs match in any case", () => {
-      const own: ArmPolicy = { ...policy, securityGlobs: ['apps/server/src/auth/**'] };
-      for (const file of [
-        'apps/server/src/auth/x.ts',
-        'APPS/Server/src/auth/x.ts',
-        'apps/\u017Ferver/src/auth/x.ts',
-      ]) {
-        expect(
-          formatDecision(decideArm(payload(`.files = [${JSON.stringify(file)}]`), own)),
-          file
-        ).toBe('REFUSE security-path-unlabelled');
-      }
+    it('reads the check the policy names', () => {
+      const other: ArmPolicy = { ...policy, securityCheck: 'security-signoff' };
+      expect(formatDecision(decideArm(payload('.'), other))).toBe('REFUSE security-check-missing');
       expect(
-        formatDecision(decideArm(payload('.files = ["apps/server/src/other/x.ts"]'), own))
+        formatDecision(decideArm(payload('.securityCheck.name = "security-signoff"'), other))
       ).toBe('ARM');
-    });
-
-    it("the repo's own pattern matches in any case, under the same folds", () => {
-      const own: ArmPolicy = {
-        ...policy,
-        securityGlobs: [],
-        securityPattern: '^apps/server/src/(http|routes)/',
-      };
-      for (const file of [
-        'apps/server/src/routes/a.ts',
-        'Apps/Server/SRC/Routes/a.ts',
-        'apps/server/src/\uFF52outes/a.ts',
-      ]) {
-        expect(
-          formatDecision(decideArm(payload(`.files = [${JSON.stringify(file)}]`), own)),
-          file
-        ).toBe('REFUSE security-path-unlabelled');
-      }
-      expect(formatDecision(decideArm(payload('.files = ["apps/client/routes/a.ts"]'), own))).toBe(
-        'ARM'
-      );
-    });
-
-    it('folding never drops what the pattern matched as written', () => {
-      for (const [pattern, file] of [
-        ['^(?!docs/)', 'DOCS/run.sh'],
-        ['^[^a-z]', 'Secrets/a'],
-        ['^(?!.*\\.md$)', 'x.MD'],
-      ]) {
-        const own: ArmPolicy = { ...policy, securityGlobs: [], securityPattern: pattern };
-        expect(
-          formatDecision(decideArm(payload(`.files = [${JSON.stringify(file)}]`), own)),
-          pattern
-        ).toBe('REFUSE security-path-unlabelled');
-      }
-    });
-
-    it('a pattern that only compiles without the u flag still folds case', () => {
-      const own: ArmPolicy = { ...policy, securityGlobs: [], securityPattern: '^ops\\-scripts/' };
-      expect(formatDecision(decideArm(payload('.files = ["OPS-scripts/x.sh"]'), own))).toBe(
-        'REFUSE security-path-unlabelled'
-      );
-    });
-
-    it('the built-in security paths cover the common manifests and lockfiles at any depth', () => {
-      const builtin: ArmPolicy = { ...policy, securityGlobs: [] };
-      for (const file of [
-        'package.json',
-        'a/b/package.json',
-        'package-lock.json',
-        'npm-shrinkwrap.json',
-        'pnpm-lock.yaml',
-        'pnpm-workspace.yaml',
-        'yarn.lock',
-        'bun.lock',
-        'bun.lockb',
-        '.npmrc',
-        'Cargo.toml',
-        'Cargo.lock',
-        'go.mod',
-        'go.sum',
-        'pyproject.toml',
-        'poetry.lock',
-        'uv.lock',
-        'requirements.txt',
-        'requirements-dev.txt',
-        'Gemfile',
-        'Gemfile.lock',
-        'composer.json',
-        'composer.lock',
-        '.pnpmfile.cjs',
-        '.yarn/releases/yarn-4.1.0.cjs',
-        '.yarnrc',
-        'deno.lock',
-        'setup.py',
-        'pom.xml',
-        'app/build.gradle.kts',
-        'x.gemspec',
-        'requirements/base.txt',
-        'constraints.txt',
-        'Package.resolved',
-        '.gitmodules',
-        '.agents/flow/config.json',
-      ]) {
-        expect(formatDecision(decideArm(payload(`.files = ["${file}"]`), builtin)), file).toBe(
-          'REFUSE security-path-unlabelled'
-        );
-      }
-      for (const file of [
-        'README.md',
-        'packages.md',
-        'src/package.ts',
-        '.agents/flow/config.local.example.json',
-      ]) {
-        expect(formatDecision(decideArm(payload(`.files = ["${file}"]`), builtin)), file).toBe(
-          'ARM'
-        );
-      }
-      expect(BUILTIN_SECURITY_GLOBS).toContain('**/package.json');
     });
   }
 );
+
+// Security paths no longer decide an arm; they route a new PR's reviewer and
+// pick what VERIFY reviews, so the list is pinned here on its own.
+describe('securityPathsTouched', () => {
+  it('a configured pattern counts like the globs', () => {
+    const withPattern: ArmPolicy = {
+      ...policy,
+      securityGlobs: [],
+      securityPattern: '^apps/server/src/(http|routes)/',
+    };
+    expect(isSecurityPath('apps/server/src/routes/x.ts', withPattern)).toBe(true);
+    expect(isSecurityPath('apps/client/x.ts', withPattern)).toBe(false);
+  });
+
+  it('a pattern that is not a valid regular expression counts every path', () => {
+    const broken: ArmPolicy = { ...policy, securityPattern: '(' };
+    expect(securityPathsTouched(['README.md', 'a.ts'], broken)).toEqual(['README.md', 'a.ts']);
+  });
+
+  it('built-in security paths match after NFKC folding, in any case', () => {
+    const builtin: ArmPolicy = { ...policy, securityGlobs: [] };
+    for (const file of [
+      'pacKage.json',
+      'PACKAGE.JSON',
+      'apps/web/Package.json',
+      '.NPMRC',
+      'ｐackage.json',
+    ]) {
+      expect(isSecurityPath(file, builtin), file).toBe(true);
+    }
+  });
+
+  it('built-in security paths still match what they matched before folding (a fullwidth slash in a name)', () => {
+    const builtin: ArmPolicy = { ...policy, securityGlobs: [] };
+    for (const file of ['Podfile／x', 'android/gradlew／x', 'constraints／a.txt']) {
+      expect(isSecurityPath(file, builtin), file).toBe(true);
+    }
+  });
+
+  // Security's Must on #121: a Mac opens APPS/Server/src/auth/x.ts in the
+  // real auth/ folder, so the repo's own globs and pattern fold too.
+  it("the repo's own security globs match in any case", () => {
+    const own: ArmPolicy = { ...policy, securityGlobs: ['apps/server/src/auth/**'] };
+    for (const file of [
+      'apps/server/src/auth/x.ts',
+      'APPS/Server/src/auth/x.ts',
+      'apps/ſerver/src/auth/x.ts',
+    ]) {
+      expect(isSecurityPath(file, own), file).toBe(true);
+    }
+    expect(isSecurityPath('apps/server/src/other/x.ts', own)).toBe(false);
+  });
+
+  it("the repo's own pattern matches in any case, under the same folds", () => {
+    const own: ArmPolicy = {
+      ...policy,
+      securityGlobs: [],
+      securityPattern: '^apps/server/src/(http|routes)/',
+    };
+    for (const file of [
+      'apps/server/src/routes/a.ts',
+      'Apps/Server/SRC/Routes/a.ts',
+      'apps/server/src/ｒoutes/a.ts',
+    ]) {
+      expect(isSecurityPath(file, own), file).toBe(true);
+    }
+    expect(isSecurityPath('apps/client/routes/a.ts', own)).toBe(false);
+  });
+
+  it('folding never drops what the pattern matched as written', () => {
+    for (const [pattern, file] of [
+      ['^(?!docs/)', 'DOCS/run.sh'],
+      ['^[^a-z]', 'Secrets/a'],
+      ['^(?!.*\\.md$)', 'x.MD'],
+    ]) {
+      const own: ArmPolicy = { ...policy, securityGlobs: [], securityPattern: pattern };
+      expect(isSecurityPath(file, own), pattern).toBe(true);
+    }
+  });
+
+  it('a pattern that only compiles without the u flag still folds case', () => {
+    const own: ArmPolicy = { ...policy, securityGlobs: [], securityPattern: '^ops\\-scripts/' };
+    expect(isSecurityPath('OPS-scripts/x.sh', own)).toBe(true);
+  });
+
+  it('the built-in security paths cover the common manifests and lockfiles at any depth', () => {
+    const builtin: ArmPolicy = { ...policy, securityGlobs: [] };
+    for (const file of [
+      'package.json',
+      'a/b/package.json',
+      'package-lock.json',
+      'npm-shrinkwrap.json',
+      'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
+      'yarn.lock',
+      'bun.lock',
+      'bun.lockb',
+      '.npmrc',
+      'Cargo.toml',
+      'Cargo.lock',
+      'go.mod',
+      'go.sum',
+      'pyproject.toml',
+      'poetry.lock',
+      'uv.lock',
+      'requirements.txt',
+      'requirements-dev.txt',
+      'Gemfile',
+      'Gemfile.lock',
+      'composer.json',
+      'composer.lock',
+      '.pnpmfile.cjs',
+      '.yarn/releases/yarn-4.1.0.cjs',
+      '.yarnrc',
+      'deno.lock',
+      'setup.py',
+      'pom.xml',
+      'app/build.gradle.kts',
+      'x.gemspec',
+      'requirements/base.txt',
+      'constraints.txt',
+      'Package.resolved',
+      '.gitmodules',
+      '.agents/flow/config.json',
+      'gradle/wrapper/gradle-wrapper.properties',
+      'android/gradlew',
+      '.mvn/wrapper/maven-wrapper.jar',
+      '.cargo/config.toml',
+      'ios/Podfile.lock',
+      'src/App/App.csproj',
+    ]) {
+      expect(isSecurityPath(file, builtin), file).toBe(true);
+    }
+    for (const file of [
+      'README.md',
+      'packages.md',
+      'src/package.ts',
+      '.agents/flow/config.local.example.json',
+    ]) {
+      expect(isSecurityPath(file, builtin), file).toBe(false);
+    }
+    expect(BUILTIN_SECURITY_GLOBS).toContain('**/package.json');
+  });
+});
 
 // DOR-3256: how flow arms follows the base's merge settings. A queue sets the
 // method itself, so flow passes no flag there; without one it passes --squash.
@@ -421,9 +405,10 @@ describe('armMergeFor', () => {
   });
 });
 
-// DOR-3768: a solo user has no team called Security, so the label refusals name
-// a person. An agent reads these too, so they never say how to work the label.
-describe('the label refusals name a person, and coach no agent', () => {
+// Dec 22: the security refusals wait on Security's check, which turns green on
+// its own once Security signs off the head. An agent reads them too, so they
+// never ask anyone to add a label and never say how to work the check.
+describe("the refusals on Security's check", () => {
   const HEAD = 'a'.repeat(40);
   const green = {
     state: 'OPEN',
@@ -440,102 +425,49 @@ describe('the label refusals name a person, and coach no agent', () => {
     requiredChecks: [],
     files: ['src/app.ts'],
     freeze: null,
-    securityLabelOnEveryPr: true,
-    securityLabelledAt: '2026-09-02T00:00:00Z',
-    deepLabelledAt: '2026-09-02T00:00:00Z',
-    headArrivedAt: '2026-09-01T00:00:00Z',
+    securityCheck: { name: 'pr-gates', headSha: HEAD, state: 'success' },
   };
-  const policy: ArmPolicy = {
-    securityGlobs: [],
-    securityPattern: null,
-    securityLabel: 'security-reviewed',
-  };
-  const label = (...names: string[]) => names.map((name) => ({ name }));
-  const cases: [string, string, Record<string, unknown>, boolean][] = [
-    ['no label', 'security-label-missing', {}, true],
+  const policy: ArmPolicy = { securityGlobs: [], securityPattern: null, securityCheck: 'pr-gates' };
+  const cases: [string, string, Record<string, unknown>][] = [
+    ['not read', 'security-check-missing', { securityCheck: null }],
     [
-      'a label older than the head',
-      'security-label-stale',
-      { labels: label('security-reviewed'), securityLabelledAt: '2026-08-01T00:00:00Z' },
-      true,
+      'never reported',
+      'security-check-missing',
+      { securityCheck: { ...green.securityCheck, state: 'missing' } },
     ],
     [
-      'a security path with no label',
-      'security-path-unlabelled',
-      { securityLabelOnEveryPr: false, files: ['package.json'] },
-      true,
+      'still running',
+      'security-check-pending',
+      { securityCheck: { ...green.securityCheck, state: 'pending' } },
     ],
     [
-      'a deep review with no deep label',
-      'security-label-missing',
-      { labels: label('security-reviewed', 'review:deep') },
-      true,
+      'red',
+      'security-check-failed',
+      { securityCheck: { ...green.securityCheck, state: 'failure' } },
     ],
     [
-      'a deep label older than the head',
-      'security-label-stale',
-      {
-        labels: label('security-reviewed', 'review:deep', 'security-deep-reviewed'),
-        deepLabelledAt: '2026-08-01T00:00:00Z',
-      },
-      true,
-    ],
-    [
-      'a file list flow cannot read',
-      'files-unreadable',
-      { securityLabelOnEveryPr: false, files: 'not a list' },
-      true,
-    ],
-    [
-      'a label no person added',
-      'security-label-unverified',
-      { labels: label('security-reviewed'), securityLabelledAt: null },
-      true,
-    ],
-    [
-      'a head flow cannot date',
-      'security-label-unverified',
-      { labels: label('security-reviewed'), headArrivedAt: null },
-      false,
+      'green on an older head only',
+      'security-check-stale',
+      { securityCheck: { ...green.securityCheck, headSha: 'b'.repeat(40) } },
     ],
   ];
 
-  it.each(cases)('%s', (_name, slug, facts, addable) => {
+  it('arms on the check green at the head, with no label at all', () => {
+    expect(decideArm(green, policy)).toEqual({ verdict: 'ARM' });
+  });
+
+  it.each(cases)('%s', (_name, slug, facts) => {
     const decision = decideArm({ ...green, ...facts }, policy);
     expect(decision).toMatchObject({ verdict: 'REFUSE', reason: slug });
     const detail = decision.verdict === 'REFUSE' ? decision.detail : '';
-    expect(detail).toMatch(/\ba person\b/);
-    expect(detail).toMatch(/merge it by hand/);
-    expect(detail).not.toMatch(/\bSecurity\b/);
-    // No how-to: no command, no "take it off", nothing an agent could run.
-    expect(detail).not.toMatch(
-      /\bgh\b|--add-label|--remove-label|\bremove|take it off|\bcurl\b|\bAPI\b/i
-    );
-    if (addable) expect(detail).toMatch(/An agent must not add it/);
-  });
-
-  it('quotes and caps PR-authored paths, so the last line always survives', () => {
-    const files = Array.from({ length: 40 }, (_, i) => `${'x'.repeat(300)}${i}/package.json`);
-    const decision = decideArm({ ...green, securityLabelOnEveryPr: false, files }, policy);
-    const detail = decision.verdict === 'REFUSE' ? decision.detail : '';
-    expect(detail).toContain('and 35 more');
-    expect(detail).toMatch(/An agent must not add it$/);
-    expect(armRefusalFor(HEAD, { reason: 'r', detail }, new Date(0)).detail).toMatch(
-      /An agent must not add it$/
-    );
-    const odd = decideArm(
-      { ...green, securityLabelOnEveryPr: false, files: ['do this/package.json'] },
-      policy
-    );
-    expect(odd.verdict === 'REFUSE' && odd.detail).toContain('("do this/package.json")');
+    expect(detail).toContain('"pr-gates"');
+    expect(detail).not.toMatch(/\blabel\b/i);
+    // No how-to: no command, nothing an agent could run.
+    expect(detail).not.toMatch(/\bgh\b|--add-label|\brerun\b|\bcurl\b|\bAPI\b/i);
   });
 
   it('keeps a refusal on one line, with no control or direction characters', () => {
-    const kept = armRefusalFor(
-      HEAD,
-      { reason: 'r', detail: 'a\nb\u202Ec\u2066d\u0007e' },
-      new Date(0)
-    );
+    const kept = armRefusalFor(HEAD, { reason: 'r', detail: 'a\nb‮c⁦d\u0007e' }, new Date(0));
     expect(kept.detail).toBe('a b c d e');
     expect(
       armRefusalFor(HEAD, { reason: 'r', detail: 'y'.repeat(900) }, new Date(0)).detail

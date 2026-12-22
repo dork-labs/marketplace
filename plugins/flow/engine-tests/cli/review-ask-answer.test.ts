@@ -435,8 +435,6 @@ describe('flow review --approve by a person', () => {
     expect(result.code).toBe(EXIT.ok);
     // The person named 7 characters; the guard is held to that, not to the head
     // it prefix-matched (the real guard refuses a short SHA).
-    // A person's approval is the one arm that keeps the security-path rule.
-    expect(guard.requests[0].labelRule).toBe('security-paths');
     expect(guard.requests.map((r) => [r.pr, r.reviewedSha, r.worktree])).toEqual([
       [7, 'abc1234', project.dir],
     ]);
@@ -817,53 +815,49 @@ describe('flow review --approve --by reviewer-agent', () => {
     expect(body).toContain(MARKER);
     expect(result.forge.calls.some((call) => call.method === 'review')).toBe(false);
     expect(result.forge.calls).toContainEqual({ method: 'arm', arg: [7, 'abc1234def'] });
-    // The arm guard was asked about the head the reviewer agent checked, under
-    // the every-PR label rule: a reviewer agent is not a person (DOR-3724).
+    // The arm guard was asked about the head the reviewer agent checked.
     expect(armGuard.requests.map((r) => r.reviewedSha)).toEqual(['abc1234def']);
-    expect(armGuard.requests[0].labelRule).toBeUndefined();
   });
 
-  // DOR-3768: the reviewer agent's arm needs the label; a person's 👍 does not
-  // (off a security path). The refusal is kept for flow status and the panel,
-  // and 👍 still ships and arms after the agent's approval.
-  it("keeps the agent's refusal, and a person's approval still arms after it", async () => {
+  // The guard refuses until Security's check is green at the head, for an
+  // agent's approval and a person's alike. The refusal is kept for flow status
+  // and the panel, and a later approval arms once the check is green.
+  it("keeps the agent's refusal, and a later approval arms once the check is green", async () => {
     dial({ dial: 'tell' });
     writeRun({ review: clean });
     const tracker = new FakeTracker({ team: ACME_TEAM, items: [started()] });
     const agent = await flow(['review', 'ACME-12', '--approve', '--by', 'reviewer-agent'], {
       tracker,
       forge: fakeForge({ head: 'abc1234def' }),
-      guard: recordingGuard(() => refusal('security-label-missing')),
+      guard: recordingGuard(() => refusal('security-check-pending')),
     });
     expect(agent.code).toBe(EXIT.ok);
     expect(agent.forge.calls.some((call) => call.method === 'arm')).toBe(false);
     expect(stored().armRefusal).toMatchObject({
       sha: 'abc1234def',
-      reason: 'security-label-missing',
-      detail: 'refused for the test (security-label-missing)',
+      reason: 'security-check-pending',
+      detail: 'refused for the test (security-check-pending)',
     });
-    const guard = recordingGuard();
     const person = await flow(['review', 'ACME-12', '--approve', '--head', 'abc1234def'], {
       tracker,
       forge: fakeForge({ head: 'abc1234def' }),
-      guard,
+      guard: recordingGuard(),
     });
     expect(person.code).toBe(EXIT.ok);
-    expect(guard.requests[0].labelRule).toBe('security-paths');
     expect(person.forge.calls).toContainEqual({ method: 'arm', arg: [7, 'abc1234def'] });
     expect(stored().armRefusal).toBeUndefined();
   });
 
-  it('keeps a person refused on a security path too', async () => {
+  it("keeps a person's refusal on Security's check too", async () => {
     writeRun({ review: clean });
     const tracker = new FakeTracker({ team: ACME_TEAM, items: [started()] });
     const person = await flow(['review', 'ACME-12', '--approve', '--head', 'abc1234def'], {
       tracker,
       forge: fakeForge({ head: 'abc1234def' }),
-      guard: recordingGuard(() => refusal('security-path-unlabelled')),
+      guard: recordingGuard(() => refusal('security-check-failed')),
     });
     expect(person.code).toBe(EXIT.ok);
-    expect(stored().armRefusal).toMatchObject({ reason: 'security-path-unlabelled' });
+    expect(stored().armRefusal).toMatchObject({ reason: 'security-check-failed' });
   });
 
   // Purpose: each missing condition refuses, and nothing is posted.
@@ -1989,7 +1983,8 @@ describe('review fixes (DOR-2528 FIX-FIRST)', () => {
     expect(String(result.json.note)).toMatch(
       /The drain arms PR #7 as soon as flow's arm guard allows it/
     );
-    expect(guard.requests.map((r) => r.labelRule)).toEqual(['security-paths', undefined]);
+    // One rule for every arm, so the guard is asked once.
+    expect(guard.requests).toHaveLength(1);
     // A fresh request: a pre-arm refusal recorded before is cleared.
     expect(stored().drain?.pr).toMatchObject({
       number: 7,
@@ -1999,46 +1994,48 @@ describe('review fixes (DOR-2528 FIX-FIRST)', () => {
     });
   });
 
-  // DOR-3724: the drain's re-arm needs the label on every PR, and the run file
-  // proves no person's approval, so the person hears that now, not silence.
-  it.each(['security-label-missing', 'security-label-stale', 'security-label-unverified'] as const)(
-    'says at approval when the drain will wait for the label: %s',
-    async (slug) => {
-      writeRun({
-        stage: 'verify',
-        drain: drain({
-          phase: 'watching',
-          pushedSha: 'abc1234def',
-          verdict: 'clean',
-          reviewedSha: 'abc1234def',
-          pr: {
-            repo: 'acme/app',
-            number: 7,
-            url: 'https://github.com/acme/app/pull/7',
-            armed: false,
-            disarmedForReview: false,
-          },
-        }),
-      });
-      const tracker = new FakeTracker({ team: ACME_TEAM, items: [started()] });
-      const guard = recordingGuard((request) =>
-        refusal(request.labelRule === 'security-paths' ? 'pre-arm-deferred' : slug)
-      );
-      const result = await flow(['review', 'ACME-12', '--approve'], {
-        tracker,
-        forge: fakeForge({ head: 'abc1234def' }),
-        guard,
-      });
-      expect(result.code).toBe(EXIT.ok);
-      expect(result.json).toMatchObject({
-        armed: false,
-        armHandedToDrain: true,
-        armRefused: { reason: slug },
-      });
-      expect(String(result.json.note)).toMatch(/The drain arms PR #7 once this is settled/);
-      expect(stored().drain?.pr).toMatchObject({ armed: false, disarmedForReview: true });
-    }
-  );
+  // Security's check turns green on its own once Security signs off the head,
+  // and the drain asks again each pass, so a refusal on it is a hand-off.
+  it.each([
+    'security-check-missing',
+    'security-check-pending',
+    'security-check-failed',
+    'security-check-stale',
+  ] as const)("hands a drain run waiting on Security's check to the drain: %s", async (slug) => {
+    writeRun({
+      stage: 'verify',
+      drain: drain({
+        phase: 'watching',
+        pushedSha: 'abc1234def',
+        verdict: 'clean',
+        reviewedSha: 'abc1234def',
+        pr: {
+          repo: 'acme/app',
+          number: 7,
+          url: 'https://github.com/acme/app/pull/7',
+          armed: false,
+          disarmedForReview: false,
+        },
+      }),
+    });
+    const tracker = new FakeTracker({ team: ACME_TEAM, items: [started()] });
+    const guard = recordingGuard(() => refusal(slug));
+    const result = await flow(['review', 'ACME-12', '--approve'], {
+      tracker,
+      forge: fakeForge({ head: 'abc1234def' }),
+      guard,
+    });
+    expect(result.code).toBe(EXIT.ok);
+    expect(guard.requests).toHaveLength(1);
+    // Handed to the drain, and the person still sees what it waits on.
+    expect(result.json).toMatchObject({
+      armed: false,
+      armHandedToDrain: true,
+      armRefused: { reason: slug },
+    });
+    expect(String(result.json.note)).toMatch(/The drain arms PR #7 once this is settled/);
+    expect(stored().drain?.pr).toMatchObject({ armed: false, disarmedForReview: true });
+  });
 
   it('hands a drain run blocked by another dependency PR to the drain, not to a person', async () => {
     writeRun({

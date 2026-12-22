@@ -22,7 +22,6 @@ import { z } from 'zod';
 
 import { WARN_MARGIN_PCT } from './config-files.ts';
 import { WORKFLOW_NAME_PATTERN } from './land/validate.ts';
-import { LABEL_ON_VALUES } from './land/label-on.ts';
 
 /**
  * The active project tracker, as an **adapter slug** (§3).
@@ -1156,7 +1155,11 @@ export const SecurityPathsSchema = z
     globs: z.array(PathGlobSchema).default([]),
     /** A regular expression tested against each changed path, or `null`. */
     pattern: z.string().min(1).nullable().default(null),
-    /** The label that says a person has looked. Flow only reads it. */
+    /**
+     * Deprecated since 0.107.0 and ignored: the arm guard reads Security's
+     * check (`land.securityCheck`), never a label. Still accepted, so an older
+     * config keeps loading.
+     */
     label: BareLabelSchema.default('security-reviewed'),
     /**
      * Who flow mentions on a new PR that touches a security path. A handle:
@@ -1165,15 +1168,11 @@ export const SecurityPathsSchema = z
      */
     reviewer: ReviewerHandleSchema,
     /**
-     * Which PRs need the label before an agent may arm them (DOR-3768).
-     * `every-pr`: all of them. `security-paths`: only those that touch a
-     * security path, so an agent arms the rest on a clean review and green
-     * required checks, with more paths counted as security paths and the
-     * default branch required to require a check (`land/label-on.ts`). A misled
-     * agent can then merge a bad change that passes the checks and stays off
-     * the path list; only a GitHub ruleset is a real boundary.
+     * Deprecated since 0.107.0 and ignored: every arm needs Security's check
+     * green at the head (`land.securityCheck`), whatever the PR touches. Still
+     * accepted, so an older config keeps loading.
      */
-    labelOn: z.enum(LABEL_ON_VALUES).default('every-pr'),
+    labelOn: z.enum(['every-pr', 'security-paths']).default('every-pr'),
   })
   .strict()
   .prefault({});
@@ -1190,8 +1189,21 @@ export const LandSchema = z
   .object({
     /** Checks to run before arming, each when the PR touches its paths. */
     preArm: z.array(PreArmEntrySchema).default([]),
-    /** The repository's security paths and label. */
+    /** The repository's security paths: who a new PR is routed to, and VERIFY's review. */
     securityPaths: SecurityPathsSchema,
+    /**
+     * The check that carries Security's sign-off (DorkOS: `pr-gates`). Flow
+     * arms a PR only when the newest check run of this name on the PR's
+     * current head commit finished with success: missing, running, red or
+     * green only on an older head all refuse. A check run, not a commit status.
+     */
+    securityCheck: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[^\x00-\x1f\x7f]+$/, { message: 'must be one line of printable text' })
+      .default('pr-gates'),
     /**
      * Who flow mentions on a new PR (unless a security path or an arm routes it
      * to `securityPaths.reviewer`). A handle: set it in `config.local.json`. Read
@@ -1199,11 +1211,8 @@ export const LandSchema = z
      */
     reviewer: ReviewerHandleSchema,
     /**
-     * Whether the repository's own required checks already hold Security's
-     * sign-off to the PR's current head. `false` (default): the security label
-     * counts only when a person added it after the head arrived, so a push
-     * asks for it again. `true`: the label carries across pushes, because that
-     * check re-runs on every push. Turn it on only when such a check exists.
+     * Deprecated since 0.107.0 and ignored: `securityCheck` is always read at
+     * the PR's current head. Still accepted, so an older config keeps loading.
      */
     headBoundGate: z.boolean().default(false),
   })
@@ -1263,7 +1272,10 @@ export const ReviewSchema = z
     lightPaths: z.array(PathGlobSchema).default([]),
     /** The label that says QA passed the PR's current head. Flow only reads it. */
     qaLabel: BareLabelSchema.default('qa-go'),
-    /** The label that says the design read passed the PR's current head. Flow only reads it. */
+    /**
+     * Deprecated since 0.107.0 and ignored: the design read is a note, never a
+     * gate on arming. Still accepted, so an older config keeps loading.
+     */
     designLabel: BareLabelSchema.default('design-ok'),
   })
   .prefault({});

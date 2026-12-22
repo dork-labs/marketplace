@@ -715,18 +715,18 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
     expect(armGuard.requests.map((r) => r.reviewedSha)).toEqual([s2]);
   }, 120_000);
 
-  // DOR-3724: the drain's re-arm goes through the real guard with the every-PR
-  // rule, so a PR that touches no security path still waits for the label.
-  it('the re-arm is refused without the security label at the head, then arms', async () => {
+  // Dec 22: the drain's re-arm goes through the real guard, which waits for
+  // Security's check green on the head; a label never stands in for it.
+  it("the re-arm is refused until Security's check is green at the head, then arms", async () => {
     const s2 = await toReArm();
     const before = arms().length;
-    let labels: { name: string }[] = [];
-    let labelledAt: string | null = null;
+    let state: 'success' | 'pending' | 'failure' | 'missing' = 'missing';
+    let greenOn: string | null = null;
     const forge = world.forge.forge;
     forge.armFacts = async () => ({
       state: 'OPEN',
       isDraft: false,
-      labels,
+      labels: [{ name: 'security-reviewed' }],
       reviewDecision: '',
       checks: [],
       headRefOid: world.forge.head(),
@@ -742,39 +742,34 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
       squashAllowed: true,
       allowedMethods: null,
     });
-    forge.labelledAt = async () => labelledAt;
-    forge.headPushedAt = async () => '2026-10-02T00:00:00Z';
-    const asked: (string | undefined)[] = [];
+    forge.checkRunAt = async (sha) => (greenOn !== null && sha !== greenOn ? 'missing' : state);
     armGuard = {
       requests: [],
-      guard: (request) => {
-        asked.push(request.labelRule);
-        return guardArm(
+      guard: (request) =>
+        guardArm(
           { ...request, mainCheckout: project.dir },
           { runProcess: runner, now: () => new Date(clock), sleep: async () => undefined }
-        );
-      },
+        ),
     };
 
-    // No label at all.
+    // Not reported yet, though the PR carries the old security label.
     const none = await tick();
     expect(arms()).toHaveLength(before);
     expect(JSON.stringify(none.json)).toContain('did not arm #7');
-    expect(JSON.stringify(none.json)).toContain('security-label-missing');
+    expect(JSON.stringify(none.json)).toContain('security-check-missing');
     expect(drainOf('ACME-1').pr).toMatchObject({ armed: false, disarmedForReview: true });
 
-    // A label from before the head arrived.
-    labels = [{ name: 'security-reviewed' }];
-    labelledAt = '2026-10-01T00:00:00Z';
-    const stale = await tick();
+    // Green only on another commit.
+    state = 'success';
+    greenOn = 'f'.repeat(40);
+    const older = await tick();
     expect(arms()).toHaveLength(before);
-    expect(JSON.stringify(stale.json)).toContain('security-label-stale');
+    expect(JSON.stringify(older.json)).toContain('security-check-missing');
 
-    // Added after the head arrived: the drain arms the reviewed commit.
-    labelledAt = '2026-10-03T00:00:00Z';
+    // Green on the head: the drain arms the reviewed commit.
+    greenOn = null;
     await tick();
     expect(arms().at(-1)).toEqual({ method: 'arm', arg: [7, s2] });
-    expect(new Set(asked)).toEqual(new Set([undefined]));
   }, 120_000);
 
   // DOR-3756: a red security-review or security-gate is Security's turn, not a
@@ -784,10 +779,10 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
     const sentCiRed = (from: number) =>
       world.log.sends.slice(from).some((s) => s.text.includes('Checks are failing'));
 
-    /** A run in `watching` with the PR unarmed: the guard refused its re-arm, waiting for the label. */
+    /** A run in `watching` with the PR unarmed: the guard refused its re-arm, waiting for Security's check. */
     async function toWatching() {
       const s2 = await toReArm();
-      armGuard = recordingGuard(() => refusal('security-label-missing'));
+      armGuard = recordingGuard(() => refusal('security-check-missing'));
       await tick();
       expect(drainOf('ACME-1').phase).toBe('watching');
       expect(drainOf('ACME-1').pr).toMatchObject({ armed: false, disarmedForReview: true });
@@ -798,16 +793,16 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
       const s2 = await toWatching();
       const before = arms().length;
       const sends = world.log.sends.length;
-      armGuard = recordingGuard(() => refusal('security-label-missing'));
+      armGuard = recordingGuard(() => refusal('security-check-missing'));
       world.forge.status.failing = [red('security-review')];
 
       const pass = await tick();
       expect(drainOf('ACME-1').phase).toBe('watching');
       expect(sentCiRed(sends)).toBe(false);
       expect(armGuard.requests.map((r) => r.reviewedSha)).toEqual([s2]);
-      expect(JSON.stringify(pass.json)).toContain('security-label-missing');
+      expect(JSON.stringify(pass.json)).toContain('security-check-missing');
 
-      // The label is on, and the guard passes, but the status hasn't turned yet.
+      // Security signed off and the guard passes, but the red status hasn't turned yet.
       armGuard = recordingGuard();
       const lagging = await tick();
       expect(arms()).toHaveLength(before);
@@ -871,7 +866,7 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
       const file = path.join(dorkHome, 'flow', 'autonomy', `${hash}.json`);
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, JSON.stringify({ dial: 'ask' }));
-      armGuard = recordingGuard(() => refusal('security-label-missing'));
+      armGuard = recordingGuard(() => refusal('security-check-missing'));
       world.forge.status.failing = [red('security-review')];
       await tick();
       expect(drainOf('ACME-1').phase).toBe('watching');
