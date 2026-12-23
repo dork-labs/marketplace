@@ -1,0 +1,70 @@
+name: not-held
+
+# Fails while a pull request carries `hold`, `do-not-merge`, `wip` or `blocked`
+# (any case). DOR-5205; ported from dork-labs/dorkos's not-held.yml.
+#
+# scripts/open-pr.sh turns on auto-merge when a PR opens, so a hold label has
+# to stop a merge by itself. Once `not-held` is a required check, GitHub
+# neither merges nor enqueues a held PR. A hold is checked when the PR enters
+# the queue and on every label change on the PR; a hold added while the PR is
+# already queued may not take it out of the queue, so to stop a queued PR also
+# turn auto-merge off (`gh pr merge --disable-auto <n>`) or remove it from the
+# queue. Taking the label off re-runs it and the PR goes on.
+#
+# A pull request can change this YAML, so a repo-level required check is not
+# enough: it must be required through an organization ruleset pinned to main's
+# copy of this workflow. It is not required until Dorian adds it there, after
+# it has reported on PRs and queue entries.
+#
+# The decision is scripts/not-held-check.sh (fixtures:
+# scripts/test-not-held-check.sh, run by scripts-test.yml). It reads labels and
+# comments through `gh api` with a read-only token and checks out main's copy
+# of that one script (the queue's base on a merge group), never the pull
+# request's code. On a merge group the script reads the PR number from the
+# group's head ref and refuses any ref that names no queue entry, so a bad ref
+# fails closed. hold-reason.yml is the separate advisory rule that a hold must
+# say why.
+#
+# No job-level `if:` and no path filter: a required job that is skipped reports
+# success, so every PR event and every queue entry runs it. No `concurrency:`
+# group either: a cancelled run is a cancelled check, and each run reads the
+# labels live, so the newest run is always right.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  not-held:
+    name: not-held
+    runs-on: ubuntu-latest
+    # Two GitHub reads; a minute is generous.
+    timeout-minutes: 5
+    steps:
+      # Main's copy (the queue's base on a merge group), never the PR's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.base_sha || github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/not-held-check.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Fail while the PR is held
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          if [ "$EVENT" = merge_group ]; then
+            bash scripts/not-held-check.sh --queue-ref "$HEAD_REF"
+          else
+            bash scripts/not-held-check.sh "$PR_NUMBER"
+          fi
