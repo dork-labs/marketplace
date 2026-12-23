@@ -168,7 +168,7 @@ check 'it reads the PR back before turning auto-merge on' yes \
 # --- usage ----------------------------------------------------------------------
 run --help
 check '--help exits 0' 0 "$rc"
-check '--help prints the usage line' yes "$(has "$out" 'scripts/open-pr.sh --title "<type>(<scope>): <summary>" --body-file <file>')"
+check '--help prints the usage line' yes "$(has "$out" 'scripts/open-pr.sh [-C <worktree>] --title "<type>(<scope>): <summary>" --body-file <file>')"
 check '--help says when auto-merge goes on' yes "$(has "$out" 'Auto-merge goes on at open only once main requires not-held and pr-gates')"
 check '--help runs no gh' '' "$(cat "$GH_LOG")"
 run --body-file "$tmp/body.md"
@@ -184,6 +184,45 @@ check 'an unknown flag is a usage error' 2 "$rc"
 run --title 't: x' --body-file
 check 'a flag with no value is a usage error' 2 "$rc"
 check 'usage errors run no gh' '' "$(cat "$GH_LOG")"
+
+# --- -C <worktree> -------------------------------------------------------------
+# From an unrelated cwd (another checkout, on main), -C reads the branch, head and
+# merge base from <path>. FAKE_HEAD because the stub gh runs in the caller's cwd.
+run_from() { # cwd, args...
+  local dir=$1
+  shift
+  : >"$GH_LOG"
+  rm -f "$GH_STATE.labels" "$GH_STATE.body"
+  out=$(cd "$dir" && FAKE_HEAD=$(head_of) bash "$SCRIPT" "$@" 2>&1)
+  rc=$?
+}
+run_from "$tmp/seed" -C "$work" --title 't: x' --body-file "$tmp/body.md"
+check '-C from another checkout opens' 0 "$rc"
+check '-C opens the branch in <path>, not the cwd' yes \
+  "$(has "$(cat "$GH_LOG")" 'pr create -R dork-labs/marketplace --base main --head topic ')"
+check '-C prints the head of <path>' yes "$(has "$out" "head: $(head_of)")"
+check '-C arms at the head of <path>' yes "$(merged)"
+mkdir -p "$tmp/plain"
+run_from "$tmp/plain" -C "$work" --title 't: x' --body-file "$tmp/body.md" --dry-run
+check '-C from a cwd that is no repo at all works' "0,yes" "$rc,$(has "$out" "head: $(head_of) (topic)")"
+run_from "$tmp/seed" -C "$work" --title 't: x' --body-file body.md --dry-run
+check '-C reads a relative --body-file from the caller cwd, not <path>' 2 "$rc"
+run_from "$tmp" -C "$work" --title 't: x' --body-file body.md --dry-run
+check 'and finds it there' 0 "$rc"
+run_from "$tmp/seed" -C "$tmp/plain" --title 't: x' --body-file "$tmp/body.md"
+check '-C to a directory outside any git work tree is a usage error' 2 "$rc"
+check 'and it says so' yes "$(has "$out" 'is not inside a git work tree')"
+run_from "$tmp/seed" -C "$tmp/no-such-dir" --title 't: x' --body-file "$tmp/body.md"
+check '-C to a missing directory is a usage error' 2 "$rc"
+run_from "$tmp/seed" -C "$tmp/origin.git" --title 't: x' --body-file "$tmp/body.md"
+check '-C to a bare repo (no work tree) is a usage error' 2 "$rc"
+run_from "$tmp/seed" --title 't: x' --body-file "$tmp/body.md" -C
+check '-C with no path is a usage error' 2 "$rc"
+run_from "$tmp/seed" -C '' --title 't: x' --body-file "$tmp/body.md"
+check '-C with an empty path is a usage error' 2 "$rc"
+check '-C usage errors run no gh' '' "$(cat "$GH_LOG")"
+run_from "$tmp/seed" --title 't: x' --body-file "$tmp/body.md"
+check 'without -C it still reads the cwd (main there is refused)' "2,yes" "$rc,$(has "$out" 'you are on main')"
 
 # --- refusals before gh -------------------------------------------------------
 (cd "$work" && git checkout -q main)
