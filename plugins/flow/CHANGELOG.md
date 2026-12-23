@@ -4,6 +4,13 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.108.1
+
+**Reinstall Flow to receive this change.**
+
+- When more than one workflow, or another app, reports Security's check on a pull request's head, Flow doesn't arm it, even when it's green (`security-check-ambiguous`). Re-runs of the same workflow count once. A person looks and merges it by hand.
+- The drain treats a red Security check (`land.securityCheck`, `pr-gates` by default) as waiting on Security. It no longer sends a worker to fix it as a failing build.
+
 ## 0.108.0
 
 **Reinstall Flow to receive this change.**

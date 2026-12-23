@@ -254,6 +254,8 @@ export interface PassSettings {
   reviewerModel: string | null;
   /** The review rubric's path (`review.rubric`). */
   rubric: string;
+  /** `land.securityCheck`: Security's check, which no worker is sent to fix. Absent: the label-era checks only. */
+  securityCheck?: string;
 }
 
 /** Everything one pass touches. The verb wires the real ones; tests inject fakes. */
@@ -773,13 +775,13 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
           pr: drain.pr.number,
         });
       }
-      // Security's checks are not CI being red (DOR-3756): a label, a hold or a
+      // Security's checks are not CI being red (DOR-3756): a sign-off, a hold or a
       // rerun clears them, and no commit does, so the worker isn't told.
       // The arm below still waits for them. A PR the queue dropped keeps every
       // red check, for the worker to read.
       if (ejection === null) {
         pr.failing = status.failing
-          .filter((check) => !isSecurityCheck(check))
+          .filter((check) => !isSecurityCheck(check, deps.settings.securityCheck))
           .map((check) => ({ name: check.name, url: check.url ?? '' }));
       }
     } else {
@@ -1258,7 +1260,10 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
           const securityRed = [
             ...new Set(
               status.failing
-                .filter((check) => isSecurityCheck(check) && check.superseded !== true)
+                .filter(
+                  (check) =>
+                    isSecurityCheck(check, deps.settings.securityCheck) && check.superseded !== true
+                )
                 .map((check) => check.name)
             ),
           ];

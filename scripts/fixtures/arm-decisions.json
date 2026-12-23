@@ -469,6 +469,20 @@
       "why": "Anything but success refuses."
     },
     {
+      "name": "Security's check reported by two sources",
+      "mutation": "(.securityCheck.state = \"ambiguous\")",
+      "gate": "ARM",
+      "guard": "REFUSE security-check-ambiguous",
+      "why": "Backstop B (Security, Dec 22): a second workflow or app reporting the same name may be a PR's own fake; no green counts then."
+    },
+    {
+      "name": "a moved head outranks two sources",
+      "mutation": "(.securityCheck.state = \"ambiguous\" | .headRefOid = \"2222222222222222222222222222222222222222\")",
+      "gate": "ARM",
+      "guard": "REFUSE head-moved",
+      "why": "The reviewed commit must be the head before the check is read at all."
+    },
+    {
       "name": "Security's check green on an older head only",
       "mutation": "(.securityCheck.headSha = \"2222222222222222222222222222222222222222\")",
       "gate": "ARM",

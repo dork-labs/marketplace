@@ -18,8 +18,9 @@ Flow looks for the newest check run with exactly that name on the PR's head comm
 - **It's still running.** Flow refuses with `security-check-pending`.
 - **It finished any other way** (failed, skipped, neutral, cancelled). Flow refuses with `security-check-failed`.
 - **Flow read it on another commit.** Flow refuses with `security-check-stale`.
+- **More than one workflow or app reports that name.** Flow refuses with `security-check-ambiguous`, even when it's green, because one of them may be a fake. Re-runs of the same workflow count once. Merge such a PR by hand after you look.
 
-Only check runs count, never commit statuses. These refusals clear on their own: once Security signs off and the check goes green, the drain's next pass arms the PR. On a drain run, your 👍 in DorkOS works the same way: it hands the arm to the drain, which asks again each pass.
+Only check runs count, never commit statuses. A red check is never handed to a worker to "fix CI". The other refusals clear on their own: once Security signs off and the check goes green, the drain's next pass arms the PR. On a drain run, your 👍 in DorkOS works the same way: it hands the arm to the drain, which asks again each pass.
 
 ## Name your own check
 
