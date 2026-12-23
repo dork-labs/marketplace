@@ -616,7 +616,10 @@ export function pickFromOrder(
     } else if (hasLabel(item, AGENT_NEEDS_INPUT)) {
       reasons.set(id, 'waits for a person (agent/needs-input)');
     } else if (!ready && hasLabel(item, AGENT_FROM_OUTSIDE)) {
-      reasons.set(id, 'from outside the team: a person, or the reviewer your repo names, readies it');
+      reasons.set(
+        id,
+        'from outside the team: a person, or the reviewer your repo names, readies it'
+      );
     } else if (!ready) {
       const missing = issue.readiness.ready ? [] : issue.readiness.reasons;
       makeReady = {

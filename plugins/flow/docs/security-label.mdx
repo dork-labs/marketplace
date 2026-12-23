@@ -48,6 +48,6 @@ In DorkOS's own repos, `pr-gates` passes on the cloud Security lens's verdict or
 
 Flow's check is a guard rail for its own arms, nothing more. The gate that holds for everyone is on GitHub: your required checks and rulesets. Make Security's check required there, so no one can merge around it.
 
-Security's check has to come from a GitHub Actions workflow. You can't point flow at a check an app reports. A PR can also change that workflow file, and then its own run reports whatever the PR's copy says. So require the workflow with a ruleset that runs the default branch's copy, or the check proves less than it seems to. Until then, flow never arms a PR that changes a workflow file or a local action (`workflow-changed`), or whose whole file list it can't read (`files-unreadable`): a person arms it after Security reads it.
+Security's check has to come from a GitHub Actions workflow. You can't point flow at a check an app reports. A PR can also change that workflow file, and then its own run reports whatever the PR's copy says. So require the workflow with a ruleset that runs the default branch's copy, or the check proves less than it seems to.
 
 The old settings `land.securityPaths.label`, `land.securityPaths.labelOn` and `land.headBoundGate` still load but do nothing.

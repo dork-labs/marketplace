@@ -537,7 +537,7 @@ export function decideArm(input: unknown, policy: ArmPolicy): ArmDecision {
   if (workflows.length > 0) {
     return refuse(
       'workflow-changed',
-      `it changes ${workflows.join(', ')}; flow never arms a PR that changes a workflow or a local action, so a person arms it after Security reads it`
+      `It changes ${workflows.join(', ')}. Flow never arms a PR that changes a workflow or a local action. A person arms it after Security reads it.`
     );
   }
   return decideSecurityCheck(facts, policy, reviewed);
