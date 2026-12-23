@@ -237,6 +237,18 @@ function uncommittedPlugins(repoRoot: string): string | undefined {
  */
 export function applyRelease(repoRoot: string, plan: ReleasePlan): void {
   if (plan.problems.length > 0) throw new Error('The release has problems; nothing was written.');
+  // Every file the release writes must be a plain file in the package, like the notes:
+  // writeFileSync follows a symlink. Checked for all of them before anything is written.
+  for (const release of plan.releases) {
+    for (const file of [
+      ...release.versionFiles,
+      ...(release.changelog ? [release.changelog] : []),
+    ]) {
+      if (!lstatSync(path.join(repoRoot, file)).isFile()) {
+        throw new Error(`${file} is a symlink or not a regular file; nothing was written.`);
+      }
+    }
+  }
   for (const release of plan.releases) {
     for (const file of release.versionFiles) {
       const abs = path.join(repoRoot, file);

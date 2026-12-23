@@ -171,6 +171,9 @@ that landed after the release was built, and it ships next time.
   directory, and a directory no entry lists is judged as `plugins/<dir>`.
 - A `plugin.json` or manifest at `head` that is not valid JSON fails, naming the file.
 - Both commits must be real commits; anything else fails before git sees it.
+- The release shape is checked per package, and only under `plugins/`. A change to
+  `.claude-plugin/marketplace.json` (an entry's `source`, say) is not part of it, so a
+  release pull request that also edits the catalog gets read for that by hand.
 
 CI runs it on every pull request (base against head), on every merge-queue run
 (the entry's base against the commit the queue built), and on every push to

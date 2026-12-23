@@ -422,13 +422,13 @@ describe('check:bump, parallel pull requests', () => {
     ] as const) {
       repo.git('checkout', '-q', '-B', `main-${first}`, base);
       expect(checkVersionBumps(repo.root, base, first === 'pr-1' ? pr1 : pr2)).toEqual([]);
-      repo.git('merge', '-q', '--squash', first);
+      repo.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--squash', first);
       const afterFirst = repo.commit(`squash ${first}`);
       // The pull request run: the second PR's head against main with the first in it.
       const secondHead = second === 'pr-1' ? pr1 : pr2;
       expect(checkVersionBumps(repo.root, afterFirst, secondHead)).toEqual([]);
       // The merge-queue run, and the push to main: the commit the queue built on that base.
-      repo.git('merge', '-q', '--squash', second);
+      repo.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--squash', second);
       const afterSecond = repo.commit(`squash ${second}`);
       expect(checkVersionBumps(repo.root, afterFirst, afterSecond)).toEqual([]);
       expect(

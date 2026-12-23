@@ -148,6 +148,20 @@ describe('planRelease', () => {
     });
   });
 
+  it('refuses to write through a symlinked CHANGELOG.md, and writes nothing', () => {
+    const root = demo();
+    writeFileSync(path.join(root, 'outside.md'), '# outside\n', 'utf8');
+    rmSync(path.join(root, 'plugins/demo/CHANGELOG.md'));
+    symlinkSync(path.join(root, 'outside.md'), path.join(root, 'plugins/demo/CHANGELOG.md'));
+    commitAll(root);
+    const plan = planRelease(root);
+    expect(() => applyRelease(root, plan)).toThrow(
+      'plugins/demo/CHANGELOG.md is a symlink or not a regular file; nothing was written.'
+    );
+    expect(read(root, 'outside.md')).toBe('# outside\n');
+    expect(read(root, 'plugins/demo/.claude-plugin/plugin.json')).toBe(PLUGIN);
+  });
+
   it('refuses a notes folder that is a symlink', () => {
     const root = demo();
     rmSync(path.join(root, NOTES), { recursive: true });
