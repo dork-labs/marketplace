@@ -2177,6 +2177,48 @@ describe('review fixes (DOR-2528 FIX-FIRST)', () => {
       })
     );
   });
+
+  // DOR-5203: only a person's approval may arm where the repo's own opener owns
+  // auto-merge. The reviewer agent's ship asks as itself and is refused, and
+  // nothing hands the arm to the drain.
+  it("a reviewer agent's approval never arms a PR the repo's opener owns", async () => {
+    dial({ dial: 'auto' });
+    writeRun({
+      stage: 'verify',
+      review: { tokenHash: 'h', sha: 'abc1234def', verdict: 'clean', reviewedSha: 'abc1234def' },
+      drain: drain({
+        phase: 'watching',
+        pushedSha: 'abc1234def',
+        verdict: 'clean',
+        reviewedSha: 'abc1234def',
+        pr: {
+          repo: 'acme/app',
+          number: 7,
+          url: 'https://github.com/acme/app/pull/7',
+          armed: false,
+          disarmedForReview: false,
+          openedBy: 'land.openCommand',
+          openerArmed: false,
+        },
+      }),
+    });
+    // The real guard's rule: on an opener repo, only `allow` goes on.
+    const guard = recordingGuard((request) =>
+      request.openerArm === 'allow'
+        ? { ok: true, preArm: [], merge: 'queue' }
+        : refusal('opener-owns-arm')
+    );
+    const result = await flow(['review', 'ACME-12', '--approve', '--by', 'reviewer-agent'], {
+      tracker: new FakeTracker({ team: ACME_TEAM, items: [started()] }),
+      forge: fakeForge({ head: 'abc1234def' }),
+      guard,
+    });
+    expect(result.code).toBe(EXIT.ok);
+    expect(guard.requests.map((r) => r.openerArm)).toEqual(['refuse']);
+    expect(result.forge.calls.some((call) => call.method === 'arm')).toBe(false);
+    expect(result.json).toMatchObject({ armed: false, armRefused: { reason: 'opener-owns-arm' } });
+    expect(stored().drain?.pr).toMatchObject({ armed: false, disarmedForReview: false });
+  });
 });
 
 describe('re-review fixes (DOR-2528)', () => {
