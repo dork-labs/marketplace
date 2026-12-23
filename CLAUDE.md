@@ -187,7 +187,9 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   keeps one. `skills and manifests` fails the PR otherwise.
 - **Open a PR with `scripts/open-pr.sh`**, never a bare `gh pr create`
   (`.claude/hooks/pr-create-guard.mjs` refuses that, and the REST and GraphQL creates):
-  `scripts/open-pr.sh --title "<type>(<scope>): <summary>" --body-file <file>`. Push the
+  `scripts/open-pr.sh -C <worktree> --title "<type>(<scope>): <summary>" --body-file <file>`.
+  `-C` reads the branch from that worktree, like `git -C`, so no `cd` is needed; give
+  `--body-file` an absolute path (a relative one is read from your current directory). Push the
   branch first; the script refuses a head that isn't pushed. It adds the provenance line,
   applies every label at creation and reads the PR back. Until main requires `not-held` and
   `pr-gates` (an organization ruleset pinned to main), it opens the PR without auto-merge,

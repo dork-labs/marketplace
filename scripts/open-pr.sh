@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # open-pr.sh — the one supported way to open a pull request in this repo.
 #
-#   scripts/open-pr.sh --title "<type>(<scope>): <summary>" --body-file <file>
+#   scripts/open-pr.sh [-C <worktree>] --title "<type>(<scope>): <summary>" --body-file <file>
 #                      [--draft] [--hold "<reason>"] [--extra-label <label>]...
 #                      [--p0 "<reason>"] [--dry-run]
+#
+#   -C <worktree> reads the branch from that work tree instead of the current
+#   directory, like `git -C`, so no `cd` is needed. --body-file is still read
+#   from where you run it; an absolute path always works.
 #
 #   Auto-merge goes on at open only once main requires not-held and pr-gates;
 #   until then the PR opens without it and the command to arm it is printed.
@@ -60,6 +64,10 @@
 # OPEN_PR_BASE (default origin/main), OPEN_PR_REMOTE (default origin),
 # OPEN_PR_NODE (the node that runs the provenance builder, default node).
 #
+# -C <path>: every git call runs as `git -C <path>`; <path> must be a directory
+# inside a git work tree (else exit 2). The provenance builder is found next to
+# this script, never through the current directory.
+#
 # Exit codes: 0 opened (or dry run); 1 refused by a rule or the cap; 2 usage;
 # 3 a gh call failed (the PR may exist: read the message).
 set -euo pipefail
@@ -77,9 +85,9 @@ GATE_LABELS_RE='^(security-.*|design-ok|qa-.*|needs-qa-gate)$'
 
 usage() { # $1 exit code: 0 for --help (stdout), 2 for a usage error (stderr)
   if [ "$1" = 0 ]; then
-    sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '3,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   else
-    sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+    sed -n '3,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   fi
   exit "$1"
 }
@@ -99,11 +107,13 @@ p0_given=0
 p0=""
 dry_run=0
 extra=()
+work_tree=.
 while [ $# -gt 0 ]; do
   case "$1" in
-    --title | --body-file | --hold | --extra-label | --p0)
+    -C | --title | --body-file | --hold | --extra-label | --p0)
       [ $# -ge 2 ] || die 2 "$1 needs a value"
       case "$1" in
+        -C) work_tree=$2 ;;
         --title) title=$2 ;;
         --body-file) body_file=$2 ;;
         --hold) hold_given=1 hold_reason=$2 ;;
@@ -118,6 +128,11 @@ while [ $# -gt 0 ]; do
     *) die 2 "unknown argument: $1 (see scripts/open-pr.sh --help)" ;;
   esac
 done
+
+[ -n "$work_tree" ] && [ -d "$work_tree" ] || die 2 "-C $work_tree is not a directory"
+[ "$(git -C "$work_tree" rev-parse --is-inside-work-tree 2>/dev/null)" = true ] ||
+  die 2 "-C $work_tree is not inside a git work tree"
+git() { command git -C "$work_tree" "$@"; }
 
 [ -n "${title//[[:space:]]/}" ] || die 2 "--title is required"
 [ -n "$body_file" ] || die 2 "--body-file is required"
