@@ -28,6 +28,15 @@
  *    they pass. A refusal leaves the PR open and unarmed and says why in
  *    `armRefused`; the drain asks the guard again. The verb still exits 0.
  *
+ * With `land.openCommand` on the default branch (DOR-5203), step 5 runs the
+ * repository's own opener instead of `gh pr create` (`land/open-command.ts`),
+ * step 4 is skipped (the opener keeps its own cap) and step 7 never runs: flow
+ * records whether the opener armed the PR and never arms it itself. The body
+ * is still signed in step 2; an opener keeps a signature the body already has.
+ * An opener that fails, or prints no PR address, is an error (exit 5); flow
+ * never falls back to opening the PR itself. When the default branch's config
+ * cannot be read, nothing opens.
+ *
  * @module @dorkos/flow/cli/pr
  */
 
@@ -41,6 +50,7 @@ import type { LandConfig } from '../config-schema.ts';
 import { securityPathsTouched } from '../land/arm-decision.ts';
 import { policyFor, refusalSticksToCommit } from '../land/arm-guard.ts';
 import { readBaseLand } from '../land/base-config.ts';
+import { openWithCommand } from '../land/open-command.ts';
 import { describeRoute, reviewRoute, type ReviewRoute } from '../land/review-route.ts';
 import { armRefusalFor, withArmRefusal } from '../flow-run.ts';
 import { openFlowStateFile } from '../flow-state-file.ts';
@@ -243,7 +253,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   } catch {
     throw new UsageError(`cannot read --body-file ${bodyFlag}`);
   }
-  const arm = wantsArm(ctx);
+  const wantArm = wantsArm(ctx);
 
   const drainRun = findDrainRun(
     openFlowStateFile(ctx.projectDir, { now: ctx.now }),
@@ -272,28 +282,49 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     );
   }
 
+  const base = await defaultBranch(ctx, worktree);
+  // land.openCommand, like the guard's checks, comes only from the committed
+  // config on the default branch (DOR-5203). Unread, flow cannot tell whether
+  // the repository opens PRs its own way, so it opens nothing.
+  const baseLand = await readBaseLand(ctx.runProcess, worktree, base);
+  if (!baseLand.ok) {
+    throw new PreconditionError(
+      `no new pull request for ${drainRun.identifier}: flow could not read its settings on ${base}, so it cannot tell how this repository opens pull requests (${baseLand.detail})`
+    );
+  }
+  const openCommand = baseLand.land.openCommand;
+
   // The open-PR cap (DOR-3341): at pr.maxOpen, only an urgent item opens a PR.
-  const gate = await prCapGate(ctx, { dir: worktree, identifier: drainRun.identifier, forge });
-  if (!gate.ok) {
-    throw new PreconditionError(`no new pull request for ${drainRun.identifier}: ${gate.detail}`);
+  // A repository with its own opener keeps its own cap.
+  if (openCommand === null) {
+    const gate = await prCapGate(ctx, { dir: worktree, identifier: drainRun.identifier, forge });
+    if (!gate.ok) {
+      throw new PreconditionError(`no new pull request for ${drainRun.identifier}: ${gate.detail}`);
+    }
   }
 
-  const base = await defaultBranch(ctx, worktree);
   const reviewers = reviewersFor(ctx);
-  // Which paths count as security paths comes from the base branch, like the guard's
-  // checks; read only when there is a security reviewer to route to.
-  const baseLand =
-    typeof reviewers !== 'string' && reviewers.security !== null
-      ? await readBaseLand(ctx.runProcess, worktree, base)
-      : null;
-  const created = await forge.createPr({
-    head: branch,
-    base,
-    title: title.trim(),
-    body: signedPrBody(ctx, body, drainRun.host),
-  });
+  const signed = signedPrBody(ctx, body, drainRun.host);
+  const created =
+    openCommand === null
+      ? await forge.createPr({ head: branch, base, title: title.trim(), body: signed })
+      : await openWithCommand(ctx.runProcess, {
+          template: openCommand,
+          worktree,
+          reviewedSha: head,
+          repo: forge.repo,
+          head: branch,
+          base,
+          title: title.trim(),
+          body: signed,
+        });
+  // The opener owns auto-merge: flow never arms a PR it opened (DOR-5203). It
+  // records whether the opener armed it; a status it cannot read records unarmed.
+  const arm = wantArm && openCommand === null;
+  const openerArmed =
+    openCommand === null ? false : await forge.prStatus(created.number).then((s) => s.armed, () => false);
   // Recorded before arming, so a failed arm never leaves an unrecorded PR.
-  await recordPr(ctx, drainRun, forge, created, false);
+  await recordPr(ctx, drainRun, forge, created, openerArmed);
   let mention: Mention | null = null;
   if (typeof reviewers === 'string') {
     ctx.warn(`flow opened ${created.url} but named no reviewer: ${reviewers}`);
@@ -303,13 +334,13 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       forge,
       created,
       reviewers,
-      baseLand?.ok ? baseLand.land : null,
+      baseLand.land,
       head,
       drainRun.host,
       arm
     );
   }
-  let armed = false;
+  let armed = openerArmed;
   let armRefused: { reason: string; detail: string } | null = null;
   if (arm) {
     // Recorded as waiting to arm first: if this command is stopped while the
@@ -345,7 +376,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       : mention.posted
         ? ` Asked ${mention.reviewer} to review it.`
         : ` Could not ask ${mention.reviewer} to review it: ${mention.error}.`;
-  const route = await routeFor(ctx, forge, created.number, baseLand?.ok ? baseLand.land : null);
+  const route = await routeFor(ctx, forge, created.number, baseLand.land);
   // A refused arm is not a failed `flow pr`: the PR is open and recorded, and
   // armRefused says why it is unarmed.
   return {
@@ -353,13 +384,18 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       ok: true,
       identifier,
       pr: { repo: forge.repo, number: created.number, url: created.url, armed },
+      openedBy: openCommand === null ? 'flow' : 'land.openCommand',
       base,
       head,
       mention,
       armRefused,
       route,
     },
-    text: `Opened ${created.url} for ${identifier} into ${base}${armed ? ', auto-merge armed' : ''}.${mentionText}${
+    text: `Opened ${created.url} for ${identifier} into ${base}${
+      openCommand === null
+        ? `${armed ? ', auto-merge armed' : ''}.`
+        : ` with this repository's own opener (land.openCommand). Auto-merge is up to the opener (${armed ? 'on' : 'off'}); flow does not arm it.`
+    }${mentionText}${
       armRefused === null ? '' : ` Did not arm it (${armRefused.reason}): ${armRefused.detail}.`
     } Review route: ${describeRoute(route)}.`,
   };

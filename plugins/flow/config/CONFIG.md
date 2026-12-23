@@ -314,13 +314,13 @@ by itself when one runs out, is not here: that is `handoff` in the machine's
 
 ## The `land` block
 
-`land` says what flow checks before it arms auto-merge on a pull request, and
-whom it names on a PR it opens. Flow reads the checks (`preArm`,
-`securityCheck`, `securityWorkflow` and `securityPaths`) **only from the committed `config.json` on the repository's
+`land` says what flow checks before it arms auto-merge on a pull request, how
+it opens one, and whom it names on a PR it opens. Flow reads the checks (`preArm`,
+`securityCheck`, `securityWorkflow` and `securityPaths`) and `openCommand` **only from the committed `config.json` on the repository's
 default branch**, as GitHub names it, fetched fresh from `origin`; never from the
 PR's branch, your working tree or `config.local.json`. A PR that changes them is
-still held to the default branch's version; its own takes effect once it
-merges. The two reviewer handles are account handles, so they go in
+still held to the default branch's version, and opened by the default branch's
+`openCommand`; its own takes effect once it merges. The two reviewer handles are account handles, so they go in
 `config.local.json` like every other handle; flow reads them from this
 machine's settings (`config.local.json` over `config.json`).
 
@@ -330,6 +330,7 @@ machine's settings (`config.local.json` over `config.json`).
     { "paths": ["apps/client/**"], "run": "bash scripts/ci/browser-tests.sh", "timeout": 20 },
     { "paths": ["apps/**"], "wait": "workflow", "workflow": "browser-shards.yml", "timeout": 45 }
   ],
+  "openCommand": ["scripts/open-pr.sh", "--title", "{title}", "--body-file", "{bodyFile}"],
   "securityCheck": "pr-gates",
   "securityWorkflow": ".github/workflows/pr-gates.yml",
   "securityPaths": {
@@ -352,6 +353,7 @@ and in `config.local.json`:
 | `preArm[].run` | command | The fallback for a repo without CI; prefer `wait: workflow` wherever there is CI. Runs in a fresh, clean checkout of the reviewed commit, made in a scratch repository that reads only your repository's objects (never the worker's worktree, its git config, attributes, filters or replace refs; removed afterwards). No shell: words split on spaces, quotes group them, and `; & \| < > $` or a backslash are refused. A minimal environment: a fixed PATH (node's own folder, then `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`; call anything else by its absolute path), TMPDIR, TZ, TERM, the locale, `CI=true` and an empty scratch HOME, no tokens. The checkout has no installed dependencies, so a command that needs them is a committed script that installs them; list it as a security path. A non-zero exit refuses to arm, with the output in the message. |
 | `preArm[].wait`, `.workflow` | `"workflow"`, a workflow file name | Dispatches `gh workflow run <workflow> --ref <pr-branch> -f sha=<reviewed commit> -f nonce=<random>` and waits for that one run. The workflow must take `sha` and `nonce` inputs, put the nonce in its `run-name`, and fail unless it checked out `sha`. |
 | `preArm[].timeout` | minutes 1–360, `30` | How long the check may take before flow refuses. |
+| `openCommand` | argv list, `null` | The repository's own pull request opener. Set: `flow pr` opens every PR through it and never runs `gh pr create`. See [Opening a PR the way the repo says](#opening-a-pr-the-way-the-repo-says). |
 | `securityCheck` | check name, `pr-gates` | The check run that carries Security's sign-off. Flow arms a PR only when the newest check run with exactly this name on the PR's current head finished with `success`. Check runs only, never commit statuses. A green run on an older head does not count, so after a push the check must pass again. Flow only reads it, and never re-runs or sets it. `docs/security-label.mdx` has the details. |
 | `securityWorkflow` | workflow file path, `.github/workflows/pr-gates.yml` | The workflow that reports `securityCheck`, as a path from the repository root: `.github/workflows/<file>.yml` or `.yaml`, no folders below it. Only a job of a GitHub Actions run of exactly this file counts, so a check an app reports can't be named here. The same check name from another workflow, or from another app, never counts; Flow prints one line for each such check run it skipped and journals them (`security.ignored`), without changing whether it arms. A path, not a workflow id or display name. Why to require it with a ruleset: `docs/security-label.mdx`, "What it proves". |
 | `securityPaths.globs`, `.pattern` | globs, `[]`; a regular expression, `null` | This repo's security paths, matched as written and also in any case like the built-ins (the pattern with the `i` and `u` flags, or just `i`; write it in plain ASCII). Package manifests, lockfiles and `.agents/flow/config.json` always count, in any case, and `.github/workflows/**` and `.github/actions/**` do too while any `wait: workflow` entry exists. They decide whom a new PR names (`securityPaths.reviewer`) and what VERIFY's adversarial review covers. They no longer decide an arm. |
@@ -360,6 +362,41 @@ and in `config.local.json`:
 | `headBoundGate` | `true` or `false` | Deprecated since 0.107.0, ignored. Security's check is always read at the current head. |
 | `securityPaths.reviewer` | handle, `null` | Who flow names on a new PR that touches a security path (by the default branch's list), that flow means to arm, or when it cannot tell. Set it in `config.local.json`. |
 | `reviewer` | handle, `null` | Who flow names on any other new PR. Set it in `config.local.json`. A handle is `user`, `@user` or `org/team`. |
+
+### Opening a PR the way the repo says
+
+Some repositories open every pull request with a script of their own, which
+applies labels, keeps its own limit on open PRs, signs the body and turns on
+auto-merge. `openCommand` names it, so flow uses it too:
+
+```jsonc
+"land": {
+  "openCommand": ["scripts/open-pr.sh", "--title", "{title}", "--body-file", "{bodyFile}", "--base", "{base}"]
+}
+```
+
+- **The command.** The first entry is a command name (`open-pr`) or a path from
+  the repository root (`scripts/open-pr.sh`): letters, digits and `. _ + - /`,
+  no leading `-` or `/`, no `..`. A path must be a committed file with no
+  change the reviewed commit doesn't have. Flow runs it with no shell, in the
+  item's worktree, for up to five minutes.
+- **Placeholders.** Any later entry may hold `{title}`, `{bodyFile}` (a file
+  holding the PR body), `{base}` (the default branch) and `{head}` (the work
+  branch), alone or inside a word (`--base={base}`). Any other brace is refused.
+- **The answer.** Flow takes the first address of a pull request on this
+  repository in the command's output (`https://github.com/<owner>/<name>/pull/<n>`).
+- **What flow leaves to it.** `flow pr` skips flow's own cap (`pr.maxOpen`) and
+  never arms the PR, whatever `--arm` or `drain.armAutoMerge` say; it records
+  whether the opener turned auto-merge on. `flow sweep` still arms cleared PRs
+  when `drain.armAutoMerge` is on, so leave that off if only the opener should arm. It still signs the body with its provenance
+  line before handing it over, because that line names the chat that did the
+  work, so an opener should keep a signature the body already has.
+- **When it fails.** A non-zero exit, a timeout or no PR address stops
+  `flow pr` with the command's output. Flow never opens the PR another way.
+  Fix the opener and run `flow pr` again; if the opener did open a PR, flow
+  finds it and records it.
+
+Unset (`null`), flow opens the PR itself with `gh pr create`, under `pr.maxOpen`.
 
 Before every arm (`flow pr --arm`, `flow sweep`, `flow review --approve` with
 `gates.review.mergeOnApproval`, and the drain's re-arm), flow refuses when:
@@ -424,7 +461,7 @@ Committed team policy. Every field has a default:
 
 | Field | Type, default | Meaning |
 | --- | --- | --- |
-| `maxOpen` | whole number, `8` | The most open pull requests the repository may have. At the cap, `flow pr` and `/flow:verify` open no new one unless the item is urgent (P0), and the refusal names the PRs holding the slots; `flow next` says `atPrCap` and picks only urgent work. |
+| `maxOpen` | whole number, `8` | The most open pull requests the repository may have. At the cap, `flow pr` and `/flow:verify` open no new one unless the item is urgent (P0), and the refusal names the PRs holding the slots; `flow next` says `atPrCap` and picks only urgent work. With `land.openCommand` set, `flow pr` leaves the cap to that opener. |
 | `staleDays` | whole number, `3` | An open PR older than this many days is stuck: `flow prs`, groom and triage ask its owner to ship it, split it or close it. |
 | `maxBehind` | whole number, `20` | An open PR more than this many commits behind its base is stuck the same way. |
 

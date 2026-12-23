@@ -8,7 +8,7 @@ description: The /flow engine's VERIFY stage — trace recent work for correctne
 `<flow-root>` is two folders above this file's `realpath`. `flow <verb>` means
 `node --experimental-strip-types "<flow-root>/scripts/flow.ts" <verb>`.
 
-VERIFY proves, with evidence, that the change does what the spec asked, then parks at
+VERIFY proves, with evidence, the change does what the spec asked, then parks at
 the review gate; it never declares the work done. Tracker writes
 (`attachEvidence`, `assignToHuman`, `comment`, `transition`) go through the adapter at
 `adapter.path`.
@@ -73,8 +73,8 @@ review-status line disclose each floor:
   `no rubric at <resolved path> — reviewing without one; run /flow:init to scaffold it`,
   and name the same resolved path in the evidence comment and review-status line.
 - **`review.adversarial` false:** skip this step and say so.
-- **No second agent:** review in a fresh context handed only the diff, the rubric and
-  the intent, and record that it ran degraded.
+- **No second agent:** review in a fresh context handed only the diff, rubric and
+  intent, and record it ran degraded.
 
 ## 5. Proof of completion
 
@@ -91,16 +91,18 @@ v1 attaches links. A missing capture is a reported gap; never fake proof.
 
 ## 6. Attach the evidence and open the PR
 
-Before a new PR, `flow prs --for <identifier>`; exit 5: open nothing, report why, stop.
+Before a new PR, `flow prs --for <identifier>`; exit 5: open nothing, say why, stop.
 Request its route's review steps (`docs/open-prs.mdx`). Every PR gets a fresh
 `security-review` helper; its findings stay private.
 
 `attachTo` (default `["pr", "tracker"]`) decides:
 
 - **`"pr"`:** the bundle (test summary, recording links, the linked item) in a PR
-  comment; open or update the PR from `templates/pr.md`, including its review-status
-  line (gate ran, skipped by config, or degraded, and which rubric).
-- **`"tracker"`:** `attachEvidence(item, evidence)` with a link to each artifact and the PR.
+  comment; the PR, new or updated, from `templates/pr.md` with its review-status line (gate ran,
+  skipped or degraded; which rubric). Open it the way the repo says
+  ([`land.openCommand`](../../config/CONFIG.md#opening-a-pr-the-way-the-repo-says) or
+  its docs); never run a raw PR-create command yourself.
+- **`"tracker"`:** `attachEvidence(item, evidence)` linking each artifact and the PR.
 
 A `"none"` capture: say so.
 
@@ -128,9 +130,8 @@ public-repository rules: cut the chat id to 8 characters and omit `host`.
 - No: `Refs <identifier>`, and the identifier nowhere the tracker treats as closing,
   the title first.
 - The branch name can close it too. After a partial PR merges, read the item's state;
-  if automation closed it, `transition` it back to the stage the remaining work is at
-  and say automation closed it. Recommend once that the adopter turn off branch-name
-  auto-close.
+  if automation closed it, `transition` it back to the remaining work's stage and say
+  so. Recommend once turning off branch-name auto-close.
 
 ## 7. Hand off to the review gate
 
