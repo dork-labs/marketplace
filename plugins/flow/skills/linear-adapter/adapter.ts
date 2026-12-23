@@ -31,7 +31,7 @@
  *   pulls core fields 150 at a time and the relation graph 40 at a time, then
  *   merges them by identifier.
  * - `issueUpdate`'s `labelIds` replaces the whole label set, so the set is
- *   computed from a read taken immediately before the write.
+ *   computed from a read taken immediately before the write, every page of it.
  *
  * Inside the tracker-confinement carve-out (`skills/linear-adapter/`), the one
  * place in the plugin a tracker string may live.
@@ -115,6 +115,8 @@ const DISPOSITIONS = ['ready', 'claimed', 'completed', 'needs-input'] as const;
 
 /** How many labels one read of an issue asks for. A full page may not be all of them. */
 const LABEL_PAGE = 100;
+/** How many label pages one item's write may read: 1000 labels, far past any real item. */
+export const LABEL_MAX_PAGES = 10;
 
 /** The fields every normalized issue needs, except its project and relations. */
 const ISSUE_FIELDS = `id identifier title description priority estimate dueDate createdAt updatedAt
@@ -273,11 +275,23 @@ export const INBOX_QUERY = `query FlowInbox($teamId: ID!, $since: DateTimeOrDura
 export const WRITE_READ_QUERY = `query FlowWriteRead($id: String!, $teamId: String!) {
   issue(id: $id) {
     id identifier team { id key } state { id type }
-    issueLabels: labels(first: 100) { nodes { id name parent { name } } }
+    issueLabels: labels(first: ${LABEL_PAGE}) { nodes { id name parent { name } } }
   }
   team(id: $teamId) {
     teamLabels: labels(first: 250) { nodes { id name isGroup parent { name } } }
     states(first: 100) { nodes { id name type position } }
+  }
+}`;
+
+/**
+ * Every label of one issue, paged. `applyWorkState` reads it when the
+ * write-read's label page came back full, which may not be all of them: the
+ * write replaces the whole set, so a short read would strip the rest.
+ */
+export const ISSUE_LABELS_QUERY = `query FlowIssueLabels($id: String!, $first: Int!, $after: String) {
+  issue(id: $id) {
+    id identifier team { id key }
+    pagedLabels: labels(first: $first, after: $after) { pageInfo { hasNextPage endCursor } nodes { id name parent { name } } }
   }
 }`;
 
@@ -615,6 +629,11 @@ interface WriteReadResponse {
     teamLabels?: RawPage<RawLabel> | null;
     states?: RawPage<{ id: string; name?: string; type: string; position: number }> | null;
   } | null;
+}
+
+/** What {@link ISSUE_LABELS_QUERY} returns. */
+interface IssueLabelsResponse {
+  issue?: (RawIssue & { pagedLabels?: RawPage<RawLabel> | null }) | null;
 }
 
 /** The configured team, resolved. */
@@ -1042,6 +1061,7 @@ export function readDocument(query: string): string {
     ITEM_WITH_COMMENTS_QUERY,
     INBOX_QUERY,
     WRITE_READ_QUERY,
+    ISSUE_LABELS_QUERY,
     COMMENT_TARGET_QUERY,
     CREATE_READ_QUERY,
     CREATE_PROJECT_QUERY,
@@ -1408,6 +1428,54 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       }
       throw error;
     }
+  }
+
+  /**
+   * Every label of one issue, read a page at a time until Linear says there
+   * are no more. Anything short of that is a failed read, never the set: the
+   * caller writes it back whole.
+   */
+  async function issueLabelsPaged(
+    issueId: string,
+    identifier: string,
+    own: Team
+  ): Promise<RawLabel[]> {
+    const labels: RawLabel[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < LABEL_MAX_PAGES; page += 1) {
+      const data: IssueLabelsResponse = await readOne<IssueLabelsResponse>(
+        ISSUE_LABELS_QUERY,
+        { id: issueId, first: LABEL_PAGE, after },
+        identifier
+      );
+      const issue = ownIssue(data.issue, identifier, own);
+      if (issue.identifier !== identifier) {
+        throw new TrackerError(
+          `Linear answered for ${issue.identifier}, not ${identifier}, so flow wrote nothing. Run it again.`
+        );
+      }
+      const connection = issue.pagedLabels;
+      if (
+        !Array.isArray(connection?.nodes) ||
+        typeof connection.pageInfo?.hasNextPage !== 'boolean'
+      ) {
+        throw new TrackerError(
+          `Linear did not give all of ${identifier}'s labels, so flow wrote nothing. Run it again.`
+        );
+      }
+      labels.push(...connection.nodes);
+      if (!connection.pageInfo.hasNextPage) return labels;
+      const cursor: string | null = connection.pageInfo.endCursor ?? null;
+      if (!cursor || cursor === after) {
+        throw new TrackerError(
+          `Linear said ${identifier} has more labels but gave no next page, so flow wrote nothing. Run it again.`
+        );
+      }
+      after = cursor;
+    }
+    throw new TrackerError(
+      `${identifier} has more than ${(LABEL_MAX_PAGES * LABEL_PAGE).toLocaleString('en-US')} labels, more than flow reads, so it wrote nothing. Remove some in Linear.`
+    );
   }
 
   /** Read one issue, refusing one that is missing or outside the team. */
@@ -1861,13 +1929,19 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       // connection is a failed read, never an empty set: written back as
       // labelIds it would strip every label. (Both label connections carry an
       // alias: Composio renames a field asked for twice to labels_1/labels_2.)
-      const issueLabels = issue.issueLabels?.nodes;
+      const firstLabels = issue.issueLabels?.nodes;
       const teamLabelNodes = data.team?.teamLabels?.nodes;
-      if (!Array.isArray(issueLabels) || !Array.isArray(teamLabelNodes)) {
+      if (!Array.isArray(firstLabels) || !Array.isArray(teamLabelNodes)) {
         throw new TrackerError(
-          `Linear's answer for ${issue.identifier} carried no label list; flow wrote nothing`
+          `Linear's answer for ${issue.identifier} had no label list, so flow wrote nothing. Run it again.`
         );
       }
+      // A full page may not be all of them (DOR-5759): read every page, so the
+      // write keeps the labels past the first.
+      const issueLabels =
+        firstLabels.length >= LABEL_PAGE
+          ? await issueLabelsPaged(issue.id, issue.identifier, { id: teamId, key })
+          : firstLabels;
       const current = new Map<string, string>();
       for (const label of issueLabels) current.set(namespacedLabel(label), label.id);
 

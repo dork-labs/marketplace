@@ -994,7 +994,9 @@ describe('applyWorkState', () => {
       adapter.applyWorkState(STALE_ITEM, { stateCategory: 'unstarted' })
     );
     expect(error).toBeInstanceOf(TrackerError);
-    expect((error as Error).message).toMatch(/no label list; flow wrote nothing/);
+    expect((error as Error).message).toMatch(
+      /^Linear's answer for DOR-2367 had no label list, so flow wrote nothing\. Run it again\.$/
+    );
     expect(calls.map((call) => call.operation)).toEqual(['FlowWriteRead']);
   });
 
@@ -1050,6 +1052,181 @@ describe('applyWorkState', () => {
       adapter.applyWorkState(STALE_ITEM, { agentLabel: 'agent/claimed' })
     );
     expect(error).toBeInstanceOf(TrackerError);
+  });
+
+  describe('on an item with more labels than one read returns (DOR-5759)', () => {
+    /** 130 labels: the item's type and agent label plus 128 of its own. */
+    const own = Array.from({ length: 128 }, (_, i) => ({
+      id: `lbl-own-${i}`,
+      name: `own-${i}`,
+      parent: null,
+    }));
+    const labels = [
+      ...own.slice(0, 60),
+      { id: labelId('type/task'), name: 'task', parent: { name: 'type' } },
+      { id: labelId('agent/ready'), name: 'ready', parent: { name: 'agent' } },
+      ...own.slice(60),
+    ];
+
+    /** The write-read gives the first page only, as Linear does at `first: 100`. */
+    const firstPage = (call: Call) => {
+      const envelope = replay(WRITE_READ, call) as {
+        data: { data: { issue: { state: unknown; issueLabels: { nodes: unknown[] } } } };
+      };
+      envelope.data.data.issue.state = { id: 'st-todo', type: 'unstarted' };
+      envelope.data.data.issue.issueLabels.nodes = labels.slice(0, 100);
+      return envelope;
+    };
+
+    /** One page's label connection: the page's labels, the next offset, and the cursor it was asked after. */
+    type LabelPage = (nodes: unknown[], next: number, after: unknown) => unknown;
+
+    /** The issue's labels, paged by cursor the way Linear pages a connection. */
+    const labelPage = (call: Call, page: LabelPage, issue: Record<string, unknown> = {}) => {
+      const start = call.variables.after === null ? 0 : Number(call.variables.after);
+      const size = Number(call.variables.first);
+      const next = start + size;
+      return okEnvelope({
+        issue: {
+          id: 'uuid-DOR-2367',
+          identifier: 'DOR-2367',
+          team: TEAM,
+          pagedLabels: page(labels.slice(start, next), next, call.variables.after),
+          ...issue,
+        },
+      });
+    };
+
+    it('reads every page of labels before writing, so none is lost', async () => {
+      // Purpose: labelIds replaces the whole set. Written from the first page
+      // alone, it would strip the 30 labels past it.
+      const { adapter, calls } = build((call) => {
+        if (call.operation === 'FlowWriteRead') return firstPage(call);
+        if (call.operation === 'FlowIssueLabels')
+          return labelPage(call, (nodes, next) => ({
+            pageInfo: { hasNextPage: next < labels.length, endCursor: String(next) },
+            nodes,
+          }));
+        return okEnvelope({ issueUpdate: { success: true } });
+      });
+      await adapter.applyWorkState(STALE_ITEM, { agentLabel: 'agent/claimed' });
+
+      // The paged read starts from the first label, not where the write-read stopped.
+      const pages = calls.filter((call) => call.operation === 'FlowIssueLabels');
+      expect(pages.map((call) => call.variables.after)).toEqual([null, '100']);
+      const write = calls.find((call) => call.operation === 'FlowApplyWorkState');
+      const written = (write?.variables.input as { labelIds: string[] }).labelIds;
+      const expected = [
+        ...labels.map((label) => label.id).filter((id) => id !== labelId('agent/ready')),
+        labelId('agent/claimed'),
+      ];
+      expect(written).toHaveLength(130);
+      expect([...written].sort()).toEqual([...expected].sort());
+    });
+
+    /** A page that says there is another, with a fresh cursor every time. */
+    const endless: LabelPage = (nodes, next) => ({
+      pageInfo: { hasNextPage: true, endCursor: String(next) },
+      nodes,
+    });
+
+    it.each<
+      [
+        string,
+        LabelPage,
+        Record<string, unknown>,
+        typeof TrackerError | typeof PreconditionError,
+        RegExp,
+        number,
+      ]
+    >([
+      [
+        'no page info',
+        (nodes) => ({ nodes }),
+        {},
+        TrackerError,
+        /^Linear did not give all of DOR-2367's labels, so flow wrote nothing\. Run it again\.$/,
+        1,
+      ],
+      [
+        'another page but no cursor',
+        (nodes) => ({ pageInfo: { hasNextPage: true }, nodes }),
+        {},
+        TrackerError,
+        /^Linear said DOR-2367 has more labels but gave no next page, so flow wrote nothing\. Run it again\.$/,
+        1,
+      ],
+      [
+        'another page with an empty cursor',
+        (nodes) => ({ pageInfo: { hasNextPage: true, endCursor: '' }, nodes }),
+        {},
+        TrackerError,
+        /^Linear said DOR-2367 has more labels but gave no next page, so flow wrote nothing\. Run it again\.$/,
+        1,
+      ],
+      [
+        'the cursor it was asked after',
+        (nodes, _next, after) => ({
+          pageInfo: { hasNextPage: true, endCursor: after ?? 'cursor-1' },
+          nodes,
+        }),
+        {},
+        TrackerError,
+        /^Linear said DOR-2367 has more labels but gave no next page, so flow wrote nothing\. Run it again\.$/,
+        2,
+      ],
+      [
+        'no label list',
+        () => null,
+        {},
+        TrackerError,
+        /^Linear did not give all of DOR-2367's labels, so flow wrote nothing\. Run it again\.$/,
+        1,
+      ],
+      [
+        'another item',
+        endless,
+        { id: 'uuid-DOR-9999', identifier: 'DOR-9999' },
+        TrackerError,
+        /^Linear answered for DOR-9999, not DOR-2367, so flow wrote nothing\. Run it again\.$/,
+        1,
+      ],
+      [
+        'an item of another team',
+        endless,
+        { team: { id: 'other-team', key: 'OTH' } },
+        PreconditionError,
+        /another Linear team/,
+        1,
+      ],
+      [
+        'another page, every time',
+        endless,
+        {},
+        TrackerError,
+        /^DOR-2367 has more than 1,000 labels, more than flow reads, so it wrote nothing\. Remove some in Linear\.$/,
+        linear.LABEL_MAX_PAGES,
+      ],
+    ])(
+      'writes nothing when the label pages carry %s',
+      async (_name, page, issue, kind, message, pages) => {
+        // Purpose: a label read that may be short, or is not this item's, is a
+        // failed read, never the set.
+        const { adapter, calls } = build((call) => {
+          if (call.operation === 'FlowWriteRead') return firstPage(call);
+          if (call.operation === 'FlowIssueLabels') return labelPage(call, page, issue);
+          return okEnvelope({ issueUpdate: { success: true } });
+        });
+        const error = await rejection(
+          adapter.applyWorkState(STALE_ITEM, { agentLabel: 'agent/claimed' })
+        );
+        expect(error).toBeInstanceOf(kind);
+        expect((error as Error).message).toMatch(message);
+        expect(calls.some((call) => call.operation === 'FlowApplyWorkState')).toBe(false);
+        // It stops at the page that gave it away, never later.
+        expect(calls.filter((call) => call.operation === 'FlowIssueLabels')).toHaveLength(pages);
+      }
+    );
   });
 
   it('reports a missing item as a precondition failure and writes nothing', async () => {
