@@ -1,0 +1,83 @@
+name: pr-gates
+
+# Fails while Security's sign-off is missing at the PR's head (DOR-5750, ported
+# from dork-labs/dorkos's pr-gates).
+#
+# Security's sign-off is a signed review marker or the cloud verdict: a PR comment
+# carrying Security's review marker for this repo, PR and head, whose SSH
+# signature verifies against main's ci/security/allowed_signers, or the cloud
+# Security lens's pass verdict: claude[bot]'s verdict comment for this exact
+# head, read by main's scripts/security-verdict-check.sh. The `security-verdict`
+# commit status (security-verdict.yml) is display only and is not read. The
+# `security-reviewed` label is printed as a note and is not a sign-off on its
+# own; adding it re-runs this check. A pull request from another repository
+# that changes workflows, scripts, packages, manifests or lockfiles needs the
+# signed review; the cloud verdict alone does not count for it. Dependabot PRs
+# get no cloud review (no secrets), so they wait for the signed review too.
+# scripts/pr-gates-check.sh has the rest.
+#
+# Why on the PR: once a PR turns on auto-merge when it opens, GitHub queues it as
+# soon as its required checks are green, so Security's sign-off must be a
+# required check, or a PR would merge before Security saw it. With `pr-gates`
+# required, auto-merge simply waits.
+#
+# Read-only token. It checks out main's copy of its two scripts and of the
+# allowed signers file (the queue's base on a merge group), never the PR's. No job-level
+# `if:` and no path filter: a required job that is skipped reports success. No
+# `concurrency:` group: a cancelled run is a cancelled check, and each run reads
+# the PR live. It starts on `pull_request`, never `pull_request_target`
+# (scripts/test-no-pull-request-target.sh says why).
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  pr-gates:
+    runs-on: ubuntu-latest
+    # About four paginated GitHub reads; a minute is generous.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.base_sha || github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/pr-gates-check.sh
+            scripts/security-verdict-check.sh
+            ci/security/allowed_signers
+          sparse-checkout-cone-mode: false
+
+      - name: Check Security's sign-off at the head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          # Main's copy, from the checkout above; with no key line, no signature counts.
+          ALLOWED_SIGNERS: ${{ github.workspace }}/ci/security/allowed_signers
+        run: |
+          if [ "$EVENT" = merge_group ]; then
+            # One merge group per queue entry; its ref names that entry's PR.
+            queue_ref='^refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-[0-9a-f]{40}$'
+            if [[ "$HEAD_REF" =~ $queue_ref ]]; then
+              pr=${BASH_REMATCH[1]}
+            else
+              echo "::error::pr-gates: not a merge-queue ref: $HEAD_REF"
+              exit 2
+            fi
+          else
+            pr=$PR_NUMBER
+          fi
+          bash scripts/pr-gates-check.sh run "$pr"

@@ -128,6 +128,28 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   those guards refuse rather than skip when node is missing, the worktree git wrapper and
   the security gate, plus `scripts/check-merge-wording.sh`, which fails on retired merge
   wording anywhere outside history (`scripts/merge-wording/allowlist.txt`).
+- `pr-gates.yml`, check **`pr-gates`** (not required yet). Security's gate, ported from
+  dorkos `contributing/ci.md` "Merging": it fails until Security has signed off at the PR's
+  head, with either a signed review marker that verifies against main's
+  `ci/security/allowed_signers`, or claude[bot]'s pass verdict comment for that exact head,
+  read by main's `scripts/security-verdict-check.sh` (the `security-verdict` status is
+  display only and never counts). Once the Claude GitHub App and the
+  `CLAUDE_CODE_OAUTH_TOKEN` secret are on the repo, it becomes required through an
+  **organization ruleset "Require workflows to pass" rule pinned to main's
+  `.github/workflows/pr-gates.yml`**, never as a named status check: a PR could add its own
+  job with that name. A pull request from
+  another repository that changes CI, scripts, agent config, the catalog, any package under
+  `plugins/`, a package manifest or a lockfile needs the signed review; the cloud verdict
+  alone does not count for it. Dependabot PRs get no secrets, so no cloud review, and also
+  wait for the signed review. A `security-reviewed` label is never a sign-off. It runs main's
+  copy of `scripts/pr-gates-check.sh` (fixtures: `scripts/test-pr-gates-check.sh`).
+- `claude-code-review.yml` and `security-verdict.yml`, the cloud Security lens. The review
+  reads same-repository, non-draft PRs against main's `ci/security/review-lens.md` and can
+  post one thing, a pass or fail verdict for the head, through main's `scripts/review-gh.sh`.
+  `security-verdict.yml` (main's copy, on `workflow_run`) mirrors that comment as the
+  display-only `security-verdict` status and re-runs `pr-gates` after a pass. A PR that edits
+  `claude-code-review.yml` gets no review (the action refuses), so it waits for the signed
+  review. Needs the Claude GitHub App and the `CLAUDE_CODE_OAUTH_TOKEN` secret.
 - `security-gate.yml`, checks **`security-gate`** and **`security-review`** (advisory, not
   required). They still run, but nothing waits on them: a red one never holds a PR and
   needs no label, and PRs merge on the three required checks above. This follows dorkos

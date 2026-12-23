@@ -21,6 +21,15 @@ name: scripts
 #   those fixtures from the base commit, so this step is the one that tests a
 #   change to the gate itself) and Security's path list: which changes need
 #   Security's approval, and which docs and tests don't.
+# - test-pr-gates-check.sh pins pr-gates' decision: Security's signed review
+#   marker or claude[bot]'s cloud verdict comment at the exact head (never the
+#   display-only `security-verdict` status), and the outside
+#   contributions only a signed review clears. pr-gates.yml runs main's copy,
+#   so this step is the one that tests a change to it.
+# - test-review-gh.sh, test-security-verdict-check.sh and
+#   test-required-workflow-runs.sh pin the cloud Security lens: the only verdict
+#   the reviewer can post, how security-verdict.yml reads it back, and which
+#   pr-gates runs it re-runs after a pass.
 # - check-merge-wording.sh fails on retired merge wording outside history (its
 #   header lists the words), so an agent never reads an old merge rule as a
 #   live one; its fixtures, test-check-merge-wording.sh, prove it can fail.
@@ -105,6 +114,22 @@ jobs:
       - name: Security gate
         if: ${{ !cancelled() }}
         run: node --test .github/scripts/security-*.test.mjs
+
+      - name: Security sign-off check (pr-gates)
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-pr-gates-check.sh
+
+      - name: Security reviewer helper and its workflow
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-review-gh.sh
+
+      - name: Security verdict check
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-security-verdict-check.sh
+
+      - name: pr-gates re-run picker
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-required-workflow-runs.sh
 
       - name: Merge wording check fixtures
         if: ${{ !cancelled() }}
