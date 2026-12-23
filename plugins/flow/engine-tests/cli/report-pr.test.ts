@@ -12,7 +12,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { realProcessRunner, type ProcessRunner } from '../../scripts/cli/context.ts';
+import type { ParsedArgs } from '../../scripts/cli/args.ts';
+import {
+  createVerbContext,
+  realProcessRunner,
+  type ProcessRunner,
+} from '../../scripts/cli/context.ts';
 import type { DrainState } from '../../scripts/drain/state.ts';
 import { EXIT } from '../../scripts/errors.ts';
 import type { FlowRun } from '../../scripts/flow-run.ts';
@@ -22,6 +27,9 @@ import type { CreatePrInput, Forge, ForgePr, ForgeTarget } from '../../scripts/f
 import { FakeTracker } from '../../scripts/tracker/fake.ts';
 import { recordingGuard, refusal, type RecordingGuard } from '../fixtures/land/recording-guard.ts';
 import { ACME_TEAM, AGENT_USER, item, makeProject, type WriteProject } from './write-harness.ts';
+
+/** The plugin folder. */
+const FLOW_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 const TOKEN = '0123456789abcdef0123456789abcdef';
 const TOKEN_HASH = createHash('sha256').update(TOKEN).digest('hex');
@@ -796,6 +804,52 @@ describe('flow pr', () => {
     expect(r.code).toBe(0);
     expect(r.forge.calls.some((c) => c.method === 'arm')).toBe(false);
     expect(r.json.armRefused).toMatchObject({ reason: 'forge-unreadable' });
+  });
+
+  // The real guard (no guard injected) also refuses on this machine's
+  // settings, before it reads the forge: a misspelled merge-on-approval key,
+  // or a config.local.json that is not JSON. `flow pr` refuses those before
+  // it opens, so the guard is driven here directly.
+  it.each([
+    [
+      'a misspelled gates.review key',
+      JSON.stringify({ gates: { review: { mergeOnAprovl: false } } }),
+      'gates.review.mergeOnAprovl',
+    ],
+    ['a config.local.json that is not JSON', '{ nope', 'config.local.json'],
+  ])('the real guard refuses %s, and nothing arms', async (_why, local, named) => {
+    writeFileSync(path.join(project.dir, '.agents', 'flow', 'config.local.json'), local);
+    const calls: string[] = [];
+    const forge = new Proxy({} as Forge, {
+      get: (_target, method) => () => {
+        calls.push(String(method));
+        throw new Error('the forge must not be read');
+      },
+    });
+    const ctx = createVerbContext(
+      { verb: 'pr', positionals: [], flags: {}, json: true } as unknown as ParsedArgs,
+      {
+        env: {},
+        cwd: project.dir,
+        now: () => new Date('2026-09-26T12:00:00.000Z'),
+        stdout: { write: () => undefined },
+        stderr: { write: () => undefined },
+        createAdapter: async () => new FakeTracker({ team: ACME_TEAM, items: [] }).adapter,
+        runProcess: runner,
+      },
+      FLOW_ROOT,
+      () => undefined
+    );
+    const armRefused = await ctx.armGuard({
+      forge,
+      pr: 7,
+      reviewedSha: head,
+      worktree: project.dir,
+    });
+    expect(armRefused).toMatchObject({ ok: false, reason: 'config-unreadable' });
+    expect(!armRefused.ok && armRefused.detail).toContain(named);
+    expect(calls).toEqual([]);
+    expect(calls.includes('arm')).toBe(false);
   });
 
   describe('naming the reviewer', () => {

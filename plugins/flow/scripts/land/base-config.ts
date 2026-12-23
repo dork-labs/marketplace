@@ -19,7 +19,7 @@
  * @module @dorkos/flow/land/base-config
  */
 
-import { LandSchema, type LandConfig } from '../config-schema.ts';
+import { FlowConfigSchema, LandSchema, type LandConfig } from '../config-schema.ts';
 import { CONFIG_FILE, PROJECT_CONFIG_DIR } from '../config-names.ts';
 import type { ProcessRunner } from '../cli/context.ts';
 import { isBranchName, isFullSha } from './validate.ts';
@@ -128,7 +128,13 @@ export async function readBaseLand(
       detail: `land in ${where} is invalid: ${issue ? `${['land', ...issue.path].join('.')}: ${issue.message}` : 'unknown error'}`,
     };
   }
-  const unknown = unknownKeysRefusal(dropped);
+  // A top-level key this flow does not know may be a misspelled block name
+  // (`lnad`), which would leave the whole block at its defaults. `secrets` is
+  // known to the loader, which splits it off before parsing.
+  const topLevel = Object.keys(config ?? {}).filter(
+    (key) => key !== 'secrets' && !Object.hasOwn(FlowConfigSchema.shape, key)
+  );
+  const unknown = unknownKeysRefusal([...topLevel, ...dropped]);
   if (unknown !== null) return { ok: false, detail: `land in ${where}: ${unknown}` };
   return { ok: true, land: parsed.data, baseSha, committed: true };
 }

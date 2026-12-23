@@ -166,15 +166,51 @@ export function stopsTheLoad(key: string): boolean {
 export const SAFETY_BLOCKS = ['land', 'pr', 'gates.review', 'review'] as const;
 
 /**
- * The dropped keys under {@link SAFETY_BLOCKS}.
+ * The dropped keys inside any of `blocks`.
  *
  * @param dropped - Dotted paths, as {@link parseDroppingUnknownKeys} names them.
- * @returns Those inside a safety block, in order.
+ * @param blocks - Dotted block paths.
+ * @returns Those inside one of the blocks, in order.
+ */
+export function unknownKeysUnder(dropped: readonly string[], blocks: readonly string[]): string[] {
+  return dropped.filter((key) =>
+    blocks.some((block) => key === block || key.startsWith(`${block}.`))
+  );
+}
+
+/**
+ * The dropped keys that stop an arm or an open: those under
+ * {@link SAFETY_BLOCKS}, and any top-level key but a `//` note, because a
+ * misspelled block name (`lnad`, `reveiw`) drops the whole block.
+ *
+ * @param dropped - Dotted paths, as {@link parseDroppingUnknownKeys} names them.
+ * @returns Those keys, in order.
  */
 export function unknownSafetyKeys(dropped: readonly string[]): string[] {
-  return dropped.filter((key) =>
-    SAFETY_BLOCKS.some((block) => key === block || key.startsWith(`${block}.`))
+  return dropped.filter(
+    (key) =>
+      (!key.includes('.') && key !== '//') || unknownKeysUnder([key], SAFETY_BLOCKS).length > 0
   );
+}
+
+/**
+ * The blocks `flow intake` reads its sources from. Their entries were strict
+ * before unknown keys were dropped; a misspelled `labels` would now read every
+ * open issue, so intake refuses on one ({@link unknownIntakeRefusal}).
+ */
+export const INTAKE_BLOCKS = ['intake', 'connection.intake'] as const;
+
+/**
+ * The refusal for `flow intake` when its blocks hold keys this flow does not
+ * know, or `null` when they do not.
+ *
+ * @param dropped - Dotted paths of every dropped key.
+ * @returns One sentence naming the keys, or `null`.
+ */
+export function unknownIntakeRefusal(dropped: readonly string[]): string | null {
+  const keys = unknownKeysUnder(dropped, INTAKE_BLOCKS);
+  if (keys.length === 0) return null;
+  return `this flow does not know ${keys.join(', ')}, so it won't read intake. Update flow, or fix the name if it's misspelled.`;
 }
 
 /**

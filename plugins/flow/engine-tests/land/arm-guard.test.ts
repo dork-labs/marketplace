@@ -646,6 +646,28 @@ describe('the land config the guard obeys', () => {
     );
   });
 
+  // A misspelled block name drops the whole block, so on main any top-level
+  // key this flow does not know refuses too (but a // note never does).
+  it.each(['lnad', 'prr', 'reveiw'])('a top-level %s on main refuses', async (key) => {
+    git(repo, 'checkout', '-q', 'main');
+    commitFile(
+      '.agents/flow/config.json',
+      JSON.stringify({ '//': 'a note', [key]: { preArm: [] } }),
+      'main config'
+    );
+    git(repo, 'push', '-q', 'origin', 'main');
+    git(repo, 'checkout', '-q', 'feature');
+    git(repo, 'rebase', '-q', 'main');
+    head = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'push', '-q', '-f', 'origin', 'feature');
+    const result = await guard(fakeForge().forge);
+    expect(result).toMatchObject({ ok: false, reason: 'config-unreadable' });
+    expect(!result.ok && result.detail).toContain(
+      `this flow does not know ${key}, so it won't arm or open a PR.`
+    );
+    expect(!result.ok && result.detail).not.toContain('//');
+  });
+
   it('an invalid land value on main still refuses beside an unknown key', async () => {
     baseLand({ someFutureKey: true, securityCheck: '  ' });
     const result = await guard(fakeForge().forge);

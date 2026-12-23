@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { EXIT } from '../../scripts/errors.ts';
 import { main, type MainDeps } from '../../scripts/flow.ts';
 import {
   issueListArgs,
@@ -90,12 +91,13 @@ type Answer = { code: number; stdout?: string; stderr?: string };
 async function flow(argv: string[], at: string, answer: Answer = { code: 0, stdout: '[]' }) {
   const calls: Call[] = [];
   let stdout = '';
+  let stderr = '';
   const deps: MainDeps = {
     env: {},
     cwd: project,
     now: () => new Date(at),
     stdout: { write: (chunk: string) => (stdout += chunk) },
-    stderr: { write: () => undefined },
+    stderr: { write: (chunk: string) => (stderr += chunk) },
     createAdapter: async () =>
       new FakeTracker({ team: { key: 'FAKE', id: 'team-1' }, items: [] }).adapter,
     runProcess: async (cmd, args) => {
@@ -106,7 +108,7 @@ async function flow(argv: string[], at: string, answer: Answer = { code: 0, stdo
   };
   const code = await main(argv, deps);
   const ghCalls = calls.filter((c) => c.cmd === 'gh');
-  return { code, stdout, calls, ghCalls };
+  return { code, stdout, stderr, calls, ghCalls };
 }
 
 /** The `--search` value of a recorded gh call. */
@@ -274,6 +276,26 @@ describe('flow intake', () => {
     config({ tracker: 'fake', intake: { sources: [{ kind: 'github', repo: 'x; id' }] } });
     const run = await flow(['intake', '--json'], T1);
     expect(run.code).not.toBe(0);
+    expect(run.calls).toEqual([]);
+    expect(existsSync(marksFile())).toBe(false);
+  });
+
+  // intake.sources entries used to refuse a key they did not know; dropped, a
+  // misspelled `labels` would read every open issue, so intake refuses instead.
+  it.each([
+    [
+      'a misspelled labels',
+      { sources: [{ kind: 'github', repo: 'acme/app', lables: ['bug'] }] },
+      'intake.sources.0.lables',
+    ],
+    ['a key beside sources', { sorces: [] }, 'intake.sorces'],
+  ])('%s in intake reads nothing and names the key', async (_why, intake, key) => {
+    config({ tracker: 'fake', intake });
+    const run = await flow(['intake', '--json'], T1);
+    expect(run.code).toBe(EXIT.precondition);
+    expect(run.stderr).toContain(
+      `this flow does not know ${key}, so it won't read intake. Update flow, or fix the name if it's misspelled.`
+    );
     expect(run.calls).toEqual([]);
     expect(existsSync(marksFile())).toBe(false);
   });

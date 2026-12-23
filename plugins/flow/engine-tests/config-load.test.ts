@@ -329,7 +329,7 @@ describe('unknown keys where they guard an arm or an open', () => {
     }
   );
 
-  it.each(['dispatch.someFutureKey', 'gates.planApprovl', 'landing', 'reviewers'])(
+  it.each(['dispatch.someFutureKey', 'gates.planApprovl', 'dispatch.landing', 'order.reviewers'])(
     'say nothing about %s',
     (key) => {
       expect(unknownKeysRefusal([key])).toBeNull();
@@ -393,5 +393,65 @@ describe('unknown keys beside a setting that fails closed', () => {
     expect(warnings).toContain(
       'flow does not know "selfImprovement.journal.someFutureKey" and ignored it'
     );
+  });
+});
+
+describe('a misspelled block name on the way to a setting that fails closed', () => {
+  // A typo in a block's own name drops the whole block, and with it every
+  // stricter value inside, so the parent of each fail-closed setting stops too.
+  it.each([
+    ['gates.revew', { gates: { revew: { mergeOnApproval: false } } }],
+    ['involvement.calibraton', { involvement: { calibraton: { proceedSilentlyWhen: [] } } }],
+    ['autonomy.wipCap.globl', { autonomy: { wipCap: { globl: 1 } } }],
+    ['drain.someFutureKey', { drain: { someFutureKey: true } }],
+    ['selfImprovement.selftst', { selfImprovement: { selftst: { liveBudgetUsd: 0.5 } } }],
+    [
+      'selfImprovement.selftest.someFutureKey',
+      { selfImprovement: { selftest: { someFutureKey: 1 } } },
+    ],
+  ])('stop the load on %s', (key, value) => {
+    writeCommitted(value);
+    const error = thrown(() => loadConfig(roots(), {}));
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).message).toContain(`  ${key}: flow does not know this setting`);
+  });
+
+  it.each(['lnad', 'prr', 'reveiw'])('only warn on a top-level %s at load', (key) => {
+    writeCommitted({ [key]: { anything: true } });
+    const { warnings, ignoredKeys } = loadConfig(roots(), {});
+    expect(warnings).toContain(`flow does not know "${key}" and ignored it`);
+    expect(unknownKeysRefusal(ignoredKeys)).toBe(
+      `this flow does not know ${key}, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled.`
+    );
+  });
+
+  it('never refuse an arm on a top-level // note', () => {
+    expect(unknownKeysRefusal(['//'])).toBeNull();
+  });
+});
+
+describe('a preArm entry that mixes the two kinds', () => {
+  // Zod takes the only branch that does not abort: with no `wait`, the
+  // workflow branch aborts, so the entry is a run check and `workflow` is
+  // dropped (and, being in land, refuses the arm and the open).
+  it('read a run entry with a stray workflow as a run check, warning', () => {
+    writeCommitted({
+      land: { preArm: [{ paths: ['src/**'], run: 'npm test', workflow: 'x.yml' }] },
+    });
+    const { config, warnings, ignoredKeys } = loadConfig(roots(), {});
+    expect(config.land.preArm).toEqual([{ paths: ['src/**'], run: 'npm test', timeout: 30 }]);
+    expect(warnings).toContain('flow does not know "land.preArm.0.workflow" and ignored it');
+    expect(unknownKeysRefusal(ignoredKeys)).not.toBeNull();
+  });
+
+  it('refuse an entry that is whole as both kinds, dropping nothing', () => {
+    writeCommitted({
+      land: {
+        preArm: [{ paths: ['src/**'], run: 'npm test', wait: 'workflow', workflow: 'x.yml' }],
+      },
+    });
+    const error = thrown(() => loadConfig(roots(), {}));
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).message).toContain('land.preArm.0');
   });
 });
