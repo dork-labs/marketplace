@@ -5,10 +5,15 @@
 #                      [--draft] [--hold "<reason>"] [--extra-label <label>]...
 #                      [--p0 "<reason>"] [--dry-run]
 #
+#   Auto-merge goes on at open only once main requires not-held and pr-gates;
+#   until then the PR opens without it and the command to arm it is printed.
+#
 # WHY THIS IS CODE AND NOT PROSE
 #
-# A PR here turns on auto-merge, pinned to its head, the moment it opens, and
-# after that nobody has to watch it (CLAUDE.md "Landing changes"). A step that
+# Once main requires `not-held` and `pr-gates`, a PR here turns on auto-merge,
+# pinned to its head, the moment it opens, and after that nobody has to watch
+# it (CLAUDE.md "Landing changes"). Until then it opens without auto-merge and
+# prints the command to arm it by hand. A step that
 # lives in prose gets skipped, and a PR opened with a raw `gh pr create` sits
 # open with nobody watching it. So the rules live here, once, pinned by
 # scripts/test-open-pr.sh, and a raw `gh pr create` is refused in Claude Code
@@ -33,10 +38,13 @@
 #   6. Auto-merge: `gh pr merge <url> --auto --squash --match-head-commit
 #      <head>`, so the PR merges once every required check is green and only
 #      at the commit that was opened. Never for a draft (open one when you only
-#      want CI feedback) or a PR opened with `--hold`. It reads main's rules
-#      first: when they do not require `not-held` (a status check or the
-#      not-held.yml workflow), or cannot be read, auto-merge still goes on and
-#      one warning says a hold label will not stop the PR, and how to.
+#      want CI feedback) or a PR opened with `--hold`. And only once main's
+#      rules require both AUTO_MERGE_GATES, `not-held` and `pr-gates` (each as
+#      a required status check, or a workflows rule naming its .github/
+#      workflows/<gate>.yml): until then a hold label or a failed gate would
+#      not stop a merge. When either is not required, or the rules cannot be
+#      read, the PR opens without auto-merge, the missing gates are named, and
+#      the exact command to arm it by hand is printed; that is still exit 0.
 #   Then it prints the PR URL, the head SHA, the labels GitHub reports, the
 #   provenance line it appended, and whether auto-merge is on.
 #
@@ -69,9 +77,9 @@ GATE_LABELS_RE='^(security-.*|design-ok|qa-.*|needs-qa-gate)$'
 
 usage() { # $1 exit code: 0 for --help (stdout), 2 for a usage error (stderr)
   if [ "$1" = 0 ]; then
-    sed -n '3,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   else
-    sed -n '3,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+    sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   fi
   exit "$1"
 }
@@ -235,6 +243,8 @@ create=("$GH" pr create -R "$REPO" --base main --head "$branch" --title "$title"
 for label in ${labels[@]+"${labels[@]}"}; do create+=(--label "$label"); done
 
 turn_on="gh pr merge <url> --auto --squash --match-head-commit $head_sha"
+# The checks main must require before a PR here may arm itself at open.
+AUTO_MERGE_GATES=(not-held pr-gates)
 auto_merge=0
 if [ "$draft" = 1 ]; then
   auto_why="off: a draft (whoever marks it ready turns it on: $turn_on)"
@@ -254,7 +264,11 @@ if [ "$dry_run" = 1 ]; then
   echo "would run: $(printf '%q ' "${create[@]}")"
   [ "$hold_given" = 1 ] && echo "would run: $(printf '%q ' "$GH" pr comment "<new PR>" --body "hold: $hold_reason")"
   echo "auto-merge: $auto_why"
-  [ "$auto_merge" = 1 ] && echo "would run: $(printf '%q ' "$GH" pr merge "<new PR>" --auto --squash --match-head-commit "$head_sha")"
+  if [ "$auto_merge" = 1 ]; then
+    echo "would run: $(printf '%q ' "$GH" api "repos/$REPO/rules/branches/main")"
+    echo "  and, only if main requires ${AUTO_MERGE_GATES[*]}:"
+    echo "would run: $(printf '%q ' "$GH" pr merge "<new PR>" --auto --squash --match-head-commit "$head_sha")"
+  fi
   exit 0
 fi
 
@@ -288,20 +302,28 @@ done
 [ "$gh_head" = "$head_sha" ] || die 3 "opened $url at $gh_head, not the local HEAD $head_sha"
 
 # --- 6. Auto-merge. ---------------------------------------------------------------
+# Armed only once main's rules require every gate in AUTO_MERGE_GATES, the way
+# dork-labs/dorkos's open-pr.sh does: until then a hold label or a failed gate
+# would not stop an auto-merging PR. A gate counts as required as a status
+# check context or through a workflows rule naming its workflow file. A rules
+# read that fails or is not JSON counts as nothing required.
 if [ "$auto_merge" = 1 ]; then
-  # A hold label stops an auto-merging PR only once main's rules require the
-  # not-held check. Auto-merge goes on either way; when the rules do not
-  # require it, or cannot be read, one line says how to stop the PR instead.
   rules=$("$GH" api "repos/$REPO/rules/branches/main" 2>/dev/null) || rules=""
-  enforced=$(jq -r '
-    [.[]? | select(
-      (.type == "required_status_checks" and any(.parameters.required_status_checks[]?; .context == "not-held")) or
-      (.type == "workflows" and any(.parameters.workflows[]?; .path == ".github/workflows/not-held.yml"))
-    )] | length > 0' <<<"$rules" 2>/dev/null) || enforced=false
-  "$GH" pr merge "$url" --auto --squash --match-head-commit "$head_sha" >/dev/null ||
-    die 3 "opened $url, but could not turn on auto-merge. Turn it on: gh pr merge $url --auto --squash --match-head-commit $head_sha (never merge it directly)"
-  if [ "$enforced" != true ]; then
-    echo "open-pr: warning: a hold label won't stop this PR until not-held is required on main; to stop it, turn auto-merge off (gh pr merge --disable-auto ${url##*/})" >&2
+  absent=""
+  for gate in "${AUTO_MERGE_GATES[@]}"; do
+    required=$(jq -r --arg g "$gate" '
+      [.[]? | select(
+        (.type == "required_status_checks" and any(.parameters.required_status_checks[]?; .context == $g)) or
+        (.type == "workflows" and any(.parameters.workflows[]?; .path == ".github/workflows/\($g).yml"))
+      )] | length > 0' <<<"$rules" 2>/dev/null) || required=false
+    [ "$required" = true ] || absent="$absent $gate"
+  done
+  if [ -n "$absent" ]; then
+    auto_why="off: main does not require$absent yet, so a hold label or a failed gate would not stop a merge"
+    echo "open-pr: auto-merge is off: main does not require$absent yet. Arm it by hand once it should merge: gh pr merge ${url##*/} -R $REPO --auto --squash --match-head-commit $head_sha" >&2
+  else
+    "$GH" pr merge "$url" --auto --squash --match-head-commit "$head_sha" >/dev/null ||
+      die 3 "opened $url, but could not turn on auto-merge. Turn it on: gh pr merge $url --auto --squash --match-head-commit $head_sha (never merge it directly)"
   fi
 fi
 echo "auto-merge: $auto_why"

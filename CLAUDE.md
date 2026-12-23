@@ -189,17 +189,25 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   (`.claude/hooks/pr-create-guard.mjs` refuses that, and the REST and GraphQL creates):
   `scripts/open-pr.sh --title "<type>(<scope>): <summary>" --body-file <file>`. Push the
   branch first; the script refuses a head that isn't pushed. It adds the provenance line,
-  applies every label at creation, reads the PR back, and turns on auto-merge pinned to the
-  head, so the PR joins the queue and merges by itself once the required checks pass.
+  applies every label at creation and reads the PR back. Until main requires `not-held` and
+  `pr-gates` (an organization ruleset pinned to main), it opens the PR without auto-merge,
+  names the gate that isn't required yet, and prints the command to arm it by hand
+  (`gh pr merge <n> -R dork-labs/marketplace --auto --squash --match-head-commit <head sha>`).
+  After that, it turns on auto-merge at open, pinned to the head, so the PR joins the queue
+  and merges by itself once the required checks pass.
   `--draft` and `--hold "<reason>"` open it without auto-merge; `--hold` also posts the
   `hold:` comment. `scripts/open-pr.sh --help` has the rest (fixtures:
   `scripts/test-open-pr.sh`). A conflicting PR gets no CI at all, so merge `main` into the
   branch before you expect any.
 - **`hold`, `do-not-merge`, `wip` and `blocked` stop a PR.** The `not-held` check fails while
-  any of them is on it, on the PR and in the queue. A hold always carries a reason: a comment
+  any of them is on it, on the PR and in the queue, but it stops a merge only once main
+  requires it. Until main requires `not-held` and `pr-gates` (an organization ruleset pinned
+  to main), `scripts/open-pr.sh` opens every PR without auto-merge and prints the command to
+  arm it by hand; after, it arms at open. A hold always carries a reason: a comment
   starting `hold:` saying why and who lifts it (the advisory `hold-reason` check flags one
-  without). `gh pr merge --auto --squash --match-head-commit <head sha> <n> -R dork-labs/marketplace`
-  is for a draft marked ready or a hold lifted, by whoever did it.
+  without). `gh pr merge <n> -R dork-labs/marketplace --auto --squash --match-head-commit <head sha>`
+  is for a draft marked ready, a hold lifted, or a PR opened before the gates were required,
+  by whoever did it.
 - **A merged PR closes the Linear ticket it names** in its title or branch name, or after
   `Closes`, `Fixes` or `Resolves` anywhere in the body. Name a ticket that way only when
   the PR finishes it; for partial work, use a descriptive branch name and a bare id or
