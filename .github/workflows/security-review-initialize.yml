@@ -43,7 +43,7 @@ name: security-review-initialize
 # On `merge_group` it posts the verdict on the group's own SHA, so a required
 # `security-review` never leaves the queue waiting on "expected" (test.yml's
 # header). There the workflow file itself comes from the merge commit; only the
-# ruleset can pin it to main, and that is Dorian's step after this lands.
+# ruleset can pin it to main, and that is the owner's step after this lands.
 
 on:
   workflow_run:

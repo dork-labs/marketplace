@@ -144,7 +144,7 @@ has no `review:deep`, and this gate then refuses it.
   that change, so it reads as fresh though it saw the old labels. It fails closed, and the
   window is a few seconds. The fix belongs in dorkos first.
 
-## Turning it on (Dorian)
+## Turning it on (the owner)
 
 This makes `security-gate` required, not `security-review`: anyone with write access
 can forge that status.
@@ -178,7 +178,7 @@ What to do if a bad gate refuses every PR (Security, 2026-11-03).
 **Today, while the gate isn't required:** a gate that refuses everything blocks nothing.
 The fix queues normally.
 
-**Once it's required, only Dorian can unstick it:**
+**Once it's required, only the owner can unstick it:**
 
 1. Set the **org** rule requiring `security-gate` to Evaluate. This is an owner setting,
    adds no bypass, and is one click to undo.
