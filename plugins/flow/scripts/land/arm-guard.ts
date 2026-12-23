@@ -78,7 +78,8 @@ export type GuardRefusal =
   | 'pre-arm-failed'
   | 'pre-arm-deferred'
   | 'dependency-queue-busy'
-  | 'dependency-queue-unreadable';
+  | 'dependency-queue-unreadable'
+  | 'opener-owns-arm';
 
 /** Same-name check runs one read of Security's check did not count. */
 export interface IgnoredSecurityRead {
@@ -149,6 +150,13 @@ export interface GuardInput {
    * only the drain, which keeps running, runs them.
    */
   preArm?: 'run' | 'defer';
+  /**
+   * When the default branch sets `land.openCommand`, the repository's opener
+   * owns auto-merge (DOR-5203): `refuse` (default, `flow sweep`) refuses with
+   * `opener-owns-arm`; `allow` goes on, for a person's approval and the
+   * drain restoring an arm the opener turned on.
+   */
+  openerArm?: 'refuse' | 'allow';
 }
 
 /** What the guard needs from the world. */
@@ -379,6 +387,12 @@ async function decideAndCheck(
   const base = await readBaseLand(io.runProcess, input.worktree, defaultBranch);
   if (!base.ok) return early('config-unreadable', base.detail);
   const { land } = base;
+  if (land.openCommand !== null && input.openerArm !== 'allow') {
+    return early(
+      'opener-owns-arm',
+      `this repo opens its pull requests with its own opener (land.openCommand on ${defaultBranch}), which decides auto-merge, so flow does not arm #${input.pr}`
+    );
+  }
 
   let facts;
   try {

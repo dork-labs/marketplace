@@ -78,7 +78,9 @@ describe('land config', () => {
   // DOR-5203: Zod and the JSON Schema agree on land.openCommand.
   it.each([
     [['scripts/open-pr.sh', '--title', '{title}', '--body-file', '{bodyFile}'], true],
-    [['open-pr', '--base={base}', '{head}'], true],
+    [['bin/open-pr', '--base={base}', '{head}'], true],
+    [['open-pr'], false],
+    [['./scripts/open-pr.sh'], false],
     [[], false],
     [['scripts/open-pr.sh', '{body}'], false],
     [['bash scripts/open-pr.sh'], false],

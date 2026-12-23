@@ -280,11 +280,12 @@ function run(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
 async function guard(
   forge: Forge,
   runner: ProcessRunner = recordingRunner().runner,
-  reviewedSha: string | null = head
+  reviewedSha: string | null = head,
+  extra: { openerArm?: 'refuse' | 'allow' } = {}
 ) {
   const time = virtualTime();
   return guardArm(
-    { forge, pr: 7, reviewedSha, worktree: repo, mainCheckout: repo },
+    { forge, pr: 7, reviewedSha, worktree: repo, mainCheckout: repo, ...extra },
     { runProcess: runner, now: time.now, sleep: time.sleep, nonce: () => NONCE }
   );
 }
@@ -561,6 +562,27 @@ describe('the land config the guard obeys', () => {
     const { runner, ran } = recordingRunner();
     expect((await guard(fakeForge().forge, runner)).ok).toBe(true);
     expect(ran).toEqual([]);
+  });
+
+  // DOR-5203: a repo whose own opener owns auto-merge. Only an arm the caller
+  // says is allowed (a person's approval, restoring the opener's arm) passes.
+  it("refuses when main's land.openCommand is set, unless the caller allows it", async () => {
+    baseLand({ openCommand: ['scripts/open-pr.sh'] });
+    const refused = await guard(fakeForge().forge);
+    expect(refused).toMatchObject({ ok: false, reason: 'opener-owns-arm' });
+    expect(!refused.ok && refused.detail).toContain('land.openCommand');
+    const allowed = await guard(fakeForge().forge, undefined, head, { openerArm: 'allow' });
+    expect(allowed.ok).toBe(true);
+  });
+
+  it("an openCommand only on the PR's branch does not stop an arm", async () => {
+    commitFile(
+      '.agents/flow/config.json',
+      JSON.stringify({ land: { openCommand: ['scripts/open-pr.sh'] } }),
+      'PR sets openCommand'
+    );
+    head = git(repo, 'rev-parse', 'HEAD');
+    expect((await guard(fakeForge().forge)).ok).toBe(true);
   });
 
   it('a main with no committed config means no checks', async () => {

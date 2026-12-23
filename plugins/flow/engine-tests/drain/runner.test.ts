@@ -543,6 +543,10 @@ describe('flow drain: one item from pick to closing', () => {
       [7, s2],
       [7, s3],
     ]);
+    // `flow pr --arm` asks as itself; the drain's re-arm only ever restores an
+    // arm (its reducer decided), so it may go on where the repo's own opener
+    // owns auto-merge (DOR-5203).
+    expect(armGuard.requests.map((r) => r.openerArm)).toEqual([undefined, 'allow']);
 
     // Merged -> the worker is told to close; flow done -> its session is stopped.
     world.forge.status.state = 'merged';

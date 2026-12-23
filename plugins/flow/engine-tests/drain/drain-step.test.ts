@@ -845,6 +845,41 @@ describe('drainStep: arming only the reviewed commit', () => {
     }
   );
 
+  // DOR-5203: a PR the repo's own opener opened. Flow only restores an arm the
+  // opener turned on, or one flow itself took off; it never arms one the opener
+  // left off.
+  describe('a PR opened by land.openCommand', () => {
+    const OPENER_PR: DrainPullRequest = { ...PR, openedBy: 'land.openCommand' };
+    const ejected = {
+      originHead: S,
+      pr: prStatus({ armed: false, queued: false, failing: [{ name: 'e2e', url: 'u' }] }),
+      ejection: 'innocent' as const,
+    };
+
+    it('an innocent ejection of one the opener armed is re-armed', () => {
+      const out = step(clean({ pr: { ...OPENER_PR, armed: true, openerArmed: true } }), ejected);
+      expect(out.actions).toEqual([{ kind: 'arm', pr: { repo: 'acme/app', number: 88 }, sha: S }]);
+    });
+
+    it('an innocent ejection of one the opener never armed is not re-armed, and parks', () => {
+      const out = step(clean({ pr: { ...OPENER_PR, armed: true, openerArmed: false } }), ejected);
+      expect(out.actions.some((a) => a.kind === 'arm')).toBe(false);
+      expect(out.drain).toMatchObject({ phase: 'parked', parkedReason: PARK_REASONS.openerArm });
+    });
+
+    it('a clean re-review re-arms one flow disarmed', () => {
+      const d = clean({ pr: { ...OPENER_PR, armed: false, disarmedForReview: true } });
+      const out = step(d, { pr: prStatus({ armed: false, headSha: S }) });
+      expect(out.actions).toEqual([{ kind: 'arm', pr: { repo: 'acme/app', number: 88 }, sha: S }]);
+    });
+
+    it('a clean review never arms one the opener left off', () => {
+      const d = clean({ pr: { ...OPENER_PR, armed: false, openerArmed: false } });
+      const out = step(d, { pr: prStatus({ armed: false, headSha: S }) });
+      expect(out.actions.some((a) => a.kind === 'arm')).toBe(false);
+    });
+  });
+
   // An innocent ejection re-arms only a clean review of the head (a head that
   // moved is caught before this, as an unreported push).
   it('an innocent ejection does not re-arm without a clean review at the head', () => {

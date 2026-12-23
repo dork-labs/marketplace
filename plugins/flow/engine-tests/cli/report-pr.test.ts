@@ -624,6 +624,7 @@ describe('flow pr', () => {
       url: 'https://github.com/acme/app/pull/7',
       armed: false,
       disarmedForReview: false,
+      openedBy: 'flow',
     });
     expect(stored().rev).toBe(4);
   });
@@ -721,6 +722,7 @@ describe('flow pr', () => {
       url: 'https://github.com/acme/app/pull/7',
       armed: false,
       disarmedForReview: true,
+      openedBy: 'flow',
     });
   });
 
@@ -738,6 +740,7 @@ describe('flow pr', () => {
       url: 'https://github.com/acme/app/pull/7',
       armed: false,
       disarmedForReview: true,
+      openedBy: 'flow',
     });
   });
 

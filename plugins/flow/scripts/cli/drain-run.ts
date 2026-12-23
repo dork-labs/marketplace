@@ -14,7 +14,7 @@ import type { DrainState } from '../drain/state.ts';
 import { BusyError, PreconditionError } from '../errors.ts';
 import type { FlowRun } from '../flow-run.ts';
 import type { FlowStateFile } from '../flow-state-file.ts';
-import { forgeTargetFor, type Forge } from '../forge/types.ts';
+import { forgeTargetFor, type Forge, type ForgeTarget } from '../forge/types.ts';
 import type { ProcessResult, VerbContext } from './context.ts';
 
 /** How long one `git ls-remote` may take. */
@@ -122,11 +122,23 @@ export async function originHead(
  * @throws {ConfigError} When origin is not on GitHub (exit 3).
  */
 export async function originForge(ctx: VerbContext, worktree: string): Promise<Forge> {
+  return ctx.forge(await originTarget(ctx, worktree));
+}
+
+/**
+ * Where `origin` points: the forge's host and `owner/name`.
+ *
+ * @param ctx - The verb context.
+ * @param worktree - A checkout of the repository.
+ * @returns The target.
+ * @throws {PreconditionError} When there is no origin remote.
+ */
+export async function originTarget(ctx: VerbContext, worktree: string): Promise<ForgeTarget> {
   const result = await git(ctx, worktree, ['remote', 'get-url', 'origin']);
   if (result.code !== 0 || result.stdout.trim() === '') {
     throw new PreconditionError(`${worktree} has no origin remote`);
   }
-  return ctx.forge(forgeTargetFor(result.stdout.trim(), ctx.env));
+  return forgeTargetFor(result.stdout.trim(), ctx.env);
 }
 
 /**

@@ -1977,6 +1977,8 @@ describe('review fixes (DOR-2528 FIX-FIRST)', () => {
     });
     expect(result.code).toBe(EXIT.ok);
     expect(guard.requests[0].preArm).toBe('defer');
+    // A person's approval may arm even where the repo's own opener owns auto-merge (DOR-5203).
+    expect(guard.requests[0].openerArm).toBe('allow');
     expect(comments(tracker)).toEqual(['Shipped from DorkOS.']);
     expect(result.forge.calls.some((call) => call.method === 'arm')).toBe(false);
     expect(result.json).toMatchObject({ armed: false, armHandedToDrain: true, armRefused: null });

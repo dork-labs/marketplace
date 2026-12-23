@@ -1267,11 +1267,14 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
                 .map((check) => check.name)
             ),
           ];
+          // The reducer arms a PR the repo's own opener opened only to
+          // restore an arm (DOR-5203), so the guard may let it through.
           const guard = await deps.armGuard({
             forge: deps.forge,
             pr: n,
             reviewedSha: action.sha,
             worktree: run.worktreePath,
+            openerArm: 'allow',
             ...(securityRed.length > 0 ? { preArm: 'defer' as const } : {}),
           });
           if (!guard.ok || securityRed.length > 0) {

@@ -1139,13 +1139,14 @@ export const PreArmEntrySchema = z.union([PreArmRunSchema, PreArmWorkflowSchema]
 export const OPEN_COMMAND_PLACEHOLDERS = ['title', 'bodyFile', 'base', 'head'] as const;
 
 /**
- * The program `land.openCommand` runs: a command name on PATH or a path from
- * the repository root. Letters, digits and `. _ + - /` only, so no shell syntax
- * and no placeholder; no leading `-` or `/`, no `..` segment, no empty segment
- * and no trailing `/`.
+ * The program `land.openCommand` runs: a path from the repository root with at
+ * least one folder (`scripts/open-pr.sh`), never a bare command name, so flow
+ * can check the file against the default branch before it runs it. Letters,
+ * digits and `. _ + - /` only, so no shell syntax and no placeholder; no
+ * leading `-` or `/`, no `.` or `..` segment, no empty segment and no trailing `/`.
  */
 export const OPEN_COMMAND_PROGRAM_PATTERN =
-  /^(?!-)(?!\/)(?!.*\/\/)(?!.*\/$)(?!(?:.*\/)?\.\.(?:\/|$))[A-Za-z0-9._+/-]+$/;
+  /^(?=[^/]*\/)(?!-)(?!\/)(?!.*\/\/)(?!.*\/$)(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._+/-]+$/;
 
 /**
  * One argument of `land.openCommand`: any one line of text, where a brace is
@@ -1164,7 +1165,7 @@ export const OpenCommandSchema = z
   .tuple([
     z.string().max(200).regex(OPEN_COMMAND_PROGRAM_PATTERN, {
       message:
-        'must start with a command name or a path from the repository root: letters, digits, . _ + - and /, no leading - or /, no ..',
+        'must start with a path from the repository root such as scripts/open-pr.sh (not a bare command name): letters, digits, . _ + - and /, no leading - or /, no . or ..',
     }),
   ])
   .rest(
@@ -1235,7 +1236,9 @@ export const LandSchema = z
      * `["scripts/open-pr.sh", "--title", "{title}", "--body-file", "{bodyFile}"]`.
      * When set, `flow pr` runs it with no shell in the worktree instead of
      * `gh pr create`, skips its own open-PR cap and never arms the PR: the
-     * opener owns labels, its cap and auto-merge. `null`: flow opens the PR itself.
+     * opener owns labels, its cap and auto-merge. The arm guard then refuses
+     * every arm but a person's approval and the drain restoring an arm the
+     * opener turned on (`openerArm: 'allow'`). `null`: flow opens the PR itself.
      */
     openCommand: OpenCommandSchema.nullable().default(null),
     /** The repository's security paths: who a new PR is routed to, and VERIFY's review. */

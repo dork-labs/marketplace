@@ -224,6 +224,8 @@ export const PARK_REASONS = {
   workerGone: "the worker's session went away",
   workerGoneAgain: "the worker's session went away again after flow restarted it once",
   noRoomToRestart: "the worker's session went away and no account has room to restart it",
+  openerArm:
+    "the merge queue removed the PR, and this repo's own opener decides auto-merge, so flow did not turn it back on",
 } as const;
 
 /** The phases where the worker writes code before a clean review. */
@@ -462,6 +464,7 @@ function reviewing(step: Step, run: FlowRun, facts: DrainFacts, cfg: DrainStepCo
 function rearmIfReviewed(step: Step, facts: DrainFacts): Step {
   const pr = step.drain.pr;
   if (pr === null || !pr.disarmedForReview || !reviewedIsHead(step.drain, facts)) return step;
+  if (!mayRestoreArm(pr)) return step;
   if (facts.pr?.armed) return step;
   // A land.preArm check already refused this commit; only a new one is asked.
   if (pr.armRefusedAt != null && pr.armRefusedAt === step.drain.reviewedSha) return step;
@@ -469,6 +472,16 @@ function rearmIfReviewed(step: Step, facts: DrainFacts): Step {
     drain: step.drain,
     actions: [...step.actions, { kind: 'arm', pr: ref(pr), sha: step.drain.reviewedSha }],
   };
+}
+
+/**
+ * Whether the drain may arm this PR (DOR-5203). A PR flow opened, or found:
+ * yes. A PR the repository's own opener opened: only to restore an arm, when
+ * the opener had turned auto-merge on, or flow itself took it off
+ * (`disarmedForReview`); never one the opener left off.
+ */
+function mayRestoreArm(pr: NonNullable<DrainState['pr']>): boolean {
+  return pr.openedBy !== 'land.openCommand' || pr.openerArmed === true || pr.disarmedForReview;
 }
 
 /**
@@ -526,6 +539,11 @@ function watching(step: Step, run: FlowRun, facts: DrainFacts, cfg: DrainStepCon
     return send({ ...step, drain: toPhase(drain, 'fixing-ci') }, 'ci-red', redCtx);
   }
   if (!pr.armed && !pr.queued && facts.ejection !== null) {
+    // An innocent ejection of a PR whose arm the opener owns, and never turned
+    // on: a person decides whether it goes back in the queue.
+    if (facts.ejection === 'innocent' && !mayRestoreArm(drain.pr)) {
+      return park(step, PARK_REASONS.openerArm);
+    }
     if (
       facts.ejection === 'innocent' &&
       drain.rearmedFor !== pr.headSha &&

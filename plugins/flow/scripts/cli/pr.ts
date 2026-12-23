@@ -31,11 +31,15 @@
  * With `land.openCommand` on the default branch (DOR-5203), step 5 runs the
  * repository's own opener instead of `gh pr create` (`land/open-command.ts`),
  * step 4 is skipped (the opener keeps its own cap) and step 7 never runs: flow
- * records whether the opener armed the PR and never arms it itself. The body
- * is still signed in step 2; an opener keeps a signature the body already has.
- * An opener that fails, or prints no PR address, is an error (exit 5); flow
- * never falls back to opening the PR itself. When the default branch's config
- * cannot be read, nothing opens.
+ * records the PR as `openedBy: 'land.openCommand'` with whether the opener
+ * armed it (`openerArmed`), and never arms it itself; the drain only restores
+ * an arm the opener turned on (`drain/drain-step.ts`). The printed address is
+ * checked against the forge's open PR for the branch: another number is an
+ * error, a read that fails keeps it with a warning. The body is still signed in
+ * step 2; an opener keeps a signature the body already has. An opener that
+ * fails, or prints no PR address, is an error (exit 5); flow never falls back
+ * to opening the PR itself. When the default branch's config cannot be read
+ * (after one retry of the fetch), nothing opens, with or without an opener.
  *
  * @module @dorkos/flow/cli/pr
  */
@@ -50,7 +54,7 @@ import type { LandConfig } from '../config-schema.ts';
 import { securityPathsTouched } from '../land/arm-decision.ts';
 import { policyFor, refusalSticksToCommit } from '../land/arm-guard.ts';
 import { readBaseLand } from '../land/base-config.ts';
-import { openWithCommand } from '../land/open-command.ts';
+import { OPENER_RETRY, openWithCommand } from '../land/open-command.ts';
 import { describeRoute, reviewRoute, type ReviewRoute } from '../land/review-route.ts';
 import { armRefusalFor, withArmRefusal } from '../flow-run.ts';
 import { openFlowStateFile } from '../flow-state-file.ts';
@@ -59,8 +63,8 @@ import type { VerbContext, VerbResult } from './context.ts';
 import {
   findDrainRun,
   git,
-  originForge,
   originHead,
+  originTarget,
   short,
   writeDrain,
   type DrainRun,
@@ -160,7 +164,7 @@ async function mentionReviewer(
   land: LandConfig | null,
   head: string,
   launcher: string | undefined,
-  arming: boolean
+  arming: 'flow' | 'opener' | null
 ): Promise<Mention | null> {
   let security = true;
   if (reviewers.security !== null && land !== null) {
@@ -172,7 +176,8 @@ async function mentionReviewer(
       security = true;
     }
   }
-  const route = reviewers.security !== null && (security || arming) ? 'security' : 'default';
+  const route =
+    reviewers.security !== null && (security || arming !== null) ? 'security' : 'default';
   const handle = route === 'security' ? reviewers.security : reviewers.reviewer;
   if (handle === null) return null;
   const reviewer = handle.startsWith('@') ? handle : `@${handle}`;
@@ -180,7 +185,9 @@ async function mentionReviewer(
     route === 'security'
       ? security
         ? `${reviewer}: this PR touches security paths. Please review it at ${short(head)}.`
-        : `${reviewer}: flow arms this PR only once "${land?.securityCheck ?? 'pr-gates'}" is green on its head. Please review it at ${short(head)}.`
+        : arming === 'opener'
+          ? `${reviewer}: this repo's opener turned on auto-merge for this PR. Please review it at ${short(head)}.`
+          : `${reviewer}: flow arms this PR only once "${land?.securityCheck ?? 'pr-gates'}" is green on its head. Please review it at ${short(head)}.`
       : `${reviewer}: this PR is ready for your review at ${short(head)}.`;
   try {
     await forge.comment(pr.number, signedPrBody(ctx, body, launcher));
@@ -205,7 +212,8 @@ async function recordPr(
   forge: Forge,
   pr: ForgePr,
   armed: boolean,
-  arming?: { waiting: boolean; refusedAt?: string }
+  arming?: { waiting: boolean; refusedAt?: string },
+  opened?: { by: 'flow' | 'land.openCommand'; openerArmed?: boolean }
 ): Promise<void> {
   await writeDrain(
     openFlowStateFile(ctx.projectDir, { now: ctx.now }),
@@ -215,6 +223,9 @@ async function recordPr(
       const waiting = arming?.waiting ?? (same && !armed && drain.pr?.disarmedForReview === true);
       const refusedAt =
         arming?.refusedAt ?? (same && arming === undefined ? drain.pr?.armRefusedAt : undefined);
+      // Who opened it, and whether the opener armed it, stay with the PR (DOR-5203).
+      const openedBy = opened?.by ?? (same ? drain.pr?.openedBy : undefined);
+      const openerArmed = opened?.openerArmed ?? (same ? drain.pr?.openerArmed : undefined);
       return {
         ...drain,
         pr: {
@@ -224,6 +235,8 @@ async function recordPr(
           armed,
           disarmedForReview: waiting,
           ...(refusedAt ? { armRefusedAt: refusedAt } : {}),
+          ...(openedBy ? { openedBy } : {}),
+          ...(openerArmed !== undefined ? { openerArmed } : {}),
         },
       };
     },
@@ -272,11 +285,28 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     );
   }
 
-  const forge = await originForge(ctx, worktree);
+  const target = await originTarget(ctx, worktree);
+  const forge = ctx.forge(target);
   const existing = await forge.prForBranch(branch);
   if (existing !== null) {
     const status = await forge.prStatus(existing.number);
-    await recordPr(ctx, drainRun, forge, existing, status.armed);
+    // On a repo with its own opener, a PR found here is the opener's (one that
+    // failed after opening it, or a person's): flow marks it so, and the drain
+    // never arms it unless it was armed (DOR-5203).
+    const known = await defaultBranch(ctx, worktree).then(
+      (base) => readBaseLand(ctx.runProcess, worktree, base),
+      () => null
+    );
+    const byOpener = known?.ok === true && known.land.openCommand !== null;
+    await recordPr(
+      ctx,
+      drainRun,
+      forge,
+      existing,
+      status.armed,
+      undefined,
+      byOpener ? { by: 'land.openCommand', openerArmed: status.armed } : undefined
+    );
     throw new PreconditionError(
       `a PR already exists for ${branch}: ${existing.url || `${forge.repo}#${existing.number}`}; flow recorded it on the run`
     );
@@ -308,23 +338,44 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   const created =
     openCommand === null
       ? await forge.createPr({ head: branch, base, title: title.trim(), body: signed })
-      : await openWithCommand(ctx.runProcess, {
-          template: openCommand,
-          worktree,
-          reviewedSha: head,
-          repo: forge.repo,
-          head: branch,
-          base,
-          title: title.trim(),
-          body: signed,
-        });
+      : await confirmed(
+          ctx,
+          forge,
+          branch,
+          await openWithCommand(ctx.runProcess, {
+            template: openCommand,
+            worktree,
+            baseSha: baseLand.baseSha,
+            reviewedSha: head,
+            host: target.host,
+            repo: forge.repo,
+            head: branch,
+            base,
+            title: title.trim(),
+            body: signed,
+          }),
+          openCommand[0]
+        );
   // The opener owns auto-merge: flow never arms a PR it opened (DOR-5203). It
   // records whether the opener armed it; a status it cannot read records unarmed.
   const arm = wantArm && openCommand === null;
   const openerArmed =
-    openCommand === null ? false : await forge.prStatus(created.number).then((s) => s.armed, () => false);
+    openCommand === null
+      ? false
+      : await forge.prStatus(created.number).then(
+          (s) => s.armed,
+          () => false
+        );
   // Recorded before arming, so a failed arm never leaves an unrecorded PR.
-  await recordPr(ctx, drainRun, forge, created, openerArmed);
+  await recordPr(
+    ctx,
+    drainRun,
+    forge,
+    created,
+    openerArmed,
+    undefined,
+    openCommand === null ? { by: 'flow' } : { by: 'land.openCommand', openerArmed }
+  );
   let mention: Mention | null = null;
   if (typeof reviewers === 'string') {
     ctx.warn(`flow opened ${created.url} but named no reviewer: ${reviewers}`);
@@ -337,7 +388,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       baseLand.land,
       head,
       drainRun.host,
-      arm
+      arm ? 'flow' : openerArmed ? 'opener' : null
     );
   }
   let armed = openerArmed;
@@ -394,11 +445,46 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     text: `Opened ${created.url} for ${identifier} into ${base}${
       openCommand === null
         ? `${armed ? ', auto-merge armed' : ''}.`
-        : ` with this repository's own opener (land.openCommand). Auto-merge is up to the opener (${armed ? 'on' : 'off'}); flow does not arm it.`
+        : ` with the repo's own opener (land.openCommand). Auto-merge is ${armed ? 'on' : 'off'}, as the opener left it; flow does not arm it.`
     }${mentionText}${
       armRefused === null ? '' : ` Did not arm it (${armRefused.reason}): ${armRefused.detail}.`
     } Review route: ${describeRoute(route)}.`,
   };
+}
+
+/**
+ * The PR the opener printed, checked against the forge's open PR for the
+ * branch (DOR-5203). Another number is an error; a read that fails, or finds
+ * none yet, keeps the printed address with a warning.
+ */
+async function confirmed(
+  ctx: VerbContext,
+  forge: Forge,
+  branch: string,
+  printed: ForgePr,
+  program: string
+): Promise<ForgePr> {
+  let found: ForgePr | null;
+  try {
+    found = await forge.prForBranch(branch);
+  } catch (error) {
+    ctx.warn(
+      `flow could not check ${printed.url} against the forge (${(error as Error).message}); it records the address the opener printed`
+    );
+    return printed;
+  }
+  if (found === null) {
+    ctx.warn(
+      `the forge lists no open PR for ${branch} yet; flow records ${printed.url}, the address the opener printed`
+    );
+    return printed;
+  }
+  if (found.number !== printed.number) {
+    throw new PreconditionError(
+      `The opener ${program} printed ${printed.url}, but the open PR for ${branch} is #${found.number}. Flow recorded neither. ${OPENER_RETRY}`
+    );
+  }
+  return { ...printed, headSha: found.headSha };
 }
 
 /**
