@@ -73,6 +73,7 @@ export const JOURNAL_KINDS = [
   'selftest',
   'retro',
   'usage.snapshot',
+  'security.ignored',
 ] as const;
 
 /** A line kind. */

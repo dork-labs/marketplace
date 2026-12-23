@@ -4,6 +4,12 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.109.1
+
+**Reinstall Flow to receive this change.**
+
+- Hardening: when Flow skips a check with Security's check name because it comes from another workflow, another app, a check suite with no known workflow, or isn't one of the named workflow's jobs, it now says so. It prints one line per skipped check run, with why, the app, the workflow file when known, the check suite, the run's id and result, and the head commit. It also adds a `security.ignored` line to the journal, listing up to 20 runs and a count. Whether Flow arms a pull request doesn't change.
+
 ## 0.109.0
 
 **Reinstall Flow to receive this change.**

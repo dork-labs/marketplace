@@ -30,12 +30,16 @@ import { isBranchName, isFullSha, isNonce, isWorkflowName } from '../land/valida
 import { openPrListArgs, parseOpenPrs } from './open-prs.ts';
 import {
   ForgeError,
+  IGNORED_CHECKS_MAX,
   type ArmFacts,
+  type CheckRunRead,
   type FailingCheck,
   type Forge,
   type ForgePr,
   type ForgeTarget,
   type GroupFailure,
+  type IgnoredCheckRun,
+  type IgnoredCheckSource,
   type MergeInfo,
   type QueuedPr,
   type PrStatus,
@@ -677,6 +681,22 @@ export interface CheckRunsAt {
   state: 'success' | 'pending' | 'failure' | 'missing';
   /** Every check suite that reported the name on the commit, with the app that made it. */
   suites: Map<number, string>;
+  /** The runs of that name `skip` did not count, in the order read. */
+  skipped: SkippedCheckRun[];
+}
+
+/** A run of the check's name on the commit that {@link parseCheckRunAt}'s `skip` did not count. */
+export interface SkippedCheckRun {
+  /** Why. */
+  source: IgnoredCheckSource;
+  /** The check run's id. */
+  id: number;
+  /** Its suite as GitHub named it, `null` when it named none. */
+  suite: number | null;
+  /** The app that made it, `''` when GitHub named none. */
+  app: string;
+  /** Its conclusion, or its status while it is not finished. */
+  conclusion: string;
 }
 
 /**
@@ -690,19 +710,23 @@ export interface CheckRunsAt {
  * @param out - The lines.
  * @param sha - The commit asked about.
  * @param name - The check's name, exact.
- * @param keep - When given, only runs whose suite (its id, or minus the run's
- *   id when the run named none) and app it accepts count, for state and suites.
- * @returns The newest run's state (`missing` when none matched) and the suites.
+ * @param skip - When given, says why a run (by its suite: its id, or minus the
+ *   run's id when the run named none; its app; its id) does not count, or
+ *   `null` when it does. Only counted runs make the state and the suites; the
+ *   rest are listed in `skipped`.
+ * @returns The newest run's state (`missing` when none matched), the suites,
+ *   and the skipped runs.
  * @throws {ForgeError} On a line that is not such an object.
  */
 export function parseCheckRunAt(
   out: string,
   sha: string,
   name: string,
-  keep?: (suite: number, app: string, id: number) => boolean
+  skip?: (suite: number, app: string, id: number) => IgnoredCheckSource | null
 ): CheckRunsAt {
   let newest: { id: number; status: string; conclusion: string } | null = null;
   const suites = new Map<number, string>();
+  const skipped: SkippedCheckRun[] = [];
   for (const line of out.split('\n')) {
     if (line.trim() === '') continue;
     const run = record(safeJson(line));
@@ -716,15 +740,21 @@ export function parseCheckRunAt(
     // sources, and a negative id never matches a workflow run's suite.
     const suite = typeof run.suite === 'number' ? run.suite : -run.id;
     const app = str(run.app) ?? '';
-    if (keep !== undefined && !keep(suite, app, run.id)) continue;
-    suites.set(suite, app);
-    if (newest === null || run.id > newest.id) {
-      newest = {
+    const status = (str(run.status) ?? '').toLowerCase();
+    const conclusion = (str(run.conclusion) ?? '').toLowerCase();
+    const why = skip?.(suite, app, run.id) ?? null;
+    if (why !== null) {
+      skipped.push({
+        source: why,
         id: run.id,
-        status: (str(run.status) ?? '').toLowerCase(),
-        conclusion: (str(run.conclusion) ?? '').toLowerCase(),
-      };
+        suite: typeof run.suite === 'number' ? run.suite : null,
+        app,
+        conclusion: status === 'completed' ? conclusion : status,
+      });
+      continue;
     }
+    suites.set(suite, app);
+    if (newest === null || run.id > newest.id) newest = { id: run.id, status, conclusion };
   }
   const state =
     newest === null
@@ -734,7 +764,47 @@ export function parseCheckRunAt(
         : newest.conclusion === 'success'
           ? 'success'
           : 'failure';
-  return { state, suites };
+  return { state, suites, skipped };
+}
+
+/** The longest app slug or workflow path an ignored run keeps. */
+const IGNORED_TEXT_MAX = 200;
+
+/** GitHub's text for a log line: one line, no control or direction marks, clipped. */
+function plainText(text: string): string {
+  return text
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]+/g, ' ')
+    .slice(0, IGNORED_TEXT_MAX);
+}
+
+/**
+ * The runs a read did not count, newest first and at most
+ * {@link IGNORED_CHECKS_MAX}, each with the workflow file behind its suite
+ * when that is known.
+ *
+ * @param skipped - What {@link parseCheckRunAt} skipped.
+ * @param paths - Each Actions suite's workflow file ({@link parseWorkflowSuites}).
+ * @returns The list and how many there were in all.
+ */
+export function ignoredRuns(
+  skipped: readonly SkippedCheckRun[],
+  paths: ReadonlyMap<number, string>
+): { ignored: IgnoredCheckRun[]; ignoredCount: number } {
+  const ignored = [...skipped]
+    .sort((a, b) => b.id - a.id)
+    .slice(0, IGNORED_CHECKS_MAX)
+    .map((run): IgnoredCheckRun => {
+      const workflow = run.suite === null ? undefined : paths.get(run.suite);
+      return {
+        source: run.source,
+        app: plainText(run.app),
+        ...(workflow === undefined ? {} : { workflow: plainText(workflow) }),
+        suiteId: run.suite,
+        checkRunId: run.id,
+        conclusion: plainText(run.conclusion),
+      };
+    });
+  return { ignored, ignoredCount: skipped.length };
 }
 
 /**
@@ -1560,7 +1630,11 @@ export function createGithubForge(options: GithubForgeOptions): Forge {
         `reading "${checkName}" on ${target.repo} ${sha.slice(0, 7)}`
       );
       const read = parseCheckRunAt(out, sha, checkName);
-      if (read.state === 'missing') return 'missing';
+      if (read.state === 'missing') {
+        return workflow === undefined
+          ? 'missing'
+          : { state: 'missing', ignored: [], ignoredCount: 0 };
+      }
       if (workflow === undefined && read.suites.size <= 1) return read.state;
       // Which workflow file made each suite: re-runs of one workflow, or a second source.
       const runs = await gh(
@@ -1596,14 +1670,20 @@ export function createGithubForge(options: GithubForgeOptions): Forge {
           );
           for (const job of parseJobIds(listed)) jobs.add(job);
         }
-        const mine = parseCheckRunAt(
-          out,
-          sha,
-          checkName,
-          (suite, app, id) =>
-            app === 'github-actions' && paths.get(suite) === workflow && jobs.has(id)
-        );
-        return mine.state === 'missing' ? 'workflow-missing' : mine.state;
+        // Each run that does not count is kept with why, so the guard can
+        // leave a trace of it; it never changes the answer.
+        const mine = parseCheckRunAt(out, sha, checkName, (suite, app, id) => {
+          if (app !== 'github-actions') return 'other-app';
+          const file = paths.get(suite);
+          if (file === undefined) return 'unknown-suite';
+          if (file !== workflow) return 'other-workflow';
+          return jobs.has(id) ? null : 'not-a-job';
+        });
+        const answer: CheckRunRead = {
+          state: mine.state === 'missing' ? 'workflow-missing' : mine.state,
+          ...ignoredRuns(mine.skipped, paths),
+        };
+        return answer;
       }
       return checkSources(read.suites, paths) > 1 ? 'ambiguous' : read.state;
     },

@@ -150,6 +150,25 @@ const SAMPLES: JournalEvent[] = [
     },
     plan: 'plus',
   },
+  {
+    kind: 'security.ignored',
+    pr: 7,
+    sha7: 'abc1234',
+    check: 'pr-gates',
+    workflow: '.github/workflows/pr-gates.yml',
+    total: 2,
+    runs: [
+      {
+        source: 'other-workflow',
+        app: 'github-actions',
+        workflow: '.github/workflows/other.yml',
+        suiteId: 11,
+        checkRunId: 2,
+        conclusion: 'success',
+      },
+      { source: 'other-app', app: '', suiteId: null, checkRunId: 1, conclusion: 'in_progress' },
+    ],
+  },
 ];
 
 describe('the line schema', () => {

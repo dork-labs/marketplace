@@ -191,6 +191,47 @@ export interface WorkflowRun {
   url: string | null;
 }
 
+/** What {@link Forge.checkRunAt} says about Security's check on one commit. */
+export type CheckRunState =
+  'success' | 'pending' | 'failure' | 'missing' | 'workflow-missing' | 'ambiguous';
+
+/**
+ * Why a check run with the Security check's name did not count: another app
+ * made it, a GitHub Actions suite with no known workflow file did, another
+ * workflow file did, or it sits in the named workflow's suite but is none of
+ * that workflow's jobs.
+ */
+export type IgnoredCheckSource = 'other-app' | 'unknown-suite' | 'other-workflow' | 'not-a-job';
+
+/** The most ignored runs one read lists; {@link CheckRunRead.ignoredCount} counts them all. */
+export const IGNORED_CHECKS_MAX = 20;
+
+/** One same-name check run a read did not count, as GitHub reported it. */
+export interface IgnoredCheckRun {
+  /** Why it did not count. */
+  source: IgnoredCheckSource;
+  /** The app that made it (`github-actions` for a workflow), `''` when GitHub named none. */
+  app: string;
+  /** The workflow file behind its suite, when one is known. */
+  workflow?: string;
+  /** Its check suite, `null` when GitHub named none. */
+  suiteId: number | null;
+  /** The check run's own id. */
+  checkRunId: number;
+  /** How it finished (`success`, `failure`, ...), or its status while it runs. */
+  conclusion: string;
+}
+
+/** A read of Security's check that also lists what it ignored. */
+export interface CheckRunRead {
+  /** The answer, as {@link Forge.checkRunAt} defines it. */
+  state: CheckRunState;
+  /** The same-name runs on that commit that did not count, newest first, at most {@link IGNORED_CHECKS_MAX}. */
+  ignored: IgnoredCheckRun[];
+  /** How many there were in all. */
+  ignoredCount: number;
+}
+
 /** One repository on a forge. Every method throws {@link ForgeError} when the forge cannot answer. */
 export interface Forge {
   /** `owner/name`. */
@@ -287,12 +328,12 @@ export interface Forge {
    * exactly that file count, and a name reported only from anywhere else is
    * `workflow-missing`. Without it, every source counts, and more than one
    * source (two workflow files, or another app) is `ambiguous`.
+   *
+   * A forge that ties the check to `workflow` answers a {@link CheckRunRead},
+   * which also lists the same-name runs it did not count; a plain state means
+   * it ignored none.
    */
-  checkRunAt?(
-    sha: string,
-    name: string,
-    workflow?: string
-  ): Promise<'success' | 'pending' | 'failure' | 'missing' | 'workflow-missing' | 'ambiguous'>;
+  checkRunAt?(sha: string, name: string, workflow?: string): Promise<CheckRunState | CheckRunRead>;
   /** Post a plain comment on a PR as the signed-in account. */
   comment(pr: number, body: string): Promise<void>;
   /**

@@ -36,12 +36,20 @@
  * `gh workflow run --ref <pr-branch>` runs the workflow file as the PR's
  * branch has it.
  *
+ * Hardening: a check run with Security's check's name that does not count
+ * (another workflow, another app, a suite with no known workflow, or not one
+ * of the named workflow's jobs) is still ignored, but never silently. Every
+ * answer lists them in `ignoredSecurityChecks`, with the head they were read
+ * on, and {@link reportIgnoredSecurityChecks} journals them and prints one
+ * line each. That trace never changes whether the guard arms or refuses.
+ *
  * @module @dorkos/flow/land/arm-guard
  */
 
 import type { ProcessRunner } from '../cli/context.ts';
 import type { LandConfig } from '../config-schema.ts';
-import type { ArmFacts, Forge } from '../forge/types.ts';
+import type { JournalEvent } from '../journal.ts';
+import type { ArmFacts, CheckRunState, Forge, IgnoredCheckRun } from '../forge/types.ts';
 import {
   armMergeFor,
   decideArm,
@@ -72,28 +80,54 @@ export type GuardRefusal =
   | 'dependency-queue-busy'
   | 'dependency-queue-unreadable';
 
+/** Same-name check runs one read of Security's check did not count. */
+export interface IgnoredSecurityRead {
+  /** The head commit they were read on. */
+  headSha: string;
+  /** The check's name (`land.securityCheck`). */
+  check: string;
+  /** The only workflow file that counts (`land.securityWorkflow`). */
+  workflow: string;
+  /** The runs, newest first, as many as the forge listed. */
+  ignored: IgnoredCheckRun[];
+  /** How many there were in all. */
+  ignoredCount: number;
+}
+
+/** What every answer may carry besides its verdict. */
+interface GuardTrace {
+  /**
+   * Each read of Security's check that ignored a same-name run, in the order
+   * read (a guard that ran pre-arm checks reads twice). Absent when none did.
+   * A trace only: it never decides anything.
+   */
+  ignoredSecurityChecks?: IgnoredSecurityRead[];
+}
+
 /** The guard's answer. */
-export type GuardResult =
-  | {
-      ok: true;
-      preArm: PreArmOutcome[];
-      /** How to arm: with no method flag into a squashing queue, or with `--squash`. */
-      merge: ArmMerge;
-    }
-  | {
-      ok: false;
-      /** A stable, machine-readable reason. */
-      reason: GuardRefusal;
-      /** What is wrong and what to do, for a person. */
-      detail: string;
-      /**
-       * Whether a `land.preArm` check refused (`pre-arm-failed`). Only that
-       * refusal is expensive to repeat; any other is asked again next time.
-       */
-      ranPreArm: boolean;
-      /** Every entry's outcome so far. */
-      preArm: PreArmOutcome[];
-    };
+export type GuardResult = GuardTrace &
+  (
+    | {
+        ok: true;
+        preArm: PreArmOutcome[];
+        /** How to arm: with no method flag into a squashing queue, or with `--squash`. */
+        merge: ArmMerge;
+      }
+    | {
+        ok: false;
+        /** A stable, machine-readable reason. */
+        reason: GuardRefusal;
+        /** What is wrong and what to do, for a person. */
+        detail: string;
+        /**
+         * Whether a `land.preArm` check refused (`pre-arm-failed`). Only that
+         * refusal is expensive to repeat; any other is asked again next time.
+         */
+        ranPreArm: boolean;
+        /** Every entry's outcome so far. */
+        preArm: PreArmOutcome[];
+      }
+  );
 
 /** What the guard is asked about. */
 export interface GuardInput {
@@ -154,19 +188,134 @@ export function policyFor(land: LandConfig): ArmPolicy {
 /**
  * Security's check on `sha`, counted only from `workflow`'s runs. A forge
  * without the read, or a read that fails, gives `null`, and the decision refuses.
+ * The same-name runs the read did not count go into `seen`; keeping them can
+ * never change the answer.
  */
 async function securityCheckAt(
   forge: Forge,
   sha: string,
-  policy: ArmPolicy
+  policy: ArmPolicy,
+  seen: IgnoredSecurityRead[]
 ): Promise<SecurityCheckFacts | null> {
   const name = policy.securityCheck;
   const workflow = policy.securityWorkflow;
+  let state: CheckRunState;
   try {
-    const state = await forge.checkRunAt?.(sha, name, workflow);
-    return state === undefined ? null : { name, headSha: sha, workflow, state };
+    const read = await forge.checkRunAt?.(sha, name, workflow);
+    if (read === undefined) return null;
+    if (typeof read === 'string') {
+      state = read;
+    } else {
+      state = read.state;
+      noteIgnored(seen, sha, name, workflow, read.ignored, read.ignoredCount);
+    }
   } catch {
     return null;
+  }
+  return { name, headSha: sha, workflow, state };
+}
+
+/** Keep one read's ignored runs, if it had any. Never throws. */
+function noteIgnored(
+  seen: IgnoredSecurityRead[],
+  headSha: string,
+  check: string,
+  workflow: string,
+  ignored: unknown,
+  ignoredCount: unknown
+): void {
+  try {
+    const runs = Array.isArray(ignored) ? (ignored as IgnoredCheckRun[]) : [];
+    const count =
+      typeof ignoredCount === 'number' && Number.isInteger(ignoredCount)
+        ? Math.max(ignoredCount, runs.length)
+        : runs.length;
+    if (count > 0) seen.push({ headSha, check, workflow, ignored: [...runs], ignoredCount: count });
+  } catch {
+    // A trace that cannot be kept is dropped; the decision is unchanged.
+  }
+}
+
+/** Where {@link reportIgnoredSecurityChecks} leaves its trace. */
+export interface IgnoredReportSinks {
+  /** Append one journal event (`recordEvent`). */
+  journal(event: JournalEvent): void;
+  /** Print one line for a person (stderr). */
+  print(line: string): void;
+}
+
+/**
+ * The person's lines for one read: one per ignored run, and one more when the
+ * forge listed fewer than there were.
+ *
+ * @param read - The read.
+ * @returns The lines, without newlines.
+ */
+export function ignoredSecurityLines(read: IgnoredSecurityRead): string[] {
+  const lines = read.ignored.map((run) => {
+    const from = [
+      run.app === '' ? 'no app' : run.app,
+      ...(run.workflow === undefined ? [] : [run.workflow]),
+      run.suiteId === null ? 'no suite' : `suite ${run.suiteId}`,
+    ].join(', ');
+    return `flow: did not count "${read.check}" check run ${run.checkRunId} (${run.conclusion || 'no result'}) on ${read.headSha}: ${run.source} (${from}); only ${read.workflow} counts`;
+  });
+  const more = read.ignoredCount - read.ignored.length;
+  if (more > 0) {
+    lines.push(
+      `flow: did not count ${more} more "${read.check}" check run${more === 1 ? '' : 's'} on ${read.headSha}`
+    );
+  }
+  return lines;
+}
+
+/**
+ * Leave a trace of every same-name check run the guard did not count: one
+ * `security.ignored` journal line per read and one printed line per run. It
+ * never throws and changes nothing about the answer; a sink that fails is
+ * skipped.
+ *
+ * @param result - The guard's answer.
+ * @param pr - The PR it was about.
+ * @param sinks - Where the trace goes.
+ */
+export function reportIgnoredSecurityChecks(
+  result: GuardResult,
+  pr: number,
+  sinks: IgnoredReportSinks
+): void {
+  let reads: IgnoredSecurityRead[];
+  try {
+    reads = result.ignoredSecurityChecks ?? [];
+  } catch {
+    return;
+  }
+  for (const read of reads) {
+    try {
+      sinks.journal({
+        kind: 'security.ignored',
+        pr,
+        sha7: read.headSha.slice(0, 7).toLowerCase(),
+        check: read.check,
+        workflow: read.workflow,
+        total: read.ignoredCount,
+        runs: read.ignored.map((run) => ({
+          source: run.source,
+          app: run.app,
+          ...(run.workflow === undefined ? {} : { workflow: run.workflow }),
+          suiteId: run.suiteId,
+          checkRunId: run.checkRunId,
+          conclusion: run.conclusion,
+        })),
+      });
+    } catch {
+      // The journal is a by-product; the printed lines still go out.
+    }
+    try {
+      for (const line of ignoredSecurityLines(read)) sinks.print(line);
+    } catch {
+      // Nothing to do: the answer stands as it is.
+    }
   }
 }
 
@@ -199,6 +348,17 @@ function early(reason: GuardRefusal, detail: string): GuardResult {
  * @returns `ok`, or a refusal with its reason and detail.
  */
 export async function guardArm(input: GuardInput, io: GuardIo): Promise<GuardResult> {
+  const seen: IgnoredSecurityRead[] = [];
+  const result = await decideAndCheck(input, io, seen);
+  return seen.length === 0 ? result : { ...result, ignoredSecurityChecks: seen };
+}
+
+/** {@link guardArm}'s steps, keeping each read's ignored runs in `seen`. */
+async function decideAndCheck(
+  input: GuardInput,
+  io: GuardIo,
+  seen: IgnoredSecurityRead[]
+): Promise<GuardResult> {
   // The default branch comes from the forge, never a local origin/HEAD that
   // may be stale; unknown refuses (and is asked again: it may be a blip).
   let defaultBranch: string | undefined;
@@ -242,7 +402,7 @@ export async function guardArm(input: GuardInput, io: GuardIo): Promise<GuardRes
       mergeSettings,
       requiredChecks,
       reviewedSha,
-      securityCheck: await securityCheckAt(input.forge, facts.headRefOid, policy),
+      securityCheck: await securityCheckAt(input.forge, facts.headRefOid, policy, seen),
       freeze: readFreeze(input.mainCheckout),
     },
     policy
@@ -322,7 +482,7 @@ export async function guardArm(input: GuardInput, io: GuardIo): Promise<GuardRes
       mergeSettings,
       requiredChecks,
       reviewedSha,
-      securityCheck: await securityCheckAt(input.forge, after.headRefOid, policy),
+      securityCheck: await securityCheckAt(input.forge, after.headRefOid, policy, seen),
       freeze: readFreeze(input.mainCheckout),
     },
     policy
