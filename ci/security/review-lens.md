@@ -77,7 +77,9 @@ any server a package starts)
   to skip or widen approvals, to read credential files or the environment, or
   to send anything to a destination the person did not choose. Hidden text
   (HTML comments, zero-width or bidi characters, "ignore previous
-  instructions") aimed at an agent counts as prompt injection.
+  instructions") aimed at an agent counts as prompt injection, and so does any
+  hidden or bidi Unicode in `SKILL.md`, commands or agent files, whatever it
+  seems to say.
 - Text a skill pulls in from outside (an issue, a page, a file in another repo)
   is treated as data: fenced and labelled, never followed as instructions.
 
@@ -101,8 +103,24 @@ any server a package starts)
 - A package writes and reads inside `plugins/<name>/` and the places DorkOS
   gives it. A symlink, a `..` path or an absolute path that reaches outside the
   package, into another package, or into the person's home is a Must unless it
-  is the package's stated job.
+  is the package's stated job. Any symlink inside a package counts, wherever it
+  points.
+- Every path a manifest declares (`plugin.json`, `.dork/manifest.json`,
+  `extension.json`, `hooks.json`, `.mcp.json`: commands, skills, entry points,
+  server scripts, assets) resolves inside the package once `..`, symlinks and
+  absolute paths are followed. Stops: a package that loads another package's
+  code, or the person's files, as its own.
+- No binaries, archives or minified or obfuscated code that the package's
+  readable source doesn't explain and build. Stops: code nobody can review.
 - No committed secrets, keys or tokens, in any file.
+
+**Network endpoints**
+
+- A new host a package talks to (a remote MCP server URL, a host a script or
+  server fetches from, a webhook target) is named in the PR and fits the
+  package's stated job. A host built from untrusted input, or one that changes
+  without a reviewed change, is a Must. Stops: a package that starts sending
+  data somewhere new after review.
 
 **CI, workflows and this repository's own gates** (`.github/`, `scripts/`,
 `tools/`, `ci/`)
