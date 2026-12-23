@@ -115,6 +115,8 @@ const DISPOSITIONS = ['ready', 'claimed', 'completed', 'needs-input'] as const;
 
 /** How many labels one read of an issue asks for. A full page may not be all of them. */
 const LABEL_PAGE = 100;
+/** How many label pages one item's write may read: 1000 labels, far past any real item. */
+export const LABEL_MAX_PAGES = 10;
 
 /** The fields every normalized issue needs, except its project and relations. */
 const ISSUE_FIELDS = `id identifier title description priority estimate dueDate createdAt updatedAt
@@ -1440,7 +1442,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
   ): Promise<RawLabel[]> {
     const labels: RawLabel[] = [];
     let after: string | null = null;
-    for (let page = 0; page < MAX_PAGES; page += 1) {
+    for (let page = 0; page < LABEL_MAX_PAGES; page += 1) {
       const data: IssueLabelsResponse = await readOne<IssueLabelsResponse>(
         ISSUE_LABELS_QUERY,
         { id: issueId, first: LABEL_PAGE, after },
@@ -1448,7 +1450,9 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       );
       const issue = ownIssue(data.issue, identifier, own);
       if (issue.identifier !== identifier) {
-        throw new TrackerError(`Linear answered for ${issue.identifier}, not ${identifier}`);
+        throw new TrackerError(
+          `Linear answered for ${issue.identifier}, not ${identifier}; flow wrote nothing`
+        );
       }
       const connection = issue.pagedLabels;
       if (
@@ -1462,7 +1466,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       labels.push(...connection.nodes);
       if (!connection.pageInfo.hasNextPage) return labels;
       const cursor: string | null = connection.pageInfo.endCursor ?? null;
-      if (cursor === null || cursor === after) {
+      if (!cursor || cursor === after) {
         throw new TrackerError(
           `Linear said ${identifier} has more labels but gave no next page; flow wrote nothing`
         );
@@ -1470,7 +1474,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       after = cursor;
     }
     throw new TrackerError(
-      `${identifier} has more than ${MAX_PAGES} pages of labels; flow stopped reading and wrote nothing`
+      `${identifier} has more than ${LABEL_MAX_PAGES} pages of labels; flow stopped reading and wrote nothing`
     );
   }
 
