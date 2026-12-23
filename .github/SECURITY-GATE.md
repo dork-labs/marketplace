@@ -1,10 +1,10 @@
 # Security gate
 
-Status: **not enforced.** The checks run on every pull request and merge-queue
-run, but no ruleset requires them until the steps below are done. The arming rule
-(`scripts/should-arm-automerge.sh`) reads a failed `security-review` as a failing
-check, but nothing enforces that yet: `gh pr merge --auto` consults nothing, and
-flow's arm guard ignores a red check that isn't required.
+Status: **advisory, not enforced.** The checks run on every pull request and
+merge-queue run, but no ruleset requires them and nothing waits on them: a PR
+merges on the required checks in `CLAUDE.md` "CI". This page describes the
+label-era gate as built. DorkOS Security retires it once this repo has the cloud
+lens and a required `pr-gates`-style check (`CLAUDE.md` "CI").
 
 Packages in this repo install into every user's DorkOS: hooks, commands,
 skills, extensions and scripts agents run. A change to any of them needs
@@ -69,7 +69,7 @@ list no longer reads manifests, so have Security read any loosening of it.
 
 **While `SECURITY_APPROVAL_BOT_USER_ID` is `'0'` the gate runs label-at-head**
 (Security and the PM, 2026-10-30). No App exists for this repo yet. Security
-approves a head by adding `security-reviewed`. It counts only if a person added
+approves a head by adding `security-reviewed`. It counts only if a person added <!-- merge-wording-allow: describes the advisory gate's code -->
 it after the last push; a new push voids it, and so does a `hold` label. Any
 other id switches to App mode, where only a `security-review` status from that
 bot passes. Garbage refuses. The job summary names the mode.
@@ -100,7 +100,7 @@ Two checks read that, and they are not the same:
   label not yet added it **waits**: the check is green and the log says "Waiting
   for Security". A stale label, a bot's label or `hold` fail it at once. Once the labels
   it can see cover the head, a PR into main waits up to 90 seconds for a finished
-  `security-review` on that head, newer than the last change to `security-reviewed`,
+  `security-review` on that head, newer than the last change to `security-reviewed`, <!-- merge-wording-allow -->
   `security-deep-reviewed` or `hold`, the last push, force push or base change, and the
   event that started this run. A fresh `success` passes, a fresh refusal fails, and if time runs out it
   fails and gives the dispatch above, then a rerun of `security-gate`. Each read during that wait logs a `security-review poll <n>:` line. In the

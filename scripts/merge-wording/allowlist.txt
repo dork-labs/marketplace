@@ -1,0 +1,21 @@
+# Paths scripts/check-merge-wording.sh does not read: history, and the check's
+# own files, which have to name the retired words. One path glob per line; `*`
+# also crosses `/`. A live doc belongs here only with a reason beside it.
+
+# History: design docs and changelogs record what was true then.
+specs/*
+CHANGELOG.md
+*/CHANGELOG.md
+changelog/*
+*/changelog/*
+
+# /flow is a product for any repo, and turning auto-merge on and off ("arming")
+# is one of its features, so its code and docs name it. /flow has its own owner;
+# its wording is theirs to change. Its arm guard's shared fixture data too.
+plugins/flow/*
+scripts/fixtures/arm-decisions.json
+
+# The check, its fixtures and this list.
+scripts/check-merge-wording.sh
+scripts/test-check-merge-wording.sh
+scripts/merge-wording/*

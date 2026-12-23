@@ -3,11 +3,6 @@ name: scripts
 # Runs the fixture suites for every guard or gate that decides something on
 # its own:
 #
-# - test-should-arm-automerge.sh pins the gate that decides whether a pull
-#   request may be armed to merge by itself (a merge-tail workflow runs it once
-#   the dorkos-merge-tail app is set up here, DOR-2270). Its dangerous failure is
-#   silent: a refusal that stops matching keeps answering ARM, and the first
-#   symptom is unreviewed code on `main`.
 # - test-git-guard.sh, test-process-guard.sh and test-merge-guard.sh pin the
 #   three .claude/hooks guards: the git and process commands that have
 #   destroyed work, and admin merges that skip the merge queue.
@@ -26,8 +21,9 @@ name: scripts
 #   those fixtures from the base commit, so this step is the one that tests a
 #   change to the gate itself) and Security's path list: which changes need
 #   Security's approval, and which docs and tests don't.
-# - .claude/skills/creating-pull-requests/scripts/test-watch-prs.sh pins the
-#   PR watcher's classifications, which agents act on when a PR stalls.
+# - check-merge-wording.sh fails on retired merge wording outside history (its
+#   header lists the words), so an agent never reads an old merge rule as a
+#   live one; its fixtures, test-check-merge-wording.sh, prove it can fail.
 # - test-no-early-exit-grep.sh keeps `… | grep -q` out of scripts and
 #   workflows: under pipefail, grep's early exit kills the writer with SIGPIPE
 #   and a match reads as a miss (dorkos-cloud #463). Under `if !`, that fails
@@ -72,11 +68,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Auto-merge arming gate
-        run: bash scripts/test-should-arm-automerge.sh
-
       - name: Git guard
-        if: ${{ !cancelled() }}
         run: bash scripts/test-git-guard.sh
 
       - name: Process guard
@@ -114,6 +106,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: node --test .github/scripts/security-*.test.mjs
 
-      - name: PR watcher
+      - name: Merge wording check fixtures
         if: ${{ !cancelled() }}
-        run: bash .claude/skills/creating-pull-requests/scripts/test-watch-prs.sh
+        run: bash scripts/test-check-merge-wording.sh
+
+      - name: No retired merge wording
+        if: ${{ !cancelled() }}
+        run: bash scripts/check-merge-wording.sh
