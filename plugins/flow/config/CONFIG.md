@@ -367,7 +367,8 @@ and in `config.local.json`:
 
 Some repositories open every pull request with a script of their own, which
 may add labels, cap open PRs, sign the body or turn on auto-merge.
-`openCommand` names it, so flow uses it too:
+`openCommand` names it, so flow uses it too. Update flow on every machine
+before you set it: an older flow opens PRs with `gh pr create`.
 
 ```jsonc
 "land": {
@@ -378,11 +379,11 @@ may add labels, cap open PRs, sign the body or turn on auto-merge.
 - **The command.** The first entry is a path from the repository root with at
   least one folder (`scripts/open-pr.sh`), never a bare command name: letters,
   digits and `. _ + - /`, no leading `-` or `/`, no `.` or `..` segment. A path
-  must be a committed file, the same as on the default branch, and not a
-  symlink, with no symlink on the way to it. Flow checks only this file; the
-  helpers it calls are the repo's concern. It runs the worktree's copy in
-  place (so it finds those helpers), with no shell, in the item's worktree,
-  for up to five minutes. A PR that changes its own opener is refused: open
+  must be a committed, executable file (mode 100755), the same as on the
+  default branch, and neither a symlink nor reached through one. Flow checks
+  only this file; the helpers it calls are the repo's concern. It runs the
+  worktree's copy in place (so it finds those helpers), with no shell, in the
+  item's worktree, for up to five minutes. A PR that changes its own opener is refused: open
   that one by hand, the way the repo says.
 - **Placeholders.** Any later entry may hold `{title}`, `{bodyFile}` (a file
   holding the PR body), `{base}` (the default branch) and `{head}` (the work
@@ -392,18 +393,20 @@ may add labels, cap open PRs, sign the body or turn on auto-merge.
 - **The PR address.** Flow takes the first address of a pull request on this
   repository, on the forge's own host, in the command's output
   (`https://<host>/<owner>/<name>/pull/<n>`), then checks it against the
-  forge's open PR for the branch. Another number stops `flow pr`; a check that
-  can't be read keeps the printed address, with a warning.
+  forge's open PR for the branch. When that can't be listed, the printed PR's
+  own head must be the reviewed commit. Another number, another head or no
+  answer stops `flow pr`, and nothing is recorded.
 - **What flow leaves to it.** `flow pr` skips flow's own cap (`pr.maxOpen`),
   never arms the PR, whatever `--arm` or `drain.armAutoMerge` say, and records
   whether the opener turned auto-merge on. `flow sweep` arms none of this
   repo's PRs: each comes back refused, `opener-owns-arm`. The drain only puts
   back an arm the opener turned on, or one flow itself took off for a review;
-  it never arms a PR the opener left off, and parks one the merge queue
-  removed instead. A person's approval still can: `flow review --approve` with
-  `gates.review.mergeOnApproval` arms through the guard as before. Flow still
-  signs the body with its provenance line, which names the chat that did the
-  work, so an opener should keep a signature already there.
+  it never arms a PR the opener left off, or one with no record of who opened
+  it, and parks one the merge queue removed instead. `flow review --approve
+  --by person` with `gates.review.mergeOnApproval` still arms through the
+  guard; `--by reviewer-agent` is refused, `opener-owns-arm`. Flow still signs
+  the body with its provenance line, which names the chat that did the work,
+  so an opener should keep a signature already there.
 - **When it fails.** A non-zero exit, a timeout or no PR address stops
   `flow pr`, with the command's output at the end of the message. Flow never
   opens the PR another way. Fix the opener and run `flow pr` again; if the
@@ -419,8 +422,8 @@ fetch), `flow pr` opens nothing, with or without an opener; a `land` setting
 this flow doesn't know means the config is newer than flow: update flow.
 
 When the default branch sets `openCommand`, the arm guard first refuses every
-arm but a person's approval and the drain putting back an opener's arm
-(`opener-owns-arm`), then checks the list below.
+arm but `flow review --approve --by person` and the drain putting back an
+opener's arm (`opener-owns-arm`), then checks the list below.
 
 Before every arm (`flow pr --arm`, `flow sweep`, `flow review --approve` with
 `gates.review.mergeOnApproval`, and the drain's re-arm), flow refuses when:
@@ -462,7 +465,7 @@ Before every arm (`flow pr --arm`, `flow sweep`, `flow review --approve` with
 7. it changes a workflow file or a local action (`.github/workflows/**`,
    `.github/actions/**`, Security's own workflow included), which refuses
    `workflow-changed`, or the forge can't give its whole file list, which
-   refuses `files-unreadable`. A person arms such a PR after Security reads it;
+   refuses `files-unreadable`. Flow leaves it unarmed; arm it the way your repo says;
 8. it comes from a fork;
 9. it changes a dependency file (any built-in security path but flow's config)
    while another such PR into the default branch
