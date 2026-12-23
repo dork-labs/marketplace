@@ -21,7 +21,8 @@ cd tools/schema-check
 npm ci
 npm run check   # the gate
 npm test        # its own tests
-npm run check:bump -- <base> <head>   # every changed package raised its version
+npm run check:bump -- <base> <head>   # every changed package carries a change note
+npm run release:packages -- --dry-run # what the next release would do
 ```
 
 ## Why this exists
@@ -94,22 +95,75 @@ DorkOS showed one version while Claude Code ran another. The check lives in
 `src/versions.ts` and needs no DorkOS schema, so bumping the pin has nothing to do
 with it.
 
-## Bump on change
+## Change notes
 
-`npm run check:bump -- <base> <head>` fails when a package's files changed
-between the two commits but its version did not go up. Claude Code reads a
-package's version from `plugin.json` (then the marketplace entry, then the
-commit); DorkOS reads the same, falling back to `.dork/manifest.json`. Once a
-package has a version, an install only updates when that number rises, so a
-change without a bump never reaches anyone. The check takes the version from
-`plugin.json`, then the manifest.
+**Never raise a package's version by hand.** A change to a package adds a
+change note; the daily release turns the notes into the next version
+(`decisions/261223-055000-package-versions-are-set-at-release.md`). Claude Code
+reads a package's version from `plugin.json` (then the marketplace entry, then
+the commit); DorkOS reads the same, falling back to `.dork/manifest.json`. Once
+a package has a version, an install only updates when that number rises, so
+every change has to end up under a higher one. When each branch chose that
+number, two branches took Flow 0.100.0 at once. Now no branch chooses it.
 
-- The change is measured from where `head` branched off `base`, so commits that
-  landed on `main` in the meantime never count.
+### Writing a note
+
+One file per change, in the package:
+`plugins/<pkg>/changelog/unreleased/<YYMMDD-HHMMSS>-<slug>.md`. The id is the UTC
+time you write it (`date -u +%y%m%d-%H%M%S`), the slug a few lowercase words
+joined by hyphens. Distinct names mean two branches never touch the same file.
+
+```markdown
+---
+bump: patch
+---
+
+- What changed, written for a person who installed the package.
+```
+
+- `bump:` is `patch` or `minor`, nothing else. `minor` when it adds or changes
+  what a person can do, `patch` for a fix or wording. A note can't ask for a
+  major, and there is no path for a major version today: making one needs a
+  reviewed change to this check first.
+- The body is the package's changelog bullets, in its own voice: Flow's say
+  what a Flow user notices. No `#` heading (it would split the section).
+- Leave every version field alone, `package-lock.json` included.
+- Editing a note that is still waiting for the release counts as a note.
+
+### What `check:bump` accepts
+
+`npm run check:bump -- <base> <head>` judges each versioned package whose
+files changed. Each one must be one of two shapes:
+
+- **A change.** It adds or edits at least one valid note, deletes none, and no
+  version field moves.
+- **A release.** The version rose by exactly the largest `bump:` of the notes
+  it deletes, from the version at `base`. It adds no note, and the package's
+  `CHANGELOG.md`, where it keeps one, gains a `## <new version>` section. It
+  changes nothing else in the package: only the version fields of
+  `plugin.json`, `.dork/manifest.json`, `package.json` and `package-lock.json`,
+  `CHANGELOG.md`, and the notes it deletes. Land code changes in their own pull
+  request, with a note.
+
+So these fail: a changed package with no note; a version raised with no notes
+deleted; notes deleted with no release; a malformed note (bad name, a `bump:`
+that isn't `patch` or `minor`, other frontmatter, no bullet, a heading, a
+code fence left open, CRLF); a release whose version isn't what its notes ask
+for; a release that changes any other file in the package, or anything in a
+version file besides its version; a release that deletes a `CHANGELOG.md` the
+package kept; and a release built on a
+`main` another release has since moved past (its version equals `base`'s). A
+note a release leaves behind is printed, not failed: in the queue it can be one
+that landed after the release was built, and it ships next time.
+
+- Files are measured from where `head` branched off `base`, so commits that
+  landed on `main` in the meantime never count. Notes are too. The version is
+  read at `base` itself, which is what stops two releases taking one number.
 - Every file counts, a README or `docs/` page included: it ships in the install.
 - A new package passes, and so does a deleted one. Removing a version fails.
 - A package that declares no version at either commit is exempt, with a note:
   Claude Code serves it by commit, so every change already reaches people.
+  Declaring a first version opts in.
 - A package is its `marketplace.json` entry name, the name people install. A
   moved directory whose entry keeps its name is still one package; a renamed
   entry is a new package plus a deleted one. An entry whose directory is still
@@ -117,12 +171,45 @@ change without a bump never reaches anyone. The check takes the version from
   directory, and a directory no entry lists is judged as `plugins/<dir>`.
 - A `plugin.json` or manifest at `head` that is not valid JSON fails, naming the file.
 - Both commits must be real commits; anything else fails before git sees it.
+- The release shape is checked per package, and only under `plugins/`. A change to
+  `.claude-plugin/marketplace.json` (an entry's `source`, say) is not part of it, so a
+  release pull request that also edits the catalog gets read for that by hand.
 
 CI runs it on every pull request (base against head), on every merge-queue run
 (the entry's base against the commit the queue built), and on every push to
-`main` (`before` against `after`). A queue entry's base is the entry ahead of it
-(or `main` when it is first), so two PRs that each bumped a package to the same
-version cannot both merge: the second one fails in the queue.
+`main` (`before` against `after`). Two pull requests that each add a note pass
+in either order. A queue entry's base is the entry ahead of it (or `main` when
+it is first), so two releases of one package cannot both merge: the second one
+fails in the queue.
+
+### The daily release
+
+Once a day, when any package has notes, one person or agent makes the release
+pull request. This is a hand run until a release app has its own identity;
+then a scheduled workflow does it.
+
+1. Make a worktree from `origin/main` (branch `release/packages-<YYMMDD>`).
+2. `npm run release:packages -- --dry-run` in `tools/schema-check` prints, per
+   package, the old and new version, every file it writes and every note it
+   deletes. A malformed note, disagreeing versions, a note or notes folder that
+   is a symlink or not a plain file, or any uncommitted change under `plugins/`
+   stops it, with nothing written. It releases only what is committed, because
+   that is all `check:bump` sees.
+3. `npm run release:packages` writes it: the version in `plugin.json`,
+   `.dork/manifest.json`, a root `package.json` and both versions in its
+   `package-lock.json`; a `## X.Y.Z` section at the top of `CHANGELOG.md`, in
+   the package's own format (it repeats the package's own bold "Reinstall ... to
+   receive this change." line when its changelog has one), holding every note's
+   bullets in file-name order; and the notes deleted. A package with no
+   `CHANGELOG.md` keeps no note text: its version goes up and its notes are
+   deleted, and nothing records what they said.
+   The release finds packages the way `check:bump` does, from the `source` of
+   each `.claude-plugin/marketplace.json` entry under `plugins/`, plus any
+   `plugins/<dir>` no entry covers, so the two never disagree about which
+   folder is which package.
+4. Read the diff, commit (`chore(release): <pkg> X.Y.Z, ...`), push, and open
+   it with `scripts/open-pr.sh`. Until it merges, `main` carries changes no
+   install has received yet.
 
 ## Allow rules
 

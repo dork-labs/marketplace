@@ -71,7 +71,7 @@ Review code for adherence to established patterns and conventions. Apply both ge
 - Inline comments explain non-obvious logic
 - Package docs (`README.md`, `SKILL.md`, command files) still match behaviour
 - No stale comments or misleading documentation
-- Breaking changes documented, and the package version bumped in `plugin.json` / `package.json` when behaviour ships
+- Breaking changes documented, and a change note in the package's `changelog/unreleased/` when behaviour ships; a version raised on a branch other than the daily release is a finding (`tools/schema-check/README.md`, "Change notes")
 
 ### 6. Production Readiness
 

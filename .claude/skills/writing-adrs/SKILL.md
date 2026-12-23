@@ -9,7 +9,7 @@ description: Guides writing concise, effective Architecture Decision Records. Us
 
 Architecture Decision Records (ADRs) capture significant technical decisions in a concise, standardized format. They answer "why did we do this?" for future developers and AI agents.
 
-**Where ADRs live.** This marketplace repo has no `decisions/` directory. Decisions about the contracts it consumes (the `dorkos.json` sidecar, `.dork/manifest.json`, `SKILL.md` `schedule:` blocks, the marketplace schema) belong to the DorkOS app repo, which owns those schemas and keeps its ADRs in `decisions/` there. For a decision local to this repo (for example, a flow plugin design choice), ask the user where it should be recorded before creating a new directory; `plugins/flow/docs/` is the likely home for flow.
+**Where ADRs live.** Decisions about how this repo works (how changes land, how packages are versioned and released) live in `decisions/` at the repo root, in the dorkos ADR format. Decisions about the contracts it consumes (the `dorkos.json` sidecar, `.dork/manifest.json`, `SKILL.md` `schedule:` blocks, the marketplace schema) belong to the DorkOS app repo, which owns those schemas and keeps its ADRs in `decisions/` there. A flow plugin design choice belongs in `plugins/flow/docs/`; ask the user when unsure.
 
 ## When to Write an ADR
 

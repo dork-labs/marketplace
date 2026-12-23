@@ -41,9 +41,9 @@ used to exempt test folders and root docs, and `security-manifest-paths.mjs` rea
 plugin's files to take the exemption away from any test folder something pointed at.
 Security's review of DOR-3713 (2026-11-03) replaced both, for three reasons:
 
-- **It saved no labels.** `skills and manifests` makes every change to a package that
-  already declares a version raise it in `plugin.json`, which is a security path, so a
-  plugin PR needed the label anyway. All seven packages here declare one, and none of the
+- **It saved no labels.** `skills and manifests` made every change to a package that
+  already declares a version raise it in `plugin.json` (now: add a change note inside the
+  package, also a security path), so a plugin PR needed the label anyway. All seven packages here declare one, and none of the
   last 60 commits touching `plugins/` changed exempt paths alone. A brand-new package skips
   the bump, so one that adds only exempt files is the case that now costs a label.
 - **It needed new spellings at every review.** Each adversarial pass found another way to

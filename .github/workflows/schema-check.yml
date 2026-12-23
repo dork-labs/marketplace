@@ -2,8 +2,8 @@ name: schemas
 
 # Repo-wide gate: every plugin's SKILL.md schedule blocks and manifest files,
 # checked against the real DorkOS Zod schemas; every package's version files
-# agreeing with each other; and every package whose files changed raising its
-# version (bump on change). See tools/schema-check/README.md for why each exists
+# agreeing with each other; and every package whose files changed carrying a
+# change note, or being a release of its notes. See tools/schema-check/README.md for why each exists
 # and where the schemas come from.
 #
 # Its own job, separate from `flow`, on the same rule that workflow states: jobs
@@ -94,15 +94,15 @@ jobs:
       # - merge_group: the queue entry's base against the commit the queue built.
       #   The base is the commit this entry sits on: `main` for the first entry,
       #   and the entry ahead of it for every later one (so the range holds this
-      #   PR's change and nothing else). That is what catches two PRs that each
-      #   bumped a package to the same version: whichever is queued second sees
-      #   the first's bump already in its base, and fails before it merges.
+      #   PR's change and nothing else). That is what catches two releases of
+      #   one package taking the same version: whichever is queued second sees
+      #   the first's version already in its base, and fails before it merges.
       # - push to main: the commit before the push against the one after. With
       #   the queue in place this repeats the queue's answer; it stays as the
       #   check on anything that reaches `main` some other way.
       #
       # The SHAs go through env, never into the script text.
-      - name: Every changed package raised its version
+      - name: Every changed package carries a change note or is a release
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}

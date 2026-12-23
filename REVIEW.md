@@ -85,9 +85,10 @@ found is a nit, open with "No blocking issues."
   could fail.
 - Claims about a tracker or CLI ("verified against …") name the version and date
   they were checked, and nothing un-verified is stated as fact.
-- Version agreement and bump-on-change are enforced by `tools/schema-check`
+- Version agreement and change notes are enforced by `tools/schema-check`
   (`npm run check` and `npm run check:bump`, run by the `schemas` workflow), so
-  don't re-check by hand that a package's version files match or went up.
+  don't re-check by hand that a package's version files match or that a note is
+  there. Do read a note's bullets as release notes.
 - Removed or renamed things leave no surviving references, in prose and config as
   well as code.
 
