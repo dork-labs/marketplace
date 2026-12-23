@@ -1052,6 +1052,89 @@ describe('applyWorkState', () => {
     expect(error).toBeInstanceOf(TrackerError);
   });
 
+  describe('on an item with more labels than one read returns (DOR-5759)', () => {
+    /** 130 labels: the item's type and agent label plus 128 of its own. */
+    const own = Array.from({ length: 128 }, (_, i) => ({
+      id: `lbl-own-${i}`,
+      name: `own-${i}`,
+      parent: null,
+    }));
+    const labels = [
+      ...own.slice(0, 60),
+      { id: labelId('type/task'), name: 'task', parent: { name: 'type' } },
+      { id: labelId('agent/ready'), name: 'ready', parent: { name: 'agent' } },
+      ...own.slice(60),
+    ];
+
+    /** The write-read gives the first page only, as Linear does at `first: 100`. */
+    const firstPage = (call: Call) => {
+      const envelope = replay(WRITE_READ, call) as {
+        data: { data: { issue: { state: unknown; issueLabels: { nodes: unknown[] } } } };
+      };
+      envelope.data.data.issue.state = { id: 'st-todo', type: 'unstarted' };
+      envelope.data.data.issue.issueLabels.nodes = labels.slice(0, 100);
+      return envelope;
+    };
+
+    /** The issue's labels, paged by cursor the way Linear pages a connection. */
+    const labelPage = (call: Call, page: (nodes: unknown[], next: number) => unknown) => {
+      const start = call.variables.after === null ? 0 : Number(call.variables.after);
+      const size = Number(call.variables.first);
+      const next = start + size;
+      return okEnvelope({
+        issue: {
+          id: 'uuid-DOR-2367',
+          identifier: 'DOR-2367',
+          team: TEAM,
+          pagedLabels: page(labels.slice(start, next), next),
+        },
+      });
+    };
+
+    it('reads every page of labels before writing, so none is lost', async () => {
+      // Purpose: labelIds replaces the whole set. Written from the first page
+      // alone, it would strip the 30 labels past it.
+      const { adapter, calls } = build((call) => {
+        if (call.operation === 'FlowWriteRead') return firstPage(call);
+        if (call.operation === 'FlowIssueLabels')
+          return labelPage(call, (nodes, next) => ({
+            pageInfo: { hasNextPage: next < labels.length, endCursor: String(next) },
+            nodes,
+          }));
+        return okEnvelope({ issueUpdate: { success: true } });
+      });
+      await adapter.applyWorkState(STALE_ITEM, { agentLabel: 'agent/claimed' });
+
+      const write = calls.find((call) => call.operation === 'FlowApplyWorkState');
+      const written = (write?.variables.input as { labelIds: string[] }).labelIds;
+      const expected = [
+        ...labels.map((label) => label.id).filter((id) => id !== labelId('agent/ready')),
+        labelId('agent/claimed'),
+      ];
+      expect(written).toHaveLength(130);
+      expect([...written].sort()).toEqual([...expected].sort());
+    });
+
+    it.each<[string, (nodes: unknown[], next: number) => unknown]>([
+      ['no page info', (nodes) => ({ nodes })],
+      ['another page but no cursor', (nodes) => ({ pageInfo: { hasNextPage: true }, nodes })],
+      ['no label list', () => null],
+    ])('writes nothing when the label pages carry %s', async (_name, page) => {
+      // Purpose: a label read that may be short is a failed read, never the set.
+      const { adapter, calls } = build((call) => {
+        if (call.operation === 'FlowWriteRead') return firstPage(call);
+        if (call.operation === 'FlowIssueLabels') return labelPage(call, page);
+        return okEnvelope({ issueUpdate: { success: true } });
+      });
+      const error = await rejection(
+        adapter.applyWorkState(STALE_ITEM, { agentLabel: 'agent/claimed' })
+      );
+      expect(error).toBeInstanceOf(TrackerError);
+      expect((error as Error).message).toMatch(/DOR-2367/);
+      expect(calls.some((call) => call.operation === 'FlowApplyWorkState')).toBe(false);
+    });
+  });
+
   it('reports a missing item as a precondition failure and writes nothing', async () => {
     // Purpose: like getItem, a missing item is exit 5 (the item), not exit 4
     // (the tracker), whichever verb met it first.
