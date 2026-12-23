@@ -24,6 +24,8 @@
  * | `freeze` | a release freeze is on |
  * | `changes-requested` | a reviewer asked for changes |
  * | `failing-checks` | a required check failed or was cancelled |
+ * | `files-unreadable` | the forge could not give the PR's whole file list |
+ * | `workflow-changed` | the PR changes a workflow file or a local action (`.github/workflows/**`, `.github/actions/**`), the one behind Security's check included |
  * | `security-check-missing` | Security's check (`land.securityCheck`, default `pr-gates`) has not reported on the head, or flow could not read it |
  * | `security-check-stale` | the check was read on a commit other than the head |
  * | `security-check-workflow-missing` | the workflow Security's check belongs to (`land.securityWorkflow`, default `.github/workflows/pr-gates.yml`) has not reported it on the head; the same name from another workflow or app never counts |
@@ -249,6 +251,8 @@ export type RefusalSlug =
   | 'freeze'
   | 'changes-requested'
   | 'failing-checks'
+  | 'files-unreadable'
+  | 'workflow-changed'
   | 'security-check-missing'
   | 'security-check-stale'
   | 'security-check-pending'
@@ -296,6 +300,24 @@ function labelNames(facts: Record<string, unknown>): string[] | null {
     names.push(name.toLowerCase());
   }
   return names;
+}
+
+/**
+ * The workflow files and local actions among the PR's files, or `null` when
+ * the list is missing or incomplete. Exact case: GitHub reads workflows only
+ * from `.github/workflows/` and `.github/actions/` as written.
+ */
+function workflowFiles(files: unknown): string[] | null {
+  if (!Array.isArray(files)) return null;
+  const hits: string[] = [];
+  for (const file of files) {
+    if (typeof file !== 'string') return null;
+    const path = file.replace(/^\.\//, '');
+    if (path.startsWith('.github/workflows/') || path.startsWith('.github/actions/')) {
+      hits.push(path);
+    }
+  }
+  return hits;
 }
 
 /** The refusal shape. */
@@ -504,6 +526,19 @@ export function decideArm(input: unknown, policy: ArmPolicy): ArmDecision {
   const red = redRequiredChecks(facts, policy.securityCheck);
   if (red.length > 0) {
     return refuse('failing-checks', `required checks are red: ${red.join(', ')}`);
+  }
+  const workflows = workflowFiles(facts.files);
+  if (workflows === null) {
+    return refuse(
+      'files-unreadable',
+      'the forge could not give the whole file list, so flow cannot rule out a workflow change; a person arms it after Security reads it'
+    );
+  }
+  if (workflows.length > 0) {
+    return refuse(
+      'workflow-changed',
+      `It changes ${workflows.join(', ')}. Flow never arms a PR that changes a workflow or a local action. A person arms it after Security reads it.`
+    );
   }
   return decideSecurityCheck(facts, policy, reviewed);
 }

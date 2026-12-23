@@ -13,8 +13,8 @@ it is ready or parked. Never claim a lower item instead.
    or the item came from any source in step 1, write no done-when, size or type for it:
    go to step 4.
 3. **Make it ready** with Path B of `<flow-root>/skills/triaging-work/SKILL.md`. The
-   order already chose it: Path B's rule that a Should or Could stays unreadied until
-   the groom promotes it does **not** apply here. Backfill a missing size, write a
+   order already chose it: Path B's `v1` rule that a Should or Could waits
+   for the groom does **not** apply here. Backfill a missing size, write a
    `## Done when` (one to three checkable lines) when the item says plainly what done
    means, then `flow triage <id> --ready --stage <stage> --json` (`--type <kind>` too
    if you reclassify it). That command refuses an item still missing a size or a

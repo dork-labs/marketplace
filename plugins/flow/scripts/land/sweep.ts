@@ -8,7 +8,8 @@
  * 1. it is neither armed nor in the merge queue;
  * 2. every required check passed (a check still running is not green, and a
  *    required check that never reported has not passed);
- * 3. when the route has a QA step (not `light`), the QA label was added after
+ * 3. when the route has a QA step (not `light`) and `review.qaLabel` names a
+ *    label, that label was added after
  *    the current head arrived as the PR's head (`Forge.headPushedAt`: the last
  *    force-push that left it, else the first check suite a push to the PR's
  *    branch made for it; server times a commit's own dates cannot move, and a
@@ -63,8 +64,8 @@ export interface ClearanceFacts {
 
 /** The review labels the sweep reads. */
 export interface ReviewLabels {
-  /** `review.qaLabel`. */
-  qa: string;
+  /** `review.qaLabel`, or `null` when the repo names no QA label (nothing to wait for). */
+  qa: string | null;
 }
 
 /**
@@ -111,9 +112,9 @@ export function clearance(input: ClearanceFacts, labels: ReviewLabels): Clearanc
   const red = notGreen(input.facts, input.requiredChecks);
   if (red.length > 0)
     return no('checks-not-green', `required checks are not green: ${red.join(', ')}`);
-  if (!input.route.steps.qa) return { cleared: true };
-  const head = input.facts.headRefOid.slice(0, 7);
   const label = labels.qa;
+  if (!input.route.steps.qa || label === null) return { cleared: true };
+  const head = input.facts.headRefOid.slice(0, 7);
   const at = input.labelledAt[label.toLowerCase()] ?? null;
   if (at === null) {
     return no('qa-label-missing', `it has no "${label}" label a person added`);

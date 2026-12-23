@@ -89,7 +89,7 @@ async function sweepOne(
     const status = await forge.prStatus(pr.number);
     const facts = await forge.armFacts(pr.number);
     route = reviewRoute(facts.files, shared.policy);
-    const wanted = route.steps.qa ? [shared.labels.qa] : [];
+    const wanted = route.steps.qa && shared.labels.qa !== null ? [shared.labels.qa] : [];
     const labelledAt: Record<string, string | null> = {};
     for (const label of wanted) {
       labelledAt[label.toLowerCase()] =

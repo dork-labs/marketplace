@@ -103,8 +103,8 @@ describe('FlowConfigSchema — parsing the §9 config.json', () => {
       reviewers: 1,
       designPaths: [],
       lightPaths: [],
-      qaLabel: 'qa-go',
-      designLabel: 'design-ok',
+      qaLabel: null,
+      designLabel: null,
     });
     expect(cfg.pr).toEqual({ maxOpen: 8, staleDays: 3, maxBehind: 20 });
     expect(cfg.context.compactionTrigger).toBe(0.65);

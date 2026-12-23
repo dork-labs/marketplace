@@ -570,7 +570,7 @@ export interface MakeReady {
  * in the order and is listed in `held` with why: it has an open PR, the
  * open-PR cap holds it (only Urgent starts at the cap), its owner is not one
  * the agent may claim, it waits for a person's answer (`agent/needs-input`),
- * or it came from outside the team and is not ready (only a person or the PM
+ * or it came from outside the team and is not ready (only a person, or the reviewer the repo names,
  * readies those). The first item past those gates that is not ready, or lacks
  * the `agent/ready` claim gate, is {@link NextOrder.makeReady}: the walk stops
  * there, and every item below it waits behind it, so the drain never takes a
@@ -616,7 +616,10 @@ export function pickFromOrder(
     } else if (hasLabel(item, AGENT_NEEDS_INPUT)) {
       reasons.set(id, 'waits for a person (agent/needs-input)');
     } else if (!ready && hasLabel(item, AGENT_FROM_OUTSIDE)) {
-      reasons.set(id, 'from outside the team: a person or the PM readies it');
+      reasons.set(
+        id,
+        'from outside the team: a person, or the reviewer your repo names, readies it'
+      );
     } else if (!ready) {
       const missing = issue.readiness.ready ? [] : issue.readiness.reasons;
       makeReady = {

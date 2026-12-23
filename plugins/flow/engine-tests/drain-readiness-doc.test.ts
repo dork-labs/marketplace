@@ -44,7 +44,7 @@ describe('the drain makes an unready top item ready before anything below it', (
 
   it('overrides triaging-work Path B: a Should or Could at the top is readied or parked, not left', () => {
     expect(UNREADY).toMatch(
-      /Path B's rule that a Should or Could stays unreadied until\s+the groom promotes it does \*\*not\*\* apply here/
+      /Path B's `v1` rule that a Should or Could waits\s+for the groom does \*\*not\*\* apply here/
     );
   });
 
