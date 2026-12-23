@@ -14,9 +14,10 @@
  * only by keys the schema has no field for, so every value this flow does know
  * is checked exactly as it would have been. Only one thing changes: a key that
  * is a misspelling (`land.preArn` for `land.preArm`) leaves its field at the
- * default, which may be looser than what the person meant. So the commands that
+ * default, which may be looser than what the person meant. So a key that may
+ * misspell a {@link FAIL_CLOSED_SETTINGS} entry stops the load, the commands that
  * arm a PR or open one refuse when any key under {@link SAFETY_BLOCKS} was
- * dropped ({@link unknownKeysRefusal}); every other command loads with a warning.
+ * dropped ({@link unknownKeysRefusal}), and everything else loads with a warning.
  *
  * @module @dorkos/flow/unknown-keys
  */
@@ -76,8 +77,14 @@ export function parseDroppingUnknownKeys<T>(
   return { result, dropped };
 }
 
-/** The value at `path` inside `root`, or `undefined`. */
-function at(root: unknown, path: readonly PropertyKey[]): unknown {
+/**
+ * The value at `path` inside `root`, or `undefined`.
+ *
+ * @param root - A parsed JSON value.
+ * @param path - Object keys and array indices, as a Zod issue gives them.
+ * @returns What sits there.
+ */
+export function at(root: unknown, path: readonly PropertyKey[]): unknown {
   let cursor = root;
   for (const step of path) {
     if (Array.isArray(cursor) && typeof step === 'number') cursor = cursor[step];
@@ -111,6 +118,41 @@ function stripped(
 /** A path as one dotted string: `land.preArm.0.run`. */
 function dotted(path: readonly PropertyKey[]): string {
   return path.map(String).join('.');
+}
+
+/**
+ * The settings that fail closed at load. Each is a limit a person may write
+ * stricter than its default, read by commands that run work without a person
+ * (plan approval, the circuit breaker, when to proceed without asking, how much
+ * runs at once, the drain's permission mode, the self-test's spend). An unknown
+ * key inside one, or in a block on the way to one (`gates.circuitBreakr`,
+ * `autonomy.wipcap`), may be a misspelling of it, so it stops the load rather
+ * than leave the setting at its default ({@link stopsTheLoad}). The top level is
+ * not on the way: a `//` note or a newer flow's block there still only warns.
+ */
+export const FAIL_CLOSED_SETTINGS = [
+  'gates.planApproval',
+  'gates.circuitBreaker',
+  'involvement.calibration.proceedSilentlyWhen',
+  'autonomy',
+  'drain.permissionMode',
+  'selfImprovement.selftest.liveBudgetUsd',
+] as const;
+
+/**
+ * Whether a dropped key must stop the load: it sits inside a
+ * {@link FAIL_CLOSED_SETTINGS} entry, or directly in a block (not the top level)
+ * that holds one.
+ *
+ * @param key - A dotted path, as {@link parseDroppingUnknownKeys} names it.
+ * @returns `true` when the key may be a misspelt fail-closed setting.
+ */
+export function stopsTheLoad(key: string): boolean {
+  const parent = key.includes('.') ? key.slice(0, key.lastIndexOf('.')) : '';
+  return FAIL_CLOSED_SETTINGS.some(
+    (setting) =>
+      key.startsWith(`${setting}.`) || (parent !== '' && setting.startsWith(`${parent}.`))
+  );
 }
 
 /**

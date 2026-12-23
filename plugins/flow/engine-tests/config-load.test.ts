@@ -344,3 +344,54 @@ describe('unknown keys where they guard an arm or an open', () => {
     expect(unknownKeysRefusal(ignoredKeys)).not.toContain('dispatch.x');
   });
 });
+
+describe('unknown keys beside a setting that fails closed', () => {
+  // A misspelled stricter value here must not fall back to a looser default,
+  // so an unknown key beside (or inside) one of these settings stops the load.
+  it.each([
+    ['gates.planApproval', { gates: { planAproval: true } }, 'gates.planAproval'],
+    [
+      'gates.circuitBreaker',
+      { gates: { circuitBreakr: { tokenBudget: 1000 } } },
+      'gates.circuitBreakr',
+    ],
+    [
+      'involvement.calibration.proceedSilentlyWhen',
+      { involvement: { calibration: { proceedSilentlyWen: ['reversible'] } } },
+      'involvement.calibration.proceedSilentlyWen',
+    ],
+    ['autonomy', { autonomy: { wipcap: { global: 1 } } }, 'autonomy.wipcap'],
+    ['drain.permissionMode', { drain: { permisionMode: 'default' } }, 'drain.permisionMode'],
+    [
+      'selfImprovement.selftest.liveBudgetUsd',
+      { selfImprovement: { selftest: { liveBudgetUSD: 0.5 } } },
+      'selfImprovement.selftest.liveBudgetUSD',
+    ],
+  ])('stop the load on an unknown key next to %s, naming it', (_setting, value, key) => {
+    writeCommitted(value);
+    const error = thrown(() => loadConfig(roots(), {}));
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).message).toContain(`  ${key}: flow does not know this setting`);
+  });
+
+  it('stop the load on an invalid known value, naming its path and value', () => {
+    writeCommitted({ drain: { permissionMode: 'yolo' }, autonomy: { wipCap: { global: -1 } } });
+    const message = (thrown(() => loadConfig(roots(), {})) as ConfigError).message;
+    expect(message).toMatch(/ {2}drain\.permissionMode: .*\(got "yolo"\)/);
+    expect(message).toMatch(/ {2}autonomy\.wipCap\.global: .*\(got -1\)/);
+  });
+
+  it('still drop an unknown key in a neighbouring block that guards nothing', () => {
+    writeCommitted({
+      involvement: { nudge: { someFutureKey: 1 } },
+      selfImprovement: { journal: { someFutureKey: 1 } },
+    });
+    const { warnings } = loadConfig(roots(), {});
+    expect(warnings).toContain(
+      'flow does not know "involvement.nudge.someFutureKey" and ignored it'
+    );
+    expect(warnings).toContain(
+      'flow does not know "selfImprovement.journal.someFutureKey" and ignored it'
+    );
+  });
+});

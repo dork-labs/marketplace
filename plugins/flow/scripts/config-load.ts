@@ -20,7 +20,8 @@
  * failing the parse, matching `validate-config.ts` and CONFIG.md ("flow's config
  * check reports them as warnings; it ignores them rather than rejecting the
  * file"): a `//` note, a setting a later flow removed, or one a newer flow added
- * must not stop the CLI. The dropped keys are returned as `ignoredKeys`, so the
+ * must not stop the CLI. One that may misspell a setting that fails closed
+ * (`unknown-keys.ts`, `FAIL_CLOSED_SETTINGS`) stops it instead. The dropped keys are returned as `ignoredKeys`, so the
  * commands that arm or open a PR can refuse on one (`unknown-keys.ts`). Every
  * other schema failure is a {@link ConfigError} naming each path.
  *
@@ -51,7 +52,7 @@ import {
 import { FlowConfigSchema, type FlowConfig } from './config-schema.ts';
 import { canonicalProjectRoot } from './main-checkout.ts';
 import { ConfigError } from './errors.ts';
-import { parseDroppingUnknownKeys } from './unknown-keys.ts';
+import { at, parseDroppingUnknownKeys, stopsTheLoad } from './unknown-keys.ts';
 
 /** The tracker credentials, kept out of the policy config. */
 export interface FlowSecrets {
@@ -256,20 +257,34 @@ function deepMerge(
 
 /**
  * Parse the merged policy, dropping every key it holds that flow does not know,
- * at any depth, with one warning each ({@link parseDroppingUnknownKeys}). Any
- * other failure is a {@link ConfigError}.
+ * at any depth, with one warning each ({@link parseDroppingUnknownKeys}), except
+ * one that may misspell a fail-closed setting ({@link stopsTheLoad}). That, and
+ * any other failure, is a {@link ConfigError} naming each path and the value
+ * found there.
  */
 function parsePolicy(
   policy: Record<string, unknown>,
   warnings: string[]
 ): { config: FlowConfig; ignoredKeys: string[] } {
   const { result, dropped } = parseDroppingUnknownKeys(FlowConfigSchema, policy);
-  if (result.success) {
+  const stops = dropped.filter(stopsTheLoad);
+  if (result.success && stops.length === 0) {
     for (const key of dropped) warnings.push(`flow does not know "${key}" and ignored it`);
     return { config: result.data, ignoredKeys: dropped };
   }
-  const lines = result.error.issues.map(
-    (issue) => `  ${issue.path.length === 0 ? '(root)' : issue.path.join('.')}: ${issue.message}`
-  );
+  const lines = [
+    ...(result.success ? [] : result.error.issues).map((issue) => {
+      const where = issue.path.length === 0 ? '(root)' : issue.path.join('.');
+      const value = at(policy, issue.path);
+      const shown = value === undefined ? '' : JSON.stringify(value);
+      const got =
+        shown === '' ? '' : ` (got ${shown.length > 80 ? `${shown.slice(0, 77)}...` : shown})`;
+      return `  ${where}: ${issue.message}${got}`;
+    }),
+    ...stops.map(
+      (key) =>
+        `  ${key}: flow does not know this setting, and here a misspelled stricter value would fall back to a looser default. Fix the name, or update flow`
+    ),
+  ];
   throw new ConfigError(`flow's settings are not valid:\n${lines.join('\n')}`);
 }
