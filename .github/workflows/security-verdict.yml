@@ -1,0 +1,122 @@
+name: security-verdict
+
+# The Security lens's check (DOR-5750, ported from dork-labs/dorkos).
+# claude-code-review.yml reviews each PR head as DorkOS Security, using the
+# default branch's ci/security/review-lens.md, and posts one fixed-shape verdict
+# through `review-gh.sh security-verdict`, stamped with the head it reviewed.
+# When that run finishes, this workflow reads the verdict, as data, with
+# scripts/security-verdict-check.sh, and posts a `security-verdict` commit
+# status on the head: success only on claude[bot]'s `pass` for that exact head;
+# failure on `fail`, or when the head got no verdict; error when GitHub could
+# not be read. The status is for display only: pr-gates does not read it, but
+# runs the same script on claude[bot]'s verdict comment itself.
+#
+# WHY A SEPARATE WORKFLOW, ON `workflow_run`: a `workflow_run` workflow always
+# runs the DEFAULT BRANCH's copy of this file, and the sparse checkout below is
+# the default branch too, so a PR cannot edit the check that judges it. It holds
+# no secret. Its writes are the commit status and re-runs of pr-gates. Findings
+# are never posted: this repository is public.
+
+on:
+  workflow_run:
+    workflows: [claude-code-review]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  statuses: write
+  # Only to re-run this head's unpassed pr-gates runs after a pass (last step).
+  actions: write
+
+concurrency:
+  group: security-verdict-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  security-verdict:
+    # A skipped or cancelled review (a no-op label, a superseded run) judged
+    # nothing, so it says nothing either way. Only same-repo PR runs carry the
+    # PR in the payload; a manual dispatch's verdict is read by hand.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion != 'skipped' &&
+      github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/security-verdict-check.sh
+            .github/scripts/required-workflow-runs.jq
+          sparse-checkout-cone-mode: false
+
+      - name: Post the Security lens verdict for the reviewed head
+        id: post
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::unexpected head '$HEAD_SHA'"; exit 1; }
+          pr=$(jq -r --arg h "$HEAD_SHA" '[.[] | select(.head.sha == $h) | .number] | first // empty' <<<"$PRS")
+          if ! [[ "$pr" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::notice::No same-repo pull request for $HEAD_SHA in this review run; nothing to post."
+            exit 0
+          fi
+          rc=0
+          out=$(bash scripts/security-verdict-check.sh "$pr" "$HEAD_SHA" 2>&1) || rc=$?
+          echo "$out"
+          case "$rc" in
+            0) state=success ;;
+            1) state=failure ;;
+            *) state=error ;;
+          esac
+          # A status description is at most 140 characters.
+          desc=$(head -n 1 <<<"$out" | cut -c1-140)
+          gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+            -f state="$state" -f context=security-verdict \
+            -f description="$desc" -f target_url="$RUN_URL" >/dev/null
+          echo "Posted security-verdict: $state on #$pr at ${HEAD_SHA:0:7}"
+          echo "state=$state" >>"$GITHUB_OUTPUT"
+
+      # pr-gates reads the verdict comment, but it runs on PR events, usually
+      # before the review finishes, so its first runs on a head are red. After a pass,
+      # re-run every finished pr-gates run on this head that did not pass, newest
+      # first (at most 6), so auto-merge can go ahead without a push and no stale
+      # red is left on the PR. A re-run keeps the run on the PR's head. Best
+      # effort: a failure here only warns, and the next push re-runs pr-gates.
+      - name: Re-run pr-gates for this head
+        if: steps.post.outputs.state == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -o pipefail
+          ids=$(gh api --paginate "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" \
+            --jq '.workflow_runs[]' |
+            jq -rs -L .github/scripts 'include "required-workflow-runs"; unpassed_reruns("pr-gates.yml"; 6) | .[]') || {
+            echo "::warning::could not list pr-gates runs for ${HEAD_SHA:0:7}"
+            exit 0
+          }
+          if [ -z "$ids" ]; then
+            echo "::notice::No finished, unpassed pr-gates run for ${HEAD_SHA:0:7}; one still running will read the verdict itself."
+            exit 0
+          fi
+          for id in $ids; do
+            if gh api --method POST "repos/$REPO/actions/runs/$id/rerun" >/dev/null; then
+              echo "Re-ran pr-gates run $id"
+            else
+              echo "::warning::could not re-run pr-gates run $id"
+            fi
+          done
