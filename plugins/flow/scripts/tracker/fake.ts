@@ -437,7 +437,7 @@ export class FakeTracker {
         const cap = this.backlog.maxReadableLabels;
         if (cap !== undefined && item.labels.length >= cap) {
           throw new TooManyLabelsError(
-            `${identifier} has ${cap} or more labels, more than flow can read in one go; remove some labels from it in the tracker so flow can work it`
+            `${identifier} has ${cap} or more labels, more than flow can read in one go. Remove some in the tracker so flow can work it`
           );
         }
         if (opts.comments !== undefined && opts.comments > 0) {

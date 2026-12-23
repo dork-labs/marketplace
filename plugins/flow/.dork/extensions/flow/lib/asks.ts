@@ -336,15 +336,11 @@ export function questionAsk(project: AskProject, facts: QuestionFacts): Ask {
       input: base(project, {
         key,
         title: named === null ? 'An agent needs an answer' : `An agent needs an answer on ${named}`,
-        why: "It stopped to ask you something and won't go ahead until someone answers. The question is on the item.",
+        // With no question on the run, `flow answer` refuses a reply from here
+        // (DOR-3795): the drain resumes only on a reply on the item itself.
+        why: "It stopped to ask you something and won't go ahead until someone replies on the item, from a tracker account other than flow's.",
         detail: facts.identifier,
-        actions: facts.actionable
-          ? {
-              kind: 'word',
-              label: 'Reply',
-              input: { placeholder: 'Your answer', maxLength: MAX_NOTE },
-            }
-          : openAction(project, 'Open'),
+        actions: openAction(project, 'Open'),
       }),
       marker: facts.parkedAt ?? 'unknown',
       answerIn: 'flow',
@@ -510,11 +506,11 @@ export function retryAsk(
         named === null
           ? 'Try fixing the failing checks?'
           : `Try fixing the failing checks on ${named}?`,
-      why: 'The checks failed after the last change. Flow can look at why and push a fix; no means it waits for you.',
+      // `flow answer` refuses the go-ahead on this park, which has no question
+      // (DOR-3795): a reply on the item is what sends the drain back to fixing.
+      why: "The checks failed after the last change. To have flow fix them, reply on the item from a tracker account other than flow's.",
       detail: facts.identifier,
-      actions: facts.actionable
-        ? { kind: 'yes-no', approveLabel: 'Fix it', rejectLabel: 'Leave it' }
-        : openAction(project, 'Open'),
+      actions: openAction(project, 'Open'),
     }),
     marker: facts.parkedAt ?? 'unknown',
     answerIn: 'flow',
@@ -572,7 +568,11 @@ export function safeAsk(ask: Ask): Ask {
   return { ...ask, input };
 }
 
-/** The answer a person gives to "Fix it", posted on the item so the drain goes back to fixing. */
+/**
+ * The go-ahead "Fix it" used to post. Unused while `flow answer` refuses words
+ * on a park with no question (DOR-3795); kept for when it can record one the
+ * drain reads.
+ */
 export const FIX_IT_ANSWER = 'Go ahead: look at why the checks failed and push a fix.';
 
 /** "Next time, on its own?" (§7.8), by kind. */

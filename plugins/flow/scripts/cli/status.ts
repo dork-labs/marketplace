@@ -42,7 +42,7 @@ import { loadConfig } from '../config-load.ts';
 import { isTeamSource, readIntakeMarks, resolveIntakeSources, sourceKey } from '../intake.ts';
 import { formatWhen } from '../question.ts';
 import { withSetupNudge } from './setup-nudge.ts';
-import { TrackerError, PreconditionError } from '../errors.ts';
+import { PreconditionError, TooManyLabelsError, TrackerError } from '../errors.ts';
 import { currentArmRefusal, type FlowRun } from '../flow-run.ts';
 import { openFlowStateFile } from '../flow-state-file.ts';
 import { limitLine } from '../drain/handoff-exec.ts';
@@ -331,6 +331,8 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   let items: WorkItem[];
   let display: { approximate: true; lastReadAt: string | null } | undefined;
   let question: ParkedEntry['question'] = null;
+  /** Items flow could not read for their labels: no drift is guessed about them. */
+  const unreadable = new Set<string>();
   if (ctx.snapshotPath !== undefined) {
     const snapshot = readSnapshotFile(ctx.snapshotPath, true);
     if (snapshot.panelOnly)
@@ -340,10 +342,23 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   } else if (focus !== undefined) {
     const adapter = await ctx.adapter();
     requireCapabilities(adapter, ['getItem']);
-    const item = await adapter.getItem(focus, { comments: QUESTION_COMMENTS });
-    const agentId = await agentAccount(ctx, adapter);
-    question = lastQuestion(item.comments, agentId);
-    items = [item];
+    // An item with more labels than flow can read throws here too (DOR-3809).
+    // Say so, and still show what the run store knows, the drain's skip among it.
+    const item = await adapter
+      .getItem(focus, { comments: QUESTION_COMMENTS })
+      .catch((error: unknown) => {
+        if (!(error instanceof TooManyLabelsError)) throw error;
+        ctx.warn(error.message);
+        unreadable.add(focus);
+        return null;
+      });
+    if (item === null) {
+      items = [];
+    } else {
+      const agentId = await agentAccount(ctx, adapter);
+      question = lastQuestion(item.comments, agentId);
+      items = [item];
+    }
   } else {
     const adapter = await ctx.adapter();
     requireCapabilities(adapter, ['getBacklogSnapshot']);
@@ -351,7 +366,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   }
   if (focus !== undefined) {
     runs = runs.filter((run) => run.identifier === focus || run.issueId === focus);
-    if (items.length === 0 && runs.length === 0) {
+    if (items.length === 0 && runs.length === 0 && !unreadable.has(focus)) {
       throw new PreconditionError(`${focus} is not in the backlog and has no run record.`);
     }
   }
@@ -390,7 +405,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       continue;
     }
     inFlight.push(row);
-    if (run.status === 'running') {
+    if (run.status === 'running' && !unreadable.has(run.identifier)) {
       if (item?.stateCategory !== 'started') {
         drift.push({
           identifier: run.identifier,
@@ -461,7 +476,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     drift.push({
       identifier: skip.identifier,
       kind: 'drain-skipped',
-      detail: `was skipped by the last drain pass${lastPassAt === null ? '' : ` (${formatWhen(lastPassAt)})`}, so the drain does nothing on it while this lasts: ${skip.reason}`,
+      detail: `was skipped by the last drain pass${lastPassAt === null ? '' : ` (${formatWhen(lastPassAt)})`}, and will be until this is fixed: ${skip.reason}`,
     });
   }
 

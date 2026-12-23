@@ -136,7 +136,8 @@ export function answerPointer(comment: ItemComment, identifier: string): string 
  *
  * Answering from DorkOS (`flow answer`) needs a question on the run for this
  * park; without one, flow refuses it (DOR-3795), so the warning names only the
- * tracker.
+ * tracker, from an account other than flow's, and on a shared account (where
+ * the person may have no other) `flow release`, which starts the work over.
  *
  * @param comment - The reply left alone.
  * @param identifier - The item.
@@ -154,11 +155,11 @@ export function untrustedReplyWarning(
     comment.author === '' ? 'a comment with no author' : `the comment by ${comment.author}`;
   if (decision?.sharedAccount === true) {
     return (
-      `${identifier} stays parked: ${who} at ${comment.createdAt} comes from the account flow posts as, ` +
-      "so it may be an agent's, and it can't resume the work. " +
+      `${identifier} stays parked: ${who} at ${comment.createdAt} is from the account flow posts as. ` +
+      "It may be an agent's, so it can't resume the work. " +
       (hasQuestion
         ? 'Answer from DorkOS, or with `flow answer`.'
-        : 'Reply on the item from a tracker account of your own.')
+        : `Reply on the item from a tracker account other than flow's, or start it over with \`flow release ${identifier}\`.`)
     );
   }
   return (
@@ -166,6 +167,6 @@ export function untrustedReplyWarning(
     "comment (a guest, an integration, another team, or posted through an app), so it can't " +
     (hasQuestion
       ? 'resume the work. A team member can answer from DorkOS, or in the tracker from an account of their own.'
-      : 'resume the work. A team member can answer in the tracker from an account of their own.')
+      : "resume the work. A team member can reply on the item from a tracker account other than flow's.")
   );
 }

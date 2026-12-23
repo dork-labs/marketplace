@@ -25,7 +25,7 @@ import {
   type WriteProject,
 } from '../../../../engine-tests/cli/write-harness.ts';
 import type { ExecFileLike } from '../lib/advisor.ts';
-import { FIX_IT_ANSWER, type AskProject } from '../lib/asks.ts';
+import type { AskProject } from '../lib/asks.ts';
 import type { AutonomyStore } from '../lib/autonomy-store.ts';
 import {
   ANSWER_IN_INBOX_TEXT,
@@ -36,6 +36,7 @@ import {
   CHECKS_FAILED_REASON,
   DID_NOT_GO_THROUGH,
   DecisionCoordinator,
+  REPLY_ON_TRACKER_TEXT,
   SENDING_TEXT,
   SEND_FAILED_TEXT,
   SETTLED_TEXT,
@@ -456,6 +457,59 @@ describe('what is raised', () => {
     const tell = setup({ stops: { retry: 'tell' } });
     await tell.coordinator.sync([plan({ a: run })]);
     expect(tell.inbox?.raised).toEqual([]);
+  });
+
+  // DOR-3795: `flow answer` refuses a person's words on a drain park with no
+  // question of its own, so the panel must not offer a box whose answer is
+  // refused. These rows point at the tracker instead.
+  describe('drain parks flow answer refuses (DOR-3795)', () => {
+    const OPEN = { kind: 'word', label: 'Open', href: '/x/flow/p/dorkos' };
+
+    it('offers no answer box for a park with no question, and points at the tracker', async () => {
+      const run = { ...questionRun(), question: undefined };
+      const { coordinator, inbox, cli } = setup({ stops: { questions: 'ask' } });
+      await coordinator.sync([plan({ a: run })]);
+      expect(inbox?.raised).toHaveLength(1);
+      expect(inbox?.raised[0].actions).toEqual(OPEN);
+      expect(inbox?.raised[0].why).toContain("from a tracker account other than flow's");
+      expect(
+        await coordinator.handle(event('question:3f2a00000000:DOR-2401', { text: 'Use CSV.' }))
+      ).toMatchObject({ keepOpen: true, message: REPLY_ON_TRACKER_TEXT });
+      expect(cli.calls).toEqual([]);
+    });
+
+    it('offers no "Fix it" on a park on failing checks, and points at the tracker', async () => {
+      const run = {
+        identifier: 'DOR-2410',
+        title: 'Faster sidebar',
+        status: 'running',
+        drain: { v: 1, phase: 'parked', parkedReason: CHECKS_FAILED_REASON, parkedAt: 'p1' },
+      };
+      const { coordinator, inbox, cli } = setup({ stops: { retry: 'ask' } });
+      await coordinator.sync([plan({ a: run })]);
+      expect(inbox?.raised[0].actions).toEqual(OPEN);
+      expect(inbox?.raised[0].why).toContain("from a tracker account other than flow's");
+      expect(await coordinator.handle(event('retry:3f2a00000000:DOR-2410'))).toEqual({
+        keepOpen: true,
+        message: REPLY_ON_TRACKER_TEXT,
+      });
+      expect(cli.calls).toEqual([]);
+    });
+
+    it('treats a question from an earlier park as no question', async () => {
+      const run = questionRun({ askedAt: '2026-09-28T08:00:00.000Z' });
+      const { coordinator, inbox } = setup({ stops: { questions: 'tell' } });
+      await coordinator.sync([plan({ a: run })]);
+      expect(inbox?.raised).toHaveLength(1);
+      expect(inbox?.raised[0].title).toBe('An agent needs an answer on Session loading');
+      expect(inbox?.raised[0].actions).toEqual(OPEN);
+    });
+
+    it("still offers the choices for this park's own question", async () => {
+      const { coordinator, inbox } = setup({ stops: { questions: 'tell' } });
+      await coordinator.sync([plan({ a: questionRun() })]);
+      expect(inbox?.raised[0].actions).toMatchObject({ kind: 'choice' });
+    });
   });
 
   it('uses the drain’s own words for a park on failing checks', () => {
@@ -1256,21 +1310,24 @@ describe('answering', () => {
       expect(inbox?.resolved.at(-1)).toEqual({ key: qkey, opts: { outcome: 'cleared' } });
     });
 
+    // A retry row sends nothing now (DOR-3795), so no refusal reaches it; it
+    // stays open and clears nothing.
     it("keeps a retry row: 'settled' clears only a question", async () => {
       const retry = {
         identifier: 'DOR-2410',
         status: 'running',
         drain: { v: 1, phase: 'parked', parkedReason: CHECKS_FAILED_REASON, parkedAt: 'p1' },
       };
-      const { coordinator, inbox } = setup({
+      const { coordinator, inbox, cli } = setup({
         stops: { retry: 'ask' },
         cli: fakeCli(() => refusal('settled', 'already answered')),
       });
       await coordinator.sync([plan({ a: retry })]);
       expect(await coordinator.handle(event('retry:3f2a00000000:DOR-2410'))).toEqual({
         keepOpen: true,
-        message: SEND_FAILED_TEXT,
+        message: REPLY_ON_TRACKER_TEXT,
       });
+      expect(cli.calls).toEqual([]);
       expect(inbox?.resolved).toEqual([]);
     });
 
@@ -1477,7 +1534,7 @@ describe('answering', () => {
     });
   });
 
-  it('posts the go-ahead for "Fix it", and leaves the run parked for "Leave it"', async () => {
+  it('sends nothing for "Fix it" on an older row, and leaves the run parked for "Leave it"', async () => {
     const run = {
       identifier: 'DOR-2410',
       status: 'running',
@@ -1486,8 +1543,11 @@ describe('answering', () => {
     const fix = setup({ stops: { retry: 'ask' } });
     await fix.coordinator.sync([plan({ a: run })]);
     const rkey = 'retry:3f2a00000000:DOR-2410';
-    expect(await fix.coordinator.handle(event(rkey))).toMatchObject({ resolve: 'approved' });
-    expect(fix.cli.calls[0].file).toBe(FIX_IT_ANSWER);
+    expect(await fix.coordinator.handle(event(rkey))).toEqual({
+      keepOpen: true,
+      message: REPLY_ON_TRACKER_TEXT,
+    });
+    expect(fix.cli.calls).toEqual([]);
     const leave = setup({ stops: { retry: 'ask' } });
     await leave.coordinator.sync([plan({ a: run })]);
     expect(await leave.coordinator.handle(event(rkey, { action: 'reject' }))).toEqual({
@@ -1845,22 +1905,18 @@ describe('the review round (adversarial fixes)', () => {
   });
 
   it('answers on flow’s own route only the ask the page showed', async () => {
-    const { coordinator, cli } = setup({ inbox: null, stops: { retry: 'ask' } });
-    const run = {
-      identifier: 'DOR-2410',
-      status: 'running',
-      drain: { v: 1, phase: 'parked', parkedReason: CHECKS_FAILED_REASON, parkedAt: 'p1' },
-    };
-    await coordinator.sync([plan({ a: run })]);
+    const { coordinator, cli } = setup({ inbox: null, stops: { questions: 'ask' } });
+    await coordinator.sync([plan({ a: questionRun({ decideBy: null }) })]);
     const [shown] = coordinator.decisions();
-    const rkey = 'retry:3f2a00000000:DOR-2410';
-    expect(await coordinator.handle(event(rkey), 'local', 'something else')).toEqual({
+    const qkey = 'question:3f2a00000000:DOR-2401';
+    const pick = { action: 'choice' as const, choiceId: 'c2' };
+    expect(await coordinator.handle(event(qkey, pick), 'local', 'something else')).toEqual({
       keepOpen: true,
       message: CHANGED_TEXT,
     });
     expect(cli.calls).toEqual([]);
-    expect(await coordinator.handle(event(rkey), 'local', shown.shown)).toMatchObject({
-      resolve: 'approved',
+    expect(await coordinator.handle(event(qkey, pick), 'local', shown.shown)).toMatchObject({
+      resolve: 'answered',
     });
   });
 

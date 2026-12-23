@@ -1594,7 +1594,7 @@ describe('flow drain: parked runs', () => {
     // This park has no question, so `flow answer` would refuse (DOR-3795): the
     // warning points at the tracker only.
     expect(outsiders.stderr).toContain(
-      'A team member can answer in the tracker from an account of their own.'
+      "A team member can reply on the item from a tracker account other than flow's."
     );
     expect(outsiders.stderr).not.toContain('from DorkOS');
 
@@ -1608,7 +1608,9 @@ describe('flow drain: parked runs', () => {
     expect(drainOf('ACME-1').phase).toBe('parked');
     expect(acme1().labels).toContain('agent/needs-input');
     expect(forged.stderr).toContain('the account flow posts as');
-    expect(forged.stderr).toContain('Reply on the item from a tracker account of your own.');
+    expect(forged.stderr).toContain(
+      "Reply on the item from a tracker account other than flow's, or start it over with `flow release ACME-1`."
+    );
     expect(forged.stderr).not.toContain('flow answer');
 
     // A person replies: the next pass lifts needs-input and resumes the run.
@@ -1656,12 +1658,23 @@ describe('flow drain: parked runs', () => {
     });
     expect(answered.code, answered.stderr).toBe(EXIT.precondition);
     expect(answered.stderr).toContain('nothing was posted');
-    expect(answered.stderr).toContain('reply on the item');
+    expect(answered.stderr).toContain(
+      "reply on the item from a tracker account other than flow's, or to hand it back with `flow release ACME-1`"
+    );
     expect(((world.tracker.backlog.comments ?? {})['ACME-1'] ?? []).length).toBe(before);
 
     clock = T0 + 3 * 60_000;
     await tick();
     expect(drainOf('ACME-1').phase).toBe('parked');
+
+    // The way out the refusal names, for a shared account (S1): handing it
+    // back puts it in the queue, and the next pass starts it over.
+    const released = await flow(['release', 'ACME-1'], project.dir);
+    expect(released.code, released.stderr).toBe(0);
+    clock = T0 + 4 * 60_000;
+    await tick();
+    expect(runOf('ACME-1').sessionId).not.toBe(first.sessionId);
+    expect(drainOf('ACME-1').phase).toBe('working');
   }, 120_000);
 });
 
@@ -1689,7 +1702,15 @@ describe('flow drain: a run the pass skips (DOR-3809)', () => {
       expect.objectContaining({ identifier: 'ACME-1', kind: 'drain-skipped' })
     );
     const line = drift.find((d) => d.kind === 'drain-skipped')?.detail ?? '';
-    expect(line).toContain('remove some labels');
+    expect(line).toContain('Remove some in the tracker');
+
+    // S4: a focused status reads the one item, which throws the same way. It
+    // still shows the stored skip, and no made-up drift about the item.
+    const focused = await flow(['status', 'ACME-1', '--no-health']);
+    expect(focused.code, focused.stderr).toBe(0);
+    const focusedDrift = focused.json.drift as { identifier: string; kind: string }[];
+    expect(focusedDrift.map((d) => d.kind)).toEqual(['drain-skipped']);
+    expect(focused.stderr).toContain('ACME-1 has 1 or more labels');
 
     delete world.tracker.backlog.maxReadableLabels;
     clock = T0 + 2 * 60_000;

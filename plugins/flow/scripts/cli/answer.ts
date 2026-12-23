@@ -167,9 +167,12 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     const open =
       question !== undefined &&
       (drainState === undefined || belongsToPark(question, drainState.parkedAt ?? null));
+    // The way out it names works on a shared account too (`identity.reviewer`
+    // unset), where the person may have no other account: a release hands the
+    // item back to the queue, and a later pass starts it over.
     if (existing !== undefined && !open) {
       throw new PreconditionError(
-        `${identifier} has no open question on its run, so nothing was posted. Stop; ask the person to reply on the item.`
+        `${identifier} has no open question on its run, so nothing was posted. Stop; ask the person to reply on the item from a tracker account other than flow's, or to hand it back with \`flow release ${identifier}\` so it starts over.`
       );
     }
   }

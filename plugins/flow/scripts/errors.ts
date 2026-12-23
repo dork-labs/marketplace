@@ -105,9 +105,11 @@ export class TrackerError extends FlowError {
 
 /**
  * One item carries more labels than the adapter can read in one go (exit 4),
- * so flow cannot tell which flow labels it has. Unlike a dropped connection,
- * waiting does not fix it: a person removes some labels. A verb that wrote
- * before the re-read hit it knows its write landed and only its check failed.
+ * so flow cannot tell which flow labels it has. A person fixes it by removing
+ * some labels. A verb that wrote before the re-read hit it knows its write
+ * landed and only its check failed. Its `kind` stays `unreachable`, so the
+ * callers that branch on kind (the JSON error, the panel, the journal) treat it
+ * as before; only `instanceof` tells it apart.
  */
 export class TooManyLabelsError extends TrackerError {}
 

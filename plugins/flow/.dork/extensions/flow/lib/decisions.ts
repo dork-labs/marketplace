@@ -50,7 +50,6 @@ import type { ExecError, ExecFileLike } from './advisor.ts';
 import {
   ASK_AUTONOMY,
   ASK_PRIORITY,
-  FIX_IT_ANSWER,
   MAX_NOTE,
   OFFER_TEXT,
   REVIEWER_AGENT,
@@ -190,6 +189,13 @@ export const CHANGED_TEXT = 'This changed. Take another look.';
 /** What an answer from flow's page gets for an ask only a person's own answer may settle. */
 export const ANSWER_IN_INBOX_TEXT = 'Answer this in the Inbox, so it counts as yours.';
 
+/**
+ * A drain park with no question of its own (DOR-3795): `flow answer` refuses a
+ * reply from here, and only a reply on the item resumes the run.
+ */
+export const REPLY_ON_TRACKER_TEXT =
+  "Reply on the item from a tracker account other than flow's. Flow can't send this one from here.";
+
 /** Where an answer came from: core's inbox (or `answerDecision`), or flow's own route. */
 export type AnswerPath = 'core' | 'local';
 
@@ -301,10 +307,25 @@ function reviewFacts(
   return null;
 }
 
-/** A run's open question, read leniently, or `null`. */
+/**
+ * Whether a run's stored question is the current park's, as `flow answer`
+ * and the drain read it (`belongsToPark`): a drain run's question counts only
+ * when asked at or after the park began. A run the drain doesn't own keeps
+ * any question it has.
+ */
+function questionOfThisPark(run: Record<string, unknown>): boolean {
+  const q = run.question;
+  if (!isObject(q)) return false;
+  if (!isObject(run.drain)) return true;
+  const asked = Date.parse(typeof q.askedAt === 'string' ? q.askedAt : '');
+  const parked = Date.parse(typeof run.drain.parkedAt === 'string' ? run.drain.parkedAt : '');
+  return Number.isFinite(asked) && Number.isFinite(parked) && asked >= parked;
+}
+
+/** A run's open question for the current park, read leniently, or `null`. */
 function openQuestion(run: Record<string, unknown>) {
   const q = run.question;
-  if (!isObject(q) || q.answer !== undefined) return null;
+  if (!isObject(q) || q.answer !== undefined || !questionOfThisPark(run)) return null;
   const choices = Array.isArray(q.choices)
     ? q.choices.flatMap((choice) =>
         isObject(choice) && typeof choice.id === 'string' && typeof choice.label === 'string'
@@ -379,7 +400,9 @@ export function planProject(input: {
       );
       continue;
     }
-    if (drain.phase === 'parked' && drain.parkedFor === 'person' && !isObject(run.question)) {
+    // No question of this park's own (none, or one from an earlier park):
+    // the row points at the tracker, since `flow answer` refuses it (DOR-3795).
+    if (drain.phase === 'parked' && drain.parkedFor === 'person' && !questionOfThisPark(run)) {
       asks.push(
         questionAsk(plan.ask, {
           identifier,
@@ -1018,6 +1041,9 @@ export class DecisionCoordinator {
         'answered'
       );
     }
+    // A park with no question of its own has no choices: `flow answer`
+    // refuses words for it (DOR-3795), so nothing is sent from here.
+    if (ask.choices.length === 0) return { keepOpen: true, message: REPLY_ON_TRACKER_TEXT };
     const chosen =
       event.choiceId === null
         ? null
@@ -1036,19 +1062,17 @@ export class DecisionCoordinator {
     );
   }
 
-  /** "Fix it" posts the go-ahead, so the drain goes back to fixing; "Leave it" leaves it parked. */
+  /**
+   * A row from before DOR-3795 may still carry "Fix it" / "Leave it". "Leave
+   * it" leaves the run parked. "Fix it" sends nothing: `flow answer` refuses
+   * the go-ahead on this park, so the row says to reply on the item.
+   */
   private async answerRetry(ask: Ask, event: DecisionActionEvent): Promise<DecisionActionResult> {
     if (event.action === 'reject') {
       await this.settle(ask);
       return { resolve: 'rejected' };
     }
-    return this.runAnswer(
-      ask,
-      event,
-      ['answer', ask.identifier ?? '', '--text-file'],
-      FIX_IT_ANSWER,
-      'approved'
-    );
+    return { keepOpen: true, message: REPLY_ON_TRACKER_TEXT };
   }
 
   /** The stop in force for an ask's kind. */

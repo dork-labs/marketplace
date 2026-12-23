@@ -295,7 +295,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     }
     if (unchecked !== null) {
       throw new TooManyLabelsError(
-        `The question is posted${existing === undefined ? '' : ' and recorded'} on ${identifier}, but flow could not read the item back to check it, and can't see an answer until it can: ${unchecked.message}`
+        `The question is posted${existing === undefined ? '' : ' and recorded'} on ${identifier}. Flow can't read the item back, so it won't see an answer until it can: ${unchecked.message}`
       );
     }
   }

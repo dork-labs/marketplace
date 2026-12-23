@@ -1596,7 +1596,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
     }
     if (labelNodes.length >= LABEL_PAGE) {
       throw new TooManyLabelsError(
-        `${issue.identifier} has ${LABEL_PAGE} or more labels, more than flow reads from Linear; remove some labels from it in Linear so flow can work it`
+        `${issue.identifier} has ${LABEL_PAGE} or more labels, more than flow can read from Linear. Remove some in Linear so flow can work it`
       );
     }
     const item = normalizeIssue(
