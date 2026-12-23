@@ -1451,7 +1451,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       const issue = ownIssue(data.issue, identifier, own);
       if (issue.identifier !== identifier) {
         throw new TrackerError(
-          `Linear answered for ${issue.identifier}, not ${identifier}; flow wrote nothing`
+          `Linear answered for ${issue.identifier}, not ${identifier}, so flow wrote nothing. Run it again.`
         );
       }
       const connection = issue.pagedLabels;
@@ -1460,7 +1460,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
         typeof connection.pageInfo?.hasNextPage !== 'boolean'
       ) {
         throw new TrackerError(
-          `Linear did not give all of ${identifier}'s labels; flow wrote nothing`
+          `Linear did not give all of ${identifier}'s labels, so flow wrote nothing. Run it again.`
         );
       }
       labels.push(...connection.nodes);
@@ -1468,13 +1468,13 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       const cursor: string | null = connection.pageInfo.endCursor ?? null;
       if (!cursor || cursor === after) {
         throw new TrackerError(
-          `Linear said ${identifier} has more labels but gave no next page; flow wrote nothing`
+          `Linear said ${identifier} has more labels but gave no next page, so flow wrote nothing. Run it again.`
         );
       }
       after = cursor;
     }
     throw new TrackerError(
-      `${identifier} has more than ${LABEL_MAX_PAGES} pages of labels; flow stopped reading and wrote nothing`
+      `${identifier} has more than ${(LABEL_MAX_PAGES * LABEL_PAGE).toLocaleString('en-US')} labels, more than flow reads, so it wrote nothing. Remove some in Linear.`
     );
   }
 
@@ -1933,7 +1933,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       const teamLabelNodes = data.team?.teamLabels?.nodes;
       if (!Array.isArray(firstLabels) || !Array.isArray(teamLabelNodes)) {
         throw new TrackerError(
-          `Linear's answer for ${issue.identifier} carried no label list; flow wrote nothing`
+          `Linear's answer for ${issue.identifier} had no label list, so flow wrote nothing. Run it again.`
         );
       }
       // A full page may not be all of them (DOR-5759): read every page, so the

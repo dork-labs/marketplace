@@ -994,7 +994,9 @@ describe('applyWorkState', () => {
       adapter.applyWorkState(STALE_ITEM, { stateCategory: 'unstarted' })
     );
     expect(error).toBeInstanceOf(TrackerError);
-    expect((error as Error).message).toMatch(/no label list; flow wrote nothing/);
+    expect((error as Error).message).toMatch(
+      /^Linear's answer for DOR-2367 had no label list, so flow wrote nothing\. Run it again\.$/
+    );
     expect(calls.map((call) => call.operation)).toEqual(['FlowWriteRead']);
   });
 
@@ -1138,13 +1140,20 @@ describe('applyWorkState', () => {
         number,
       ]
     >([
-      ['no page info', (nodes) => ({ nodes }), {}, TrackerError, /DOR-2367's labels/, 1],
+      [
+        'no page info',
+        (nodes) => ({ nodes }),
+        {},
+        TrackerError,
+        /^Linear did not give all of DOR-2367's labels, so flow wrote nothing\. Run it again\.$/,
+        1,
+      ],
       [
         'another page but no cursor',
         (nodes) => ({ pageInfo: { hasNextPage: true }, nodes }),
         {},
         TrackerError,
-        /no next page/,
+        /^Linear said DOR-2367 has more labels but gave no next page, so flow wrote nothing\. Run it again\.$/,
         1,
       ],
       [
@@ -1152,7 +1161,7 @@ describe('applyWorkState', () => {
         (nodes) => ({ pageInfo: { hasNextPage: true, endCursor: '' }, nodes }),
         {},
         TrackerError,
-        /no next page/,
+        /^Linear said DOR-2367 has more labels but gave no next page, so flow wrote nothing\. Run it again\.$/,
         1,
       ],
       [
@@ -1163,16 +1172,23 @@ describe('applyWorkState', () => {
         }),
         {},
         TrackerError,
-        /no next page/,
+        /^Linear said DOR-2367 has more labels but gave no next page, so flow wrote nothing\. Run it again\.$/,
         2,
       ],
-      ['no label list', () => null, {}, TrackerError, /DOR-2367's labels/, 1],
+      [
+        'no label list',
+        () => null,
+        {},
+        TrackerError,
+        /^Linear did not give all of DOR-2367's labels, so flow wrote nothing\. Run it again\.$/,
+        1,
+      ],
       [
         'another item',
         endless,
         { id: 'uuid-DOR-9999', identifier: 'DOR-9999' },
         TrackerError,
-        /answered for DOR-9999, not DOR-2367; flow wrote nothing/,
+        /^Linear answered for DOR-9999, not DOR-2367, so flow wrote nothing\. Run it again\.$/,
         1,
       ],
       [
@@ -1188,7 +1204,7 @@ describe('applyWorkState', () => {
         endless,
         {},
         TrackerError,
-        /more than 10 pages of labels/,
+        /^DOR-2367 has more than 1,000 labels, more than flow reads, so it wrote nothing\. Remove some in Linear\.$/,
         linear.LABEL_MAX_PAGES,
       ],
     ])(
