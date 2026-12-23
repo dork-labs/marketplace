@@ -87,7 +87,8 @@
     "qaLabel": "qa-go"
   },
   "land": {
-    "securityCheck": "pr-gates"
+    "securityCheck": "pr-gates",
+    "securityWorkflow": ".github/workflows/pr-gates.yml"
   },
   "context": {
     "perIssue": "fresh-session",

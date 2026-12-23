@@ -1205,6 +1205,22 @@ export const LandSchema = z
       .regex(/^[^\x00-\x1f\x7f]+$/, { message: 'must be one line of printable text' })
       .default('pr-gates'),
     /**
+     * The workflow file that reports `securityCheck` (DorkOS:
+     * `.github/workflows/pr-gates.yml`), as a path from the repository root.
+     * Only a GitHub Actions run of exactly this file counts: a check of the
+     * same name from another workflow or another app never does, and when this
+     * workflow has not reported the check on the head, flow refuses
+     * (`security-check-workflow-missing`).
+     */
+    securityWorkflow: z
+      .string()
+      .trim()
+      .max(200)
+      .regex(/^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/, {
+        message: 'must be a workflow file path such as .github/workflows/pr-gates.yml',
+      })
+      .default('.github/workflows/pr-gates.yml'),
+    /**
      * Who flow mentions on a new PR (unless a security path or an arm routes it
      * to `securityPaths.reviewer`). A handle: set it in `config.local.json`. Read
      * from this machine's settings, not from the default branch on `origin`.

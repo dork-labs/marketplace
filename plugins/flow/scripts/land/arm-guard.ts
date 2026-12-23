@@ -6,8 +6,9 @@
  *
  * Every arm, a person's or an agent's, needs Security's check
  * (`land.securityCheck`, default `pr-gates`) green on the PR's current head
- * commit. The repository's check decides what a sign-off is; flow reads no
- * label for it.
+ * commit, from the workflow file `land.securityWorkflow` names (default
+ * `.github/workflows/pr-gates.yml`). The repository's check decides what a
+ * sign-off is; flow reads no label for it.
  *
  * A guard rail, not the gate: flow runs inside the agent, and the gate that
  * holds is on GitHub (the required checks and the ruleset). The guard only
@@ -146,21 +147,24 @@ export function policyFor(land: LandConfig): ArmPolicy {
     ],
     securityPattern: land.securityPaths.pattern,
     securityCheck: land.securityCheck,
+    securityWorkflow: land.securityWorkflow,
   };
 }
 
 /**
- * Security's check on `sha`. A forge without the read, or a read that fails,
- * gives `null`, and the decision refuses.
+ * Security's check on `sha`, counted only from `workflow`'s runs. A forge
+ * without the read, or a read that fails, gives `null`, and the decision refuses.
  */
 async function securityCheckAt(
   forge: Forge,
   sha: string,
-  name: string
+  policy: ArmPolicy
 ): Promise<SecurityCheckFacts | null> {
+  const name = policy.securityCheck;
+  const workflow = policy.securityWorkflow;
   try {
-    const state = await forge.checkRunAt?.(sha, name);
-    return state === undefined ? null : { name, headSha: sha, state };
+    const state = await forge.checkRunAt?.(sha, name, workflow);
+    return state === undefined ? null : { name, headSha: sha, workflow, state };
   } catch {
     return null;
   }
@@ -238,7 +242,7 @@ export async function guardArm(input: GuardInput, io: GuardIo): Promise<GuardRes
       mergeSettings,
       requiredChecks,
       reviewedSha,
-      securityCheck: await securityCheckAt(input.forge, facts.headRefOid, policy.securityCheck),
+      securityCheck: await securityCheckAt(input.forge, facts.headRefOid, policy),
       freeze: readFreeze(input.mainCheckout),
     },
     policy
@@ -318,7 +322,7 @@ export async function guardArm(input: GuardInput, io: GuardIo): Promise<GuardRes
       mergeSettings,
       requiredChecks,
       reviewedSha,
-      securityCheck: await securityCheckAt(input.forge, after.headRefOid, policy.securityCheck),
+      securityCheck: await securityCheckAt(input.forge, after.headRefOid, policy),
       freeze: readFreeze(input.mainCheckout),
     },
     policy

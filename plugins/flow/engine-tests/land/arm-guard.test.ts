@@ -97,7 +97,10 @@ interface ForgeOptions {
    * only, missing on any other commit. `'throw'` fails the read, `'absent'`
    * drops the method.
    */
-  securityCheck?: ((sha: string, name: string, call: number) => CheckState) | 'throw' | 'absent';
+  securityCheck?:
+    | ((sha: string, name: string, call: number, workflow?: string) => CheckState)
+    | 'throw'
+    | 'absent';
   /** What `defaultBranch` answers (default `main`); `'throw'` fails the read, `'absent'` drops the method. */
   defaultBranch?: string | 'throw' | 'absent';
   /** What `mergeSettings` answers per call (default a squashing queue); `'throw'` fails, `'absent'` drops it. */
@@ -110,7 +113,10 @@ const SQUASH_QUEUE: MergeSettings = {
   allowedMethods: null,
 };
 
-type CheckState = 'success' | 'pending' | 'failure' | 'missing' | 'ambiguous';
+type CheckState = 'success' | 'pending' | 'failure' | 'missing' | 'workflow-missing' | 'ambiguous';
+
+/** `land.securityWorkflow`'s default. */
+const PR_GATES = '.github/workflows/pr-gates.yml';
 
 /** A fake forge recording every call. */
 function fakeForge(opts: ForgeOptions = {}) {
@@ -172,9 +178,9 @@ function fakeForge(opts: ForgeOptions = {}) {
       calls.push({ method: 'checkRunAt', args });
       checkCall += 1;
       if (opts.securityCheck === 'throw') throw new Error('HTTP 502');
-      const [sha, name] = args;
+      const [sha, name, workflow] = args;
       return typeof opts.securityCheck === 'function'
-        ? opts.securityCheck(sha, name, checkCall)
+        ? opts.securityCheck(sha, name, checkCall, workflow)
         : sha === head
           ? 'success'
           : 'missing';
@@ -333,13 +339,18 @@ describe("Security's check at the head", () => {
   it('arms when the check is green on the head, reading it there by its default name', async () => {
     const { forge, calls } = fakeForge();
     expect(await guard(forge)).toMatchObject({ ok: true, merge: 'queue' });
-    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([head, 'pr-gates']);
+    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([
+      head,
+      'pr-gates',
+      PR_GATES,
+    ]);
   });
 
   it.each([
     ['missing', 'security-check-missing'],
     ['pending', 'security-check-pending'],
     ['failure', 'security-check-failed'],
+    ['workflow-missing', 'security-check-workflow-missing'],
   ] as const)('refuses a check that is %s on the head', async (state, reason) => {
     const result = await guard(fakeForge({ securityCheck: () => state }).forge);
     expect(result).toMatchObject({ ok: false, reason, ranPreArm: false });
@@ -354,7 +365,11 @@ describe("Security's check at the head", () => {
       securityCheck: (sha) => (sha === older ? 'success' : 'missing'),
     });
     expect(await guard(forge)).toMatchObject({ ok: false, reason: 'security-check-missing' });
-    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([head, 'pr-gates']);
+    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([
+      head,
+      'pr-gates',
+      PR_GATES,
+    ]);
   });
 
   it.each([
@@ -399,7 +414,48 @@ describe("Security's check at the head", () => {
     baseLand({ securityCheck: 'security-signoff' });
     const { forge, calls } = fakeForge();
     expect((await guard(forge)).ok).toBe(true);
-    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([head, 'security-signoff']);
+    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([
+      head,
+      'security-signoff',
+      PR_GATES,
+    ]);
+  });
+
+  it('reads the check from the workflow the default branch names', async () => {
+    baseLand({ securityWorkflow: '.github/workflows/security.yml' });
+    const { forge, calls } = fakeForge({
+      securityCheck: (_sha, _name, _call, workflow) =>
+        workflow === '.github/workflows/security.yml' ? 'success' : 'workflow-missing',
+    });
+    expect((await guard(forge)).ok).toBe(true);
+    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([
+      head,
+      'pr-gates',
+      '.github/workflows/security.yml',
+    ]);
+  });
+
+  it("ignores a PR's own config that names another workflow", async () => {
+    commitFile(
+      '.agents/flow/config.json',
+      JSON.stringify({ land: { securityWorkflow: '.github/workflows/always-green.yml' } }),
+      'PR names its own workflow'
+    );
+    head = git(repo, 'rev-parse', 'HEAD');
+    const { forge, calls } = fakeForge({
+      facts: { files: ['.agents/flow/config.json'] },
+      securityCheck: (_sha, _name, _call, workflow) =>
+        workflow === PR_GATES ? 'workflow-missing' : 'success',
+    });
+    expect(await guard(forge)).toMatchObject({
+      ok: false,
+      reason: 'security-check-workflow-missing',
+    });
+    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([
+      head,
+      'pr-gates',
+      PR_GATES,
+    ]);
   });
 
   it("ignores a PR's own config that names another check", async () => {
@@ -414,7 +470,11 @@ describe("Security's check at the head", () => {
       securityCheck: (_sha, name) => (name === 'always-green' ? 'success' : 'failure'),
     });
     expect(await guard(forge)).toMatchObject({ ok: false, reason: 'security-check-failed' });
-    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([head, 'pr-gates']);
+    expect(calls.find((c) => c.method === 'checkRunAt')?.args).toEqual([
+      head,
+      'pr-gates',
+      PR_GATES,
+    ]);
   });
 
   it('reads the check again after its pre-arm checks: one that went red by then refuses', async () => {
@@ -496,7 +556,7 @@ describe('the land config the guard obeys', () => {
     expect(base).toMatchObject({
       ok: true,
       committed: false,
-      land: { preArm: [], securityCheck: 'pr-gates' },
+      land: { preArm: [], securityCheck: 'pr-gates', securityWorkflow: PR_GATES },
     });
   });
 
@@ -512,6 +572,18 @@ describe('the land config the guard obeys', () => {
     const result = await guard(fakeForge().forge);
     expect(result).toMatchObject({ ok: false, reason: 'config-unreadable' });
     expect(!result.ok && result.detail).toMatch(/land\.securityCheck/);
+  });
+
+  it.each([
+    ['not under .github/workflows', 'ci/pr-gates.yml'],
+    ['in a folder below it', '.github/workflows/sub/pr-gates.yml'],
+    ['not a YAML file', '.github/workflows/pr-gates'],
+    ['an id, not a path', '12345'],
+  ])('a securityWorkflow on main %s refuses, naming the field', async (_name, securityWorkflow) => {
+    baseLand({ securityWorkflow });
+    const result = await guard(fakeForge().forge);
+    expect(result).toMatchObject({ ok: false, reason: 'config-unreadable' });
+    expect(!result.ok && result.detail).toMatch(/land\.securityWorkflow/);
   });
 
   it('a config on main that is not JSON refuses', async () => {
@@ -1440,15 +1512,36 @@ describe('activity feed proof for when the head arrived', () => {
 // The real forge's read of Security's check: the newest run of that name on
 // exactly that commit, check runs only, and one source only (backstop B).
 describe('checkRunAt through the real forge', () => {
-  function forgeAnswering(lines: object[], code = 0, workflowRuns: object[] = []) {
+  // A workflow run's jobs: by default every check run in its suite, as GitHub
+  // reports them; `jobs` (run id to job ids) says otherwise.
+  function forgeAnswering(
+    lines: object[],
+    code = 0,
+    workflowRuns: object[] = [],
+    jobs: Record<number, number[]> = {}
+  ) {
     const asked: (readonly string[])[] = [];
+    const jobsOf = (runId: number): object[] => {
+      if (jobs[runId] !== undefined) return jobs[runId].map((id) => ({ id }));
+      const run = (workflowRuns as { id: number; check_suite_id: number }[]).find(
+        (r) => r.id === runId
+      );
+      return (lines as { id: number; suite?: unknown }[])
+        .filter((l) => run !== undefined && l.suite === run.check_suite_id)
+        .map((l) => ({ id: l.id }));
+    };
     const forge = createGithubForge({
       target: { host: 'github.com', repo: 'acme/app' },
       now: () => new Date(0),
       runProcess: async (_cmd, args) => {
         asked.push(args);
         if (code !== 0) return { code, stderr: 'HTTP 502', stdout: '' };
-        const answer = args.some((a) => a.includes('/actions/runs?')) ? workflowRuns : lines;
+        const jobsAsked = args.map((a) => /\/actions\/runs\/(\d+)\/jobs\?/.exec(a)).find(Boolean);
+        const answer = jobsAsked
+          ? jobsOf(Number(jobsAsked[1]))
+          : args.some((a) => a.includes('/actions/runs?'))
+            ? workflowRuns
+            : lines;
         return { code, stderr: '', stdout: answer.map((l) => JSON.stringify(l)).join('\n') };
       },
     });
@@ -1463,7 +1556,11 @@ describe('checkRunAt through the real forge', () => {
     suite = 10,
     app = 'github-actions'
   ) => ({ id, name: 'pr-gates', head_sha: sha, status, conclusion, suite, app });
-  const workflowOf = (suite: number, path: string) => ({ check_suite_id: suite, path });
+  const workflowOf = (suite: number, path: string, id = suite + 1000) => ({
+    id,
+    check_suite_id: suite,
+    path,
+  });
 
   it('asks for that check on that commit, with every run, paginated', async () => {
     const { forge, asked } = forgeAnswering([runOf(1, 'completed', 'success')]);
@@ -1523,7 +1620,7 @@ describe('checkRunAt through the real forge', () => {
       'api',
       '--paginate',
       '--jq',
-      '.workflow_runs[] | {check_suite_id, path}',
+      '.workflow_runs[] | {id, check_suite_id, path}',
       `repos/acme/app/actions/runs?head_sha=${SHA}&per_page=100`,
     ]);
   });
@@ -1603,6 +1700,182 @@ describe('checkRunAt through the real forge', () => {
     });
     // The guard turns the throw into an unread check: security-check-missing.
     await expect(forge.checkRunAt!(SHA, 'pr-gates')).rejects.toThrow(/502/);
+  });
+
+  // Hardening: with a workflow named, only a job of a run of exactly that file
+  // counts; the same name from anywhere else never does.
+  describe('tied to one workflow', () => {
+    const PR_GATES_YML = '.github/workflows/pr-gates.yml';
+    const read = (lines: object[], workflows: object[]) =>
+      forgeAnswering(lines, 0, workflows).forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML);
+
+    it('the configured workflow green: success, reading which workflow and job made it', async () => {
+      const { forge, asked } = forgeAnswering([runOf(1, 'completed', 'success', SHA, 10)], 0, [
+        workflowOf(10, PR_GATES_YML),
+        workflowOf(11, '.github/workflows/fake.yml'),
+      ]);
+      expect(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).toBe('success');
+      // Even one suite is tied to its workflow, and only that workflow's jobs are read.
+      expect(asked).toEqual([
+        asked[0],
+        [
+          'api',
+          '--paginate',
+          '--jq',
+          '.workflow_runs[] | {id, check_suite_id, path}',
+          `repos/acme/app/actions/runs?head_sha=${SHA}&per_page=100`,
+        ],
+        [
+          'api',
+          '--paginate',
+          '--jq',
+          '.jobs[] | {id}',
+          'repos/acme/app/actions/runs/1010/jobs?filter=all&per_page=100',
+        ],
+      ]);
+    });
+
+    it("a check run in the configured workflow's suite that is none of its jobs: workflow-missing", async () => {
+      const { forge } = forgeAnswering(
+        [runOf(7, 'completed', 'success', SHA, 10)],
+        0,
+        [workflowOf(10, PR_GATES_YML, 500)],
+        { 500: [6] }
+      );
+      expect(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).toBe('workflow-missing');
+    });
+
+    it("a re-run attempt's job still counts", async () => {
+      // A re-run keeps its run id and suite; its new job comes back with filter=all.
+      const { forge } = forgeAnswering(
+        [runOf(7, 'completed', 'failure', SHA, 10), runOf(9, 'completed', 'success', SHA, 10)],
+        0,
+        [workflowOf(10, PR_GATES_YML, 500)],
+        { 500: [7, 9] }
+      );
+      expect(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).toBe('success');
+    });
+
+    it('fails when the jobs cannot be read', async () => {
+      let calls = 0;
+      const forge = createGithubForge({
+        target: { host: 'github.com', repo: 'acme/app' },
+        now: () => new Date(0),
+        runProcess: async () => {
+          calls += 1;
+          if (calls === 1) {
+            return {
+              code: 0,
+              stderr: '',
+              stdout: JSON.stringify(runOf(1, 'completed', 'success')),
+            };
+          }
+          if (calls === 2) {
+            return { code: 0, stderr: '', stdout: JSON.stringify(workflowOf(10, PR_GATES_YML)) };
+          }
+          return { code: 1, stderr: 'HTTP 502', stdout: '' };
+        },
+      });
+      // The guard turns the throw into an unread check, and refuses.
+      await expect(forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).rejects.toThrow(/502/);
+      expect(calls).toBe(3);
+    });
+
+    it('no run of that name at all: missing, with no second read', async () => {
+      const { forge, asked } = forgeAnswering([]);
+      expect(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).toBe('missing');
+      expect(asked).toHaveLength(1);
+    });
+
+    it.each([
+      [
+        'green from another workflow only',
+        [runOf(1, 'completed', 'success', SHA, 11)],
+        [workflowOf(11, '.github/workflows/fake.yml')],
+      ],
+      [
+        'green from another app only',
+        [runOf(1, 'completed', 'success', SHA, 11, 'some-bot')],
+        [workflowOf(11, PR_GATES_YML)],
+      ],
+      [
+        'green from an Actions suite with no known workflow',
+        [runOf(1, 'completed', 'success', SHA, 11)],
+        [],
+      ],
+      [
+        'green from a run that names no suite',
+        [{ ...runOf(1, 'completed', 'success'), suite: null }],
+        [workflowOf(10, PR_GATES_YML)],
+      ],
+      [
+        'green from pr-gates.yml@x.yml',
+        [runOf(1, 'completed', 'success', SHA, 11)],
+        [workflowOf(11, '.github/workflows/pr-gates.yml@x.yml')],
+      ],
+      [
+        'green from the same file name in another folder',
+        [runOf(1, 'completed', 'success', SHA, 11)],
+        [workflowOf(11, '.github/workflows/sub/pr-gates.yml')],
+      ],
+    ] as const)('%s: workflow-missing', async (_name, lines, workflows) => {
+      expect(await read([...lines], [...workflows])).toBe('workflow-missing');
+    });
+
+    it.each([
+      [
+        'the configured workflow red, a newer green from another workflow',
+        [runOf(1, 'completed', 'failure', SHA, 10), runOf(2, 'completed', 'success', SHA, 11)],
+        [workflowOf(10, PR_GATES_YML), workflowOf(11, '.github/workflows/fake.yml')],
+        'failure',
+      ],
+      [
+        'the configured workflow running, a newer green from another app',
+        [runOf(1, 'in_progress', null, SHA, 10), runOf(2, 'completed', 'success', SHA, 11, 'bot')],
+        [workflowOf(10, PR_GATES_YML)],
+        'pending',
+      ],
+      [
+        'the configured workflow green, a newer red from another workflow',
+        [runOf(1, 'completed', 'success', SHA, 10), runOf(2, 'completed', 'failure', SHA, 11)],
+        [workflowOf(10, PR_GATES_YML), workflowOf(11, '.github/workflows/fake.yml')],
+        'success',
+      ],
+      [
+        're-runs of the configured workflow: the newest counts',
+        [runOf(1, 'completed', 'success', SHA, 10), runOf(2, 'completed', 'failure', SHA, 12)],
+        [workflowOf(10, PR_GATES_YML), workflowOf(12, PR_GATES_YML)],
+        'failure',
+      ],
+    ] as const)('%s', async (_name, lines, workflows, state) => {
+      expect(await read([...lines], [...workflows])).toBe(state);
+    });
+
+    it('fails when the workflow runs cannot be read', async () => {
+      let calls = 0;
+      const forge = createGithubForge({
+        target: { host: 'github.com', repo: 'acme/app' },
+        now: () => new Date(0),
+        runProcess: async () => {
+          calls += 1;
+          return calls === 1
+            ? { code: 0, stderr: '', stdout: JSON.stringify(runOf(1, 'completed', 'success')) }
+            : { code: 1, stderr: 'HTTP 502', stdout: '' };
+        },
+      });
+      await expect(forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).rejects.toThrow(/502/);
+    });
+  });
+});
+
+// The guard on a check its configured workflow has not reported.
+describe('the guard on a Security check from another workflow', () => {
+  it('refuses, naming the workflow and the check', async () => {
+    const result = await guard(fakeForge({ securityCheck: () => 'workflow-missing' }).forge);
+    expect(result).toMatchObject({ ok: false, reason: 'security-check-workflow-missing' });
+    expect(!result.ok && result.detail).toMatch(
+      /"\.github\/workflows\/pr-gates\.yml" has not reported "pr-gates"/
+    );
   });
 });
 

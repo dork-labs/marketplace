@@ -2,7 +2,7 @@
   "about": [
     "The decision cases for flow's arm guard (plugins/flow/scripts/land/arm-decision.ts), which flow runs before it turns on auto-merge. plugins/flow/engine-tests/land/arm-decision.test.ts checks `guard` on every row.",
     "`gate` is the answer of this repo's retired arming script, removed on 2026-12-22. Nothing checks that column any more; flow's suite still asks every row to carry it, so it stays until flow drops that assertion.",
-    "Each case is the `green` payload bent by one jq `mutation`, so a failure names the field. The two answers differ on purpose where the guard is not a bot: GitHub's auto-merge waits for pending checks and for mergeability on its own, so the guard lets those through, and it refuses things the repo gate never looks at (a moved head, a fork, a base other than the repository's default branch, a merge that would not squash, a release freeze, and Security's check not green on the head). `securityCheck` is Security's check as the guard read it on the head (`land.securityCheck`, `pr-gates` here): only `state: success` on exactly `headRefOid` lets the guard arm. The guard reads no label for Security's sign-off: not `security-reviewed`, not `security-deep-reviewed`, not `design-ok`. `why` says why the row exists."
+    "Each case is the `green` payload bent by one jq `mutation`, so a failure names the field. The two answers differ on purpose where the guard is not a bot: GitHub's auto-merge waits for pending checks and for mergeability on its own, so the guard lets those through, and it refuses things the repo gate never looks at (a moved head, a fork, a base other than the repository's default branch, a merge that would not squash, a release freeze, and Security's check not green on the head). `securityCheck` is Security's check as the guard read it on the head (`land.securityCheck`, `pr-gates` here), counted only from the workflow file `land.securityWorkflow` names (`.github/workflows/pr-gates.yml` here, its `workflow`): only `state: success` on exactly `headRefOid`, from exactly that workflow, lets the guard arm. The guard reads no label for Security's sign-off: not `security-reviewed`, not `security-deep-reviewed`, not `design-ok`. `why` says why the row exists."
   ],
   "green": {
     "number": 1,
@@ -51,13 +51,15 @@
     "securityCheck": {
       "name": "pr-gates",
       "headSha": "1111111111111111111111111111111111111111",
+      "workflow": ".github/workflows/pr-gates.yml",
       "state": "success"
     }
   },
   "guardPolicy": {
     "securityGlobs": ["scripts/release/**"],
     "securityPattern": null,
-    "securityCheck": "pr-gates"
+    "securityCheck": "pr-gates",
+    "securityWorkflow": ".github/workflows/pr-gates.yml"
   },
   "cases": [
     {
@@ -481,6 +483,48 @@
       "gate": "ARM",
       "guard": "REFUSE head-moved",
       "why": "The reviewed commit must be the head before the check is read at all."
+    },
+    {
+      "name": "Security's check green from the configured workflow",
+      "mutation": "(.securityCheck.workflow = \".github/workflows/pr-gates.yml\" | .securityCheck.state = \"success\")",
+      "gate": "ARM",
+      "guard": "ARM",
+      "why": "Hardening (DOR-5756): a green run of the one workflow the repository names is Security's sign-off."
+    },
+    {
+      "name": "Security's check green from another workflow only",
+      "mutation": "(.securityCheck.workflow = \".github/workflows/fake.yml\")",
+      "gate": "ARM",
+      "guard": "REFUSE security-check-workflow-missing",
+      "why": "Hardening (DOR-5756): a check of the same name from any other workflow or app never counts."
+    },
+    {
+      "name": "Security's check workflow named only in case",
+      "mutation": "(.securityCheck.workflow = \".github/workflows/PR-Gates.yml\")",
+      "gate": "ARM",
+      "guard": "REFUSE security-check-workflow-missing",
+      "why": "The workflow path matches exactly; another spelling is another file."
+    },
+    {
+      "name": "Security's check read with no workflow",
+      "mutation": "del(.securityCheck.workflow)",
+      "gate": "ARM",
+      "guard": "REFUSE security-check-workflow-missing",
+      "why": "A read that cannot say which workflow it counted is no sign-off."
+    },
+    {
+      "name": "the configured workflow has not reported Security's check",
+      "mutation": "(.securityCheck.state = \"workflow-missing\")",
+      "gate": "ARM",
+      "guard": "REFUSE security-check-workflow-missing",
+      "why": "Hardening (DOR-5756): the name reported only from other workflows or apps; the configured one has no result on the head."
+    },
+    {
+      "name": "a stale read outranks the workflow",
+      "mutation": "(.securityCheck.state = \"workflow-missing\" | .securityCheck.headSha = \"2222222222222222222222222222222222222222\")",
+      "gate": "ARM",
+      "guard": "REFUSE security-check-stale",
+      "why": "A read on another commit says nothing about the head, whichever workflow it counted."
     },
     {
       "name": "Security's check green on an older head only",

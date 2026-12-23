@@ -11,14 +11,15 @@ Flow turns on auto-merge by itself only when Security's check is green on the PR
 
 ## What flow reads
 
-Flow looks for the newest check run with exactly that name on the PR's head commit:
+Flow looks for the newest check run with exactly that name on the PR's head commit, from one workflow file: `.github/workflows/pr-gates.yml` by default. A check of the same name from any other workflow, or from another app, never counts.
 
 - **It passed.** Flow may arm the PR, if nothing else stops it.
 - **It hasn't reported, or flow couldn't read it.** Flow refuses with `security-check-missing`.
+- **Only another workflow or app reported that name.** Flow refuses with `security-check-workflow-missing`, even when that other check is green.
 - **It's still running.** Flow refuses with `security-check-pending`.
 - **It finished any other way** (failed, skipped, neutral, cancelled). Flow refuses with `security-check-failed`.
 - **Flow read it on another commit.** Flow refuses with `security-check-stale`.
-- **More than one workflow or app reports that name.** Flow refuses with `security-check-ambiguous`, even when it's green, because one of them may be a fake. Re-runs of the same workflow count once. Merge such a PR by hand after you look.
+- **Flow couldn't tell which workflow reported it.** Flow refuses with `security-check-ambiguous`. On GitHub this no longer comes up, because flow counts only the configured workflow's runs. Merge such a PR by hand after you look.
 
 Only check runs count, never commit statuses. A red check is never handed to a worker to "fix CI". The other refusals clear on their own: once Security signs off and the check goes green, the drain's next pass arms the PR. On a drain run, your 👍 in DorkOS works the same way: it hands the arm to the drain, which asks again each pass.
 
@@ -27,8 +28,10 @@ Only check runs count, never commit statuses. A red check is never handed to a w
 Your repo decides what a sign-off is. Make sure the default branch has a required check that passes only when Security has signed off on the head. If it isn't called `pr-gates`, name it in `.agents/flow/config.json` on your default branch:
 
 ```jsonc
-"land": { "securityCheck": "security-review" }
+"land": { "securityCheck": "security-review", "securityWorkflow": ".github/workflows/security.yml" }
 ```
+
+`securityWorkflow` is the path of the workflow file that reports the check. Set it whenever the check doesn't come from `.github/workflows/pr-gates.yml`, or every arm refuses with `security-check-workflow-missing`.
 
 Flow reads this only from the committed config on the default branch on GitHub. A PR that changes it is still held to the default branch's version.
 
@@ -38,11 +41,13 @@ In DorkOS's own repos, `pr-gates` passes on the cloud Security lens's verdict or
 
 - **A new push.** A green run on an older commit doesn't count. The check has to pass again on the new head.
 - **Flow only reads.** It never re-runs the check, sets it, or adds a label. If the check needs a new run, start it the way your CI expects.
-- **No such check.** If your CI never reports a check with that name, every arm refuses with `security-check-missing`. Merge by hand, or set `land.securityCheck`.
+- **No such check.** If your CI never reports a check with that name, every arm refuses with `security-check-missing`. Merge by hand, or set `land.securityCheck`. If the check comes from another workflow file, set `land.securityWorkflow` too.
 - **A private repo on GitHub Free.** GitHub won't show flow the branch's rules there, so flow arms nothing (`not-squash`). Merge by hand.
 
 ## What it proves
 
 Flow's check is a guard rail for its own arms, nothing more. The gate that holds for everyone is on GitHub: your required checks and rulesets. Make Security's check required there, so no one can merge around it.
+
+Security's check has to come from a GitHub Actions workflow. You can't point flow at a check an app reports. A PR can also change that workflow file, and then its own run reports whatever the PR's copy says. So require the workflow with a ruleset that runs the default branch's copy, or the check proves less than it seems to.
 
 The old settings `land.securityPaths.label`, `land.securityPaths.labelOn` and `land.headBoundGate` still load but do nothing.

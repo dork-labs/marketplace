@@ -15,7 +15,7 @@ Flow doesn't arm a PR when:
 - the head isn't the reviewed commit, or none was recorded;
 - it targets a branch other than GitHub's default;
 - it wouldn't squash: a queue must squash (flow passes no method flag); without a queue, the repo must allow `--squash`;
-- Security's check (`land.securityCheck`, default `pr-gates`) isn't green on the current head. This holds for every arm, your own approval included. Read [Security's check](./security-label.mdx);
+- Security's check (`land.securityCheck`, default `pr-gates`) isn't green on the current head, from its workflow (`land.securityWorkflow`, default `.github/workflows/pr-gates.yml`). This holds for every arm, your own approval included. Read [Security's check](./security-label.mdx);
 - a release freeze is on;
 - it comes from a fork;
 - it changes dependencies while another such PR is queued or armed;
@@ -41,7 +41,7 @@ A new PR's check hasn't passed yet, so `flow pr --arm` opens it unarmed, and the
 
 Only the drain runs these checks: `flow pr` and `flow review` are stopped long before a browser suite finishes, so when one applies they leave the arm to the drain. Outside the drain, you merge it yourself.
 
-Flow reads `land.preArm`, `land.securityCheck` and `land.securityPaths` only from the committed config on the default branch. A PR that changes them is still held to that branch's version. Commands run with no shell. A workflow must take `sha` and `nonce` inputs, put the nonce in its `run-name`, and fail unless it checked out `sha`. `config/CONFIG.md` in the plugin has every field.
+Flow reads `land.preArm`, `land.securityCheck`, `land.securityWorkflow` and `land.securityPaths` only from the committed config on the default branch. A PR that changes them is still held to that branch's version. Commands run with no shell. A workflow must take `sha` and `nonce` inputs, put the nonce in its `run-name`, and fail unless it checked out `sha`. `config/CONFIG.md` in the plugin has every field.
 
 ## The release freeze
 

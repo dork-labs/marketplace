@@ -127,7 +127,8 @@ unbound), the entry points, a reminder to commit a generated adapter, and every 
 assumption. Say that flow merges by itself only once Security's check is green on the
 PR's head. Ask them to make sure the repo has a required check that carries Security's
 sign-off (default `pr-gates`; set `land.securityCheck` in the committed config if it is
-named differently). Point them to `<flow-root>/docs/security-label.mdx` for details.
+named differently, and `land.securityWorkflow` if it is not reported by
+`.github/workflows/pr-gates.yml`). Point them to `<flow-root>/docs/security-label.mdx` for details.
 
 **Honest failure.** A missing toolchain, a red adapter gate or a failed read stops setup
 with what is wrong and which file to fix.

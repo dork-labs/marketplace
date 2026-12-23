@@ -38,10 +38,30 @@ describe('land config', () => {
         labelOn: 'every-pr',
       },
       securityCheck: 'pr-gates',
+      securityWorkflow: '.github/workflows/pr-gates.yml',
       reviewer: null,
       // Deprecated and ignored.
       headBoundGate: false,
     });
+  });
+
+  it('takes securityWorkflow as one workflow file path, trimmed, and refuses anything else', () => {
+    expect(
+      LandSchema.parse({ securityWorkflow: ' .github/workflows/security.yaml ' }).securityWorkflow
+    ).toBe('.github/workflows/security.yaml');
+    for (const securityWorkflow of [
+      '',
+      'pr-gates.yml',
+      '.github/workflows/',
+      '.github/workflows/sub/pr-gates.yml',
+      '.github/workflows/../pr-gates.yml',
+      '.github/workflows/pr-gates.yml@main',
+      '.github/workflows/pr gates.yml',
+      '.github/workflows/pr-gates.yml\nx',
+      '12345',
+    ]) {
+      expect(LandSchema.safeParse({ securityWorkflow }).success, securityWorkflow).toBe(false);
+    }
   });
 
   it('refuses an empty or multi-line securityCheck, and trims one it keeps', () => {

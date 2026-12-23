@@ -26,13 +26,15 @@
  * | `failing-checks` | a required check failed or was cancelled |
  * | `security-check-missing` | Security's check (`land.securityCheck`, default `pr-gates`) has not reported on the head, or flow could not read it |
  * | `security-check-stale` | the check was read on a commit other than the head |
- * | `security-check-ambiguous` | more than one source (a second workflow file, or another app) reports that name on the head |
+ * | `security-check-workflow-missing` | the workflow Security's check belongs to (`land.securityWorkflow`, default `.github/workflows/pr-gates.yml`) has not reported it on the head; the same name from another workflow or app never counts |
+ * | `security-check-ambiguous` | more than one source (a second workflow file, or another app) reports that name on the head, as a forge that cannot tie the check to one workflow says |
  * | `security-check-pending` | the check is still running on the head |
  * | `security-check-failed` | the check finished on the head with anything but success |
  *
  * Security's sign-off is that one check, green at exactly the PR's current
- * head (`securityCheck` in the facts: the newest run of that name on the head
- * commit, `Forge.checkRunAt`). The repository's check decides what counts as
+ * head, from the one workflow the repository names (`securityCheck` in the
+ * facts: the newest run of that name in that workflow on the head commit,
+ * `Forge.checkRunAt`). The repository's check decides what counts as
  * a sign-off (DorkOS's `pr-gates` takes the cloud lens verdict or Security's
  * signed review), so flow reads no label: not the security label, not
  * `security-deep-reviewed`, not the design label. Every PR needs it, whatever
@@ -211,6 +213,8 @@ export interface ArmPolicy {
   securityPattern: string | null;
   /** The check that carries Security's sign-off, green at the head before any arm. */
   securityCheck: string;
+  /** The workflow file that check must come from (`land.securityWorkflow`). */
+  securityWorkflow: string;
 }
 
 /** Security's check as the guard read it on one commit (`Forge.checkRunAt`). */
@@ -219,11 +223,16 @@ export interface SecurityCheckFacts {
   name: string;
   /** The commit it was read on. */
   headSha: string;
+  /** The workflow file the read counted runs from (`land.securityWorkflow`). */
+  workflow: string;
   /**
-   * The newest run there: finished green, still running, finished otherwise,
-   * none, or reported by more than one source (`ambiguous`).
+   * The newest run of that workflow there: finished green, still running,
+   * finished otherwise, or none of that name at all (`missing`).
+   * `workflow-missing`: the name reported only from other workflows or apps.
+   * `ambiguous`: more than one source reported it, from a forge that could
+   * not tie the check to the workflow.
    */
-  state: 'success' | 'pending' | 'failure' | 'missing' | 'ambiguous';
+  state: 'success' | 'pending' | 'failure' | 'missing' | 'workflow-missing' | 'ambiguous';
 }
 
 /** Why the guard refused. */
@@ -244,7 +253,8 @@ export type RefusalSlug =
   | 'security-check-stale'
   | 'security-check-pending'
   | 'security-check-failed'
-  | 'security-check-ambiguous';
+  | 'security-check-ambiguous'
+  | 'security-check-workflow-missing';
 
 /** The guard's answer. */
 export type ArmDecision =
@@ -500,7 +510,8 @@ export function decideArm(input: unknown, policy: ArmPolicy): ArmDecision {
 
 /**
  * Security's sign-off: the check `policy.securityCheck` names, read at the
- * PR's current head (`securityCheck` in the facts). Only a finished, green run
+ * PR's current head (`securityCheck` in the facts) from the workflow
+ * `policy.securityWorkflow` names. Only a finished, green run of that workflow
  * at exactly that commit passes; a pending one refuses too, so flow never arms
  * on a sign-off it has not seen.
  */
@@ -528,6 +539,21 @@ function decideSecurityCheck(
     return refuse(
       'security-check-stale',
       `"${name}" was read on ${short(at)}, not on the head ${short(head)}; a sign-off on an older commit does not cover new ones`
+    );
+  }
+  // Before success (hardening): only a run of the configured workflow counts,
+  // so a read from any other workflow, one that does not say which it counted,
+  // or a policy that names no workflow is no sign-off.
+  const workflow = policy.securityWorkflow;
+  if (
+    typeof workflow !== 'string' ||
+    workflow.trim() === '' ||
+    state === 'workflow-missing' ||
+    str(check.workflow) !== workflow
+  ) {
+    return refuse(
+      'security-check-workflow-missing',
+      `"${workflow}" has not reported "${name}" on ${short(head)}; flow counts that check only from that workflow`
     );
   }
   // Before success: a green run from a second source must not count.
