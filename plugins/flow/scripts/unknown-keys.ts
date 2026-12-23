@@ -59,6 +59,12 @@ export function parseDroppingUnknownKeys<T>(
   let result = schema.safeParse(input);
   for (let pass = 0; pass < MAX_PASSES && !result.success; pass += 1) {
     let removed = 0;
+    // Only a plain `unrecognized_keys` issue is acted on. In a union (a
+    // `land.preArm` entry) Zod reports one when a single branch does not abort:
+    // `{paths, run, workflow}` with no `wait` fails the workflow branch on the
+    // missing `wait`, so it reads as a run check and `workflow` is dropped. An
+    // entry whole as both kinds reports `invalid_union` instead, which is
+    // never acted on, so it stays invalid.
     for (const issue of result.error.issues) {
       if (issue.code !== 'unrecognized_keys') continue;
       const holder = at(input, issue.path);
