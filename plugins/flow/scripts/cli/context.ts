@@ -277,12 +277,34 @@ export function createVerbContext(
   let adapter: Promise<CodeAdapter> | undefined;
   const io = { ...realHostIo(), ...deps.io };
   // Loaded only when a verb arms: it pulls in zod, which most verbs never need.
+  // Same-name Security check runs the guard did not count are journaled and
+  // printed (one line each on stderr), whichever verb armed; that trace never
+  // changes the answer.
   const realArmGuard: ArmGuard = async (request) => {
-    const { guardArm } = await import('../land/arm-guard.ts');
-    return guardArm(
+    const { guardArm, reportIgnoredSecurityChecks } = await import('../land/arm-guard.ts');
+    const result = await guardArm(
       { ...request, mainCheckout: resolveMainCheckout(request.worktree) },
       { runProcess: deps.runProcess, now: () => deps.now(), sleep: (ms) => io.sleep(ms) }
     );
+    if (result.ignoredSecurityChecks !== undefined) {
+      try {
+        const { recordEvent } = await import('./auto-journal.ts');
+        reportIgnoredSecurityChecks(result, request.pr, {
+          journal: (event) => recordEvent(eventContext, event),
+          print: (line) => deps.stderr.write(`${line}\n`),
+        });
+      } catch {
+        // A trace that cannot be left changes nothing.
+      }
+    }
+    return result;
+  };
+  const eventContext = {
+    projectDir,
+    flowRoot,
+    env: deps.env,
+    sessionId: typeof sessionFlag === 'string' ? sessionFlag : envSession ? envSession : undefined,
+    now: () => deps.now(),
   };
   return {
     args,

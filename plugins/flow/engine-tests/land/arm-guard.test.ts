@@ -25,10 +25,17 @@ import { deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { realProcessRunner, type ProcessRunner } from '../../scripts/cli/context.ts';
-import type { ArmFacts, Forge, WorkflowRun } from '../../scripts/forge/types.ts';
+import type { ArmFacts, CheckRunRead, Forge, WorkflowRun } from '../../scripts/forge/types.ts';
 import { securityPathsTouched, type MergeSettings } from '../../scripts/land/arm-decision.ts';
-import { guardArm, policyFor, refusalSticksToCommit } from '../../scripts/land/arm-guard.ts';
+import {
+  guardArm,
+  policyFor,
+  refusalSticksToCommit,
+  reportIgnoredSecurityChecks,
+} from '../../scripts/land/arm-guard.ts';
 import { readBaseLand } from '../../scripts/land/base-config.ts';
+import { buildLine, type JournalEvent } from '../../scripts/journal.ts';
+import { JournalLineSchema } from '../../scripts/journal-schema.ts';
 import { createGithubForge, parseArmFacts } from '../../scripts/forge/github.ts';
 import { setFreeze } from '../../scripts/land/freeze.ts';
 import {
@@ -98,7 +105,7 @@ interface ForgeOptions {
    * drops the method.
    */
   securityCheck?:
-    | ((sha: string, name: string, call: number, workflow?: string) => CheckState)
+    | ((sha: string, name: string, call: number, workflow?: string) => CheckState | CheckRunRead)
     | 'throw'
     | 'absent';
   /** What `defaultBranch` answers (default `main`); `'throw'` fails the read, `'absent'` drops the method. */
@@ -114,6 +121,11 @@ const SQUASH_QUEUE: MergeSettings = {
 };
 
 type CheckState = 'success' | 'pending' | 'failure' | 'missing' | 'workflow-missing' | 'ambiguous';
+
+/** A read's state, whether the forge answered a plain state or a read with what it ignored. */
+function stateOf(read: CheckState | CheckRunRead): CheckState {
+  return typeof read === 'string' ? read : read.state;
+}
 
 /** `land.securityWorkflow`'s default. */
 const PR_GATES = '.github/workflows/pr-gates.yml';
@@ -1706,15 +1718,17 @@ describe('checkRunAt through the real forge', () => {
   // counts; the same name from anywhere else never does.
   describe('tied to one workflow', () => {
     const PR_GATES_YML = '.github/workflows/pr-gates.yml';
-    const read = (lines: object[], workflows: object[]) =>
-      forgeAnswering(lines, 0, workflows).forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML);
+    const read = async (lines: object[], workflows: object[]) =>
+      stateOf(
+        await forgeAnswering(lines, 0, workflows).forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)
+      );
 
     it('the configured workflow green: success, reading which workflow and job made it', async () => {
       const { forge, asked } = forgeAnswering([runOf(1, 'completed', 'success', SHA, 10)], 0, [
         workflowOf(10, PR_GATES_YML),
         workflowOf(11, '.github/workflows/fake.yml'),
       ]);
-      expect(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).toBe('success');
+      expect(stateOf(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML))).toBe('success');
       // Even one suite is tied to its workflow, and only that workflow's jobs are read.
       expect(asked).toEqual([
         asked[0],
@@ -1742,7 +1756,9 @@ describe('checkRunAt through the real forge', () => {
         [workflowOf(10, PR_GATES_YML, 500)],
         { 500: [6] }
       );
-      expect(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).toBe('workflow-missing');
+      expect(stateOf(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML))).toBe(
+        'workflow-missing'
+      );
     });
 
     it("a re-run attempt's job still counts", async () => {
@@ -1753,7 +1769,7 @@ describe('checkRunAt through the real forge', () => {
         [workflowOf(10, PR_GATES_YML, 500)],
         { 500: [7, 9] }
       );
-      expect(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).toBe('success');
+      expect(stateOf(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML))).toBe('success');
     });
 
     it('fails when the jobs cannot be read', async () => {
@@ -1783,7 +1799,7 @@ describe('checkRunAt through the real forge', () => {
 
     it('no run of that name at all: missing, with no second read', async () => {
       const { forge, asked } = forgeAnswering([]);
-      expect(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).toBe('missing');
+      expect(stateOf(await forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML))).toBe('missing');
       expect(asked).toHaveLength(1);
     });
 
@@ -1864,6 +1880,179 @@ describe('checkRunAt through the real forge', () => {
         },
       });
       await expect(forge.checkRunAt!(SHA, 'pr-gates', PR_GATES_YML)).rejects.toThrow(/502/);
+    });
+  });
+  // Hardening: a same-name check run that does not count is still ignored, and
+  // never silently: the guard's answer records where it came from and the head.
+  describe('the guard records the Security check runs it did not count', () => {
+    const FAKE_YML = '.github/workflows/fake.yml';
+    /** An otherwise fake forge whose Security read is the real one. */
+    function guarded(lines: object[], workflows: object[], jobs: Record<number, number[]> = {}) {
+      const { forge } = fakeForge();
+      forge.checkRunAt = forgeAnswering(lines, 0, workflows, jobs).forge.checkRunAt;
+      return guard(forge);
+    }
+
+    it("another workflow's green run is ignored, and recorded with its source and the head", async () => {
+      const result = await guarded(
+        [runOf(1, 'completed', 'success', head, 10), runOf(2, 'completed', 'success', head, 11)],
+        [workflowOf(10, PR_GATES), workflowOf(11, FAKE_YML)]
+      );
+      expect(result.ok).toBe(true);
+      expect(result.ignoredSecurityChecks).toEqual([
+        {
+          headSha: head,
+          check: 'pr-gates',
+          workflow: PR_GATES,
+          ignoredCount: 1,
+          ignored: [
+            {
+              source: 'other-workflow',
+              app: 'github-actions',
+              workflow: FAKE_YML,
+              suiteId: 11,
+              checkRunId: 2,
+              conclusion: 'success',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it("another workflow's green run alone still refuses, and is recorded too", async () => {
+      const result = await guarded(
+        [runOf(2, 'completed', 'success', head, 11)],
+        [workflowOf(11, FAKE_YML)]
+      );
+      expect(result).toMatchObject({ ok: false, reason: 'security-check-workflow-missing' });
+      expect(result.ignoredSecurityChecks?.[0]).toMatchObject({
+        headSha: head,
+        ignored: [{ source: 'other-workflow', workflow: FAKE_YML, checkRunId: 2 }],
+      });
+    });
+
+    it("a run in the configured workflow's suite that is none of its jobs is recorded", async () => {
+      const result = await guarded(
+        [runOf(6, 'completed', 'success', head, 10), runOf(7, 'completed', 'success', head, 10)],
+        [workflowOf(10, PR_GATES, 500)],
+        { 500: [6] }
+      );
+      expect(result.ok).toBe(true);
+      expect(result.ignoredSecurityChecks).toEqual([
+        {
+          headSha: head,
+          check: 'pr-gates',
+          workflow: PR_GATES,
+          ignoredCount: 1,
+          ignored: [
+            {
+              source: 'not-a-job',
+              app: 'github-actions',
+              workflow: PR_GATES,
+              suiteId: 10,
+              checkRunId: 7,
+              conclusion: 'success',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('another app, a suite with no known workflow and a run with no suite are recorded as such', async () => {
+      const result = await guarded(
+        [
+          runOf(1, 'completed', 'success', head, 10),
+          runOf(2, 'completed', 'success', head, 11, 'some-bot'),
+          runOf(3, 'in_progress', null, head, 12),
+          { ...runOf(4, 'completed', 'failure', head), suite: null },
+        ],
+        [workflowOf(10, PR_GATES)]
+      );
+      expect(result.ok).toBe(true);
+      expect(result.ignoredSecurityChecks?.[0].ignored).toEqual([
+        {
+          source: 'unknown-suite',
+          app: 'github-actions',
+          suiteId: null,
+          checkRunId: 4,
+          conclusion: 'failure',
+        },
+        {
+          source: 'unknown-suite',
+          app: 'github-actions',
+          suiteId: 12,
+          checkRunId: 3,
+          conclusion: 'in_progress',
+        },
+        { source: 'other-app', app: 'some-bot', suiteId: 11, checkRunId: 2, conclusion: 'success' },
+      ]);
+    });
+
+    it('records nothing when only the configured workflow reports', async () => {
+      const result = await guarded(
+        [runOf(1, 'completed', 'failure', head, 10), runOf(2, 'completed', 'success', head, 10)],
+        [workflowOf(10, PR_GATES)]
+      );
+      expect(result.ok).toBe(true);
+      expect(result.ignoredSecurityChecks).toBeUndefined();
+    });
+
+    it('lists at most 20, newest first, and counts them all', async () => {
+      const others = Array.from({ length: 25 }, (_, i) =>
+        runOf(100 + i, 'completed', 'success', head, 11)
+      );
+      const result = await guarded(
+        [runOf(1, 'completed', 'success', head, 10), ...others],
+        [workflowOf(10, PR_GATES), workflowOf(11, FAKE_YML)]
+      );
+      const read = result.ignoredSecurityChecks?.[0];
+      expect(read?.ignoredCount).toBe(25);
+      expect(read?.ignored.map((r) => r.checkRunId)).toEqual(
+        Array.from({ length: 20 }, (_, i) => 124 - i)
+      );
+    });
+
+    it('journals each read and prints one line per run, and a failing sink changes nothing', async () => {
+      const result = await guarded(
+        [runOf(1, 'completed', 'success', head, 10), runOf(2, 'completed', 'success', head, 11)],
+        [workflowOf(10, PR_GATES), workflowOf(11, FAKE_YML)]
+      );
+      const events: JournalEvent[] = [];
+      const lines: string[] = [];
+      reportIgnoredSecurityChecks(result, 7, {
+        journal: (event) => events.push(event),
+        print: (line) => lines.push(line),
+      });
+      expect(events).toEqual([
+        {
+          kind: 'security.ignored',
+          pr: 7,
+          sha7: head.slice(0, 7),
+          check: 'pr-gates',
+          workflow: PR_GATES,
+          total: 1,
+          runs: [
+            {
+              source: 'other-workflow',
+              app: 'github-actions',
+              workflow: FAKE_YML,
+              suiteId: 11,
+              checkRunId: 2,
+              conclusion: 'success',
+            },
+          ],
+        },
+      ]);
+      expect(() => JournalLineSchema.parse(buildLine(events[0]))).not.toThrow();
+      expect(lines).toEqual([
+        `flow: did not count "pr-gates" check run 2 (success) on ${head}: other-workflow (github-actions, ${FAKE_YML}, suite 11); only ${PR_GATES} counts`,
+      ]);
+      const boom = () => {
+        throw new Error('disk full');
+      };
+      expect(() =>
+        reportIgnoredSecurityChecks(result, 7, { journal: boom, print: boom })
+      ).not.toThrow();
     });
   });
 });

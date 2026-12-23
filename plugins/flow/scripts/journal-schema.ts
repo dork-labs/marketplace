@@ -15,6 +15,7 @@
 
 import { z } from 'zod';
 
+import { IGNORED_CHECKS_MAX } from './forge/types.ts';
 import { RUNTIMES } from './runtime-detect.ts';
 import {
   USAGE_WINDOW_NAME,
@@ -136,6 +137,29 @@ export const JournalLineSchema = z.discriminatedUnion('kind', [
     failing: z.array(Name),
   }),
   line('retro', { window: Name, proposals: Count, filed: Count, commented: Count }),
+  // Hardening: check runs with Security's check's name the arm guard did not
+  // count, on one PR head. The record of them only; it decided nothing.
+  line('security.ignored', {
+    pr: z.number().int().positive(),
+    sha7: z.string().regex(/^[0-9a-f]{7}$/, 'sha7 is the first 7 hex characters of a commit'),
+    check: Name,
+    workflow: Name,
+    total: Count,
+    runs: z
+      .array(
+        z
+          .object({
+            source: z.enum(['other-app', 'unknown-suite', 'other-workflow', 'not-a-job']),
+            app: z.string().max(NAME_MAX),
+            workflow: Name.optional(),
+            suiteId: z.number().int().nullable(),
+            checkRunId: z.number().int().positive(),
+            conclusion: z.string().max(NAME_MAX),
+          })
+          .strict()
+      )
+      .max(IGNORED_CHECKS_MAX),
+  }),
   line('usage.snapshot', {
     /** The runtime the ACCOUNT belongs to (a server may sample another runtime's account). */
     accountRuntime: z.enum(RUNTIMES),
