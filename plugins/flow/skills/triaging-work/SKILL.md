@@ -48,13 +48,12 @@ project and who confirms a Must); follow it where it says more.
 | **Won't**  | none                              | `canceled` with a one-line reason (a floor gate: Reject, below)  |
 
 **A Must is confirmed by a person.** A filer may suggest Must; the role the repo's
-rubric names confirms it or lowers it. Until then it counts as a Should: park it with
-one question to that role rather than ready it. With no role named, the triager
-confirms it.
+rubric names confirms it or lowers it. Until then, under either ladder, park it with
+one question to that role; never ready it. With no role named, the triager confirms it.
 
-**`dispatch.ladder` decides what is readied.** `v1` (the default): only a Must; a
-Should or Could waits for the groom. `v2`: any item that passes the six rules; the work
-order, not the bucket, decides what starts first.
+**`dispatch.ladder` decides what is readied.** `v1` (default): only a
+Must; a Should or Could waits for the groom. `v2`: any item but a Won't that passes the
+six rules; the work order, not the bucket, picks what starts first.
 
 Most items are Should; if more than about one in five is a Must, the bar is too low. In
 doubt, the lower bucket. Urgent is only for something broken now (mainline red, an open

@@ -49,7 +49,7 @@ label. Write it as `<flow-root>/skills/capturing-work/SKILL.md` steps 3 and 4 sa
 `--key` makes a retry return it; several planned items citing one PR: `--parent` the first.
 
 Then triage it right away (`<flow-root>/skills/triaging-work/SKILL.md`, Path B). Ready it
-only if its bucket may be readied, it has an `## On Completion` section and it passes the six readiness rules
+only if _The MoSCoW buckets_ allow it, it has an `## On Completion` section and it passes the six readiness rules
 (`<flow-root>/skills/grooming-backlog/SKILL.md`, phase 4 step 5); otherwise
 park it with one question. Note any items this one was
 blocking as unblocked (`getRelations`); `link` only real typed relations.

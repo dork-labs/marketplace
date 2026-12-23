@@ -127,7 +127,7 @@ path, then is reported, never dropped.
 
 ## Guardrails
 
-- **Never remove `agent/from-outside`**, in any phase: only a person (or whoever your repo names) clears it.
+- **Never remove `agent/from-outside`**, in any phase: only a person, or the reviewer your repo names, clears it.
 - **Evidence before assertion.** Check the artifact, not the citation.
 - **Check the code, not the ticket.** "Shipped" needs a commit or PR and a read
   of the code or test. "Open" needs the same read: an item the code

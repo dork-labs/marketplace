@@ -211,7 +211,7 @@ The autonomous loop runs as a **DorkOS schedule**, a file-based one
 (`${CLAUDE_PLUGIN_ROOT}/skills/flow-drain/SKILL.md`). DorkOS starts a fresh, isolated,
 resumable, runtime-agnostic agent session for each run, so there is no scheduler to build.
 
-- **One firing carries one item.** Each firing is a fresh run-session
+- **One run carries one item.** Each run is a fresh session
   (`sessionId = run.id`) that claims and works exactly one issue to its gate, then
   ends — preserving fresh-session-per-issue.
 - **Activation** is install, then approve per project. Flow's five schedules

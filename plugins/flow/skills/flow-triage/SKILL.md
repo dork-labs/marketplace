@@ -52,13 +52,13 @@ Each firing:
      request or branch in any repo.
 
    Remove `agent/claimed`, move the item to an `unstarted`-category state, and
-   comment why. Do not restore `agent/ready`: step 3 takes up a released Must again
-   (under `dispatch.ladder: "v2"`, any bucket); anything else waits for the groom.
+   comment why. Do not restore `agent/ready`: step 3 takes up a released Must again;
+   anything else waits for the groom.
 
 3. **Triage what is untriaged:** only what `flow snapshot --json --untriaged` lists.
    Never touch a Should or Could already in a project: its expiry clock runs. Run each
    through Path B of `<flow-root>/skills/triaging-work/SKILL.md`: bucket it and give it
-   a project. A Must (under `v2`, any bucket) is readied
+   a project. A Must (under `dispatch.ladder: "v2"`, any bucket but Won't) is readied
    only if it passes the six readiness rules
    (`<flow-root>/skills/grooming-backlog/SKILL.md`, phase 4 step 5), else parked with
    one question. A Won't is listed, not done.

@@ -8,7 +8,8 @@
  * 1. it is neither armed nor in the merge queue;
  * 2. every required check passed (a check still running is not green, and a
  *    required check that never reported has not passed);
- * 3. when the route has a QA step (not `light`), the QA label was added after
+ * 3. when the route has a QA step (not `light`) and `review.qaLabel` names a
+ *    label, that label was added after
  *    the current head arrived as the PR's head (`Forge.headPushedAt`: the last
  *    force-push that left it, else the first check suite a push to the PR's
  *    branch made for it; server times a commit's own dates cannot move, and a

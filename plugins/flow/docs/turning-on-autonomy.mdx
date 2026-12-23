@@ -1,6 +1,6 @@
 ---
 title: Turning on the automatic loop
-description: Three ways to let /flow carry work to your review gate on its own — the attended terminal drain, the scheduled seat, and a portable watcher you build. What is real today, and what is still the server build.
+description: Three ways to let /flow carry work to your review gate on its own — the attended terminal drain, the scheduled seat, and a portable watcher you build. What is real today, and what is still to build.
 ---
 
 import { Steps, Step } from "fumadocs-ui/components/steps";
@@ -114,7 +114,7 @@ fastest way to put the loop to work and the easiest to watch.
 The scheduled seat moves the same drain off your terminal and into DorkOS. It is a
 **file-based schedule** at `skills/flow-drain/` (in the plugin): DorkOS runs the schedule and starts
 a fresh, isolated, runtime-agnostic agent session for each run, so there is no scheduler to build.
-**One firing carries one item:** each firing is a fresh run-session (`sessionId = run.id`) that claims and works exactly one ready item to its review gate,
+**One run carries one item:** each run is a fresh session (`sessionId = run.id`) that claims and works exactly one ready item to its review gate,
 then ends. That preserves a fresh session per issue and a durable, resumable checkpoint.
 
 This is real today, but it ships **disabled by default** and depends on a running server.
@@ -124,7 +124,7 @@ This is real today, but it ships **disabled by default** and depends on a runnin
 <Steps>
   <Step>
     **Start DorkOS.** DorkOS runs the schedule. While it isn't running, no
-    background ticks fire.
+    scheduled runs start.
   </Step>
   <Step>
     **Register the project's DorkOS agent.** DorkOS watches that project's
@@ -158,7 +158,7 @@ This is real today, but it ships **disabled by default** and depends on a runnin
 
 **Pros**
 
-- Unattended progress: ticks fire on a schedule with your terminal closed.
+- Unattended progress: runs start on a schedule with your terminal closed.
 - Tracker-driven: the loop reacts to what is `agent/ready` in the tracker, polled on an interval.
 - Fresh, isolated session per item, with crash and stall recovery from the durable `FlowRun`
   record.
@@ -172,7 +172,7 @@ This is real today, but it ships **disabled by default** and depends on a runnin
   deferred).
 
 <Callout type="info">
-  **What the scheduled seat is, precisely.** A *per-tick* scheduled drain: each fire is a fresh session
+  **What the scheduled seat is, precisely.** A *per-run* scheduled drain: each run is a fresh session
   that runs `recovery → inbox/resume → dispatch` and carries one item to its gate. The always-on
   runner that executes the reconciler registry as one process is the P5 server build.
 </Callout>
