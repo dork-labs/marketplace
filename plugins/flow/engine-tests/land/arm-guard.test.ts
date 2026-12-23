@@ -571,6 +571,9 @@ describe('the land config the guard obeys', () => {
     const refused = await guard(fakeForge().forge);
     expect(refused).toMatchObject({ ok: false, reason: 'opener-owns-arm' });
     expect(!refused.ok && refused.detail).toContain('land.openCommand');
+    expect(!refused.ok && refused.detail).toContain(
+      'Flow leaves it unarmed; arm it the way your repo says.'
+    );
     const allowed = await guard(fakeForge().forge, undefined, head, { openerArm: 'allow' });
     expect(allowed.ok).toBe(true);
   });
@@ -963,16 +966,25 @@ describe('land.preArm run entries', () => {
     const { runner, ran } = recordingRunner();
     const { forge } = fakeForge({ facts: { files: null } });
     forge.dependencyQueue = async () => [];
-    expect(await guard(forge, runner)).toMatchObject({ ok: false, reason: 'files-unreadable' });
+    const unreadable = await guard(forge, runner);
+    expect(unreadable).toMatchObject({ ok: false, reason: 'files-unreadable' });
+    // One rule wherever flow refuses an arm someone else makes (DOR-5203).
+    expect(!unreadable.ok && unreadable.detail).toContain(
+      'Flow leaves it unarmed; arm it the way your repo says.'
+    );
     expect(ran).toEqual([]);
   });
 
   it('a PR that changes a workflow file is refused, whatever the check says', async () => {
     const { forge } = fakeForge({ facts: { files: ['.github/workflows/pr-gates.yml'] } });
-    expect(await guard(forge, recordingRunner().runner)).toMatchObject({
+    const changed = await guard(forge, recordingRunner().runner);
+    expect(changed).toMatchObject({
       ok: false,
       reason: 'workflow-changed',
     });
+    expect(!changed.ok && changed.detail).toBe(
+      'It changes .github/workflows/pr-gates.yml, a workflow or a local action. Flow leaves it unarmed; arm it the way your repo says.'
+    );
   });
 
   // One dependency PR at a time (follow-up to DOR-3262).

@@ -1165,7 +1165,7 @@ export const OpenCommandSchema = z
   .tuple([
     z.string().max(200).regex(OPEN_COMMAND_PROGRAM_PATTERN, {
       message:
-        'must start with a path from the repository root such as scripts/open-pr.sh (not a bare command name): letters, digits, . _ + - and /, no leading - or /, no . or ..',
+        'must start with a path from the repository root, like scripts/open-pr.sh, not a bare command name. Use letters, digits and . _ + - /, with no leading - or / and no . or .. segment',
     }),
   ])
   .rest(

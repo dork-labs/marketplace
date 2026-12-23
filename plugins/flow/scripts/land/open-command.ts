@@ -6,7 +6,7 @@
  *
  * The program is a path from the repository root (never a bare command name)
  * and, before it runs, must be the default branch's file: a regular blob there
- * (mode 100644 or 100755, never a symlink), with the worktree's copy hashing to
+ * (mode 100755: executable, never a symlink), with the worktree's copy hashing to
  * the same blob, and no folder on the way to it, nor the file itself, a
  * symlink or outside the worktree. A PR that changes its own opener is refused:
  * a person opens that one by hand. Only the program is checked; the helpers it
@@ -170,6 +170,10 @@ async function checkProgram(
   if (onBase.type !== 'blob' || (onBase.mode !== '100644' && onBase.mode !== '100755')) {
     throw refuse(`is a symlink or not a regular file on ${input.base}, so flow will not run it.`);
   }
+  // Without its exec bit on the default branch it could only fail to start.
+  if (onBase.mode !== '100755') {
+    throw refuse(`is not executable on ${input.base}, so flow will not run it.`);
+  }
 
   // No symlink on the way to it, and nothing outside the worktree.
   const root = realpathSync(input.worktree);
@@ -199,7 +203,7 @@ async function checkProgram(
       `This PR changes ${program}, the repo's opener (land.openCommand), so flow will not run it. Open this PR by hand, the way the repo says.`
     );
   }
-  throw refuse(`in this worktree is not the one on ${input.base}, so flow will not run it.`);
+  throw refuse(`differs in this worktree from the one on ${input.base}, so flow will not run it.`);
 }
 
 /**

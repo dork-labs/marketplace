@@ -584,7 +584,7 @@ describe('the opener flow runs is the default branch’s', () => {
     const r = await flowPr();
     expect(r.code).toBe(EXIT.precondition);
     expect(r.stderr).toContain(
-      "scripts/open-pr.sh, the repo's opener (land.openCommand), in this worktree is not the one on main, so flow will not run it."
+      "scripts/open-pr.sh, the repo's opener (land.openCommand), differs in this worktree from the one on main, so flow will not run it."
     );
     expect(openerRan()).toBe(false);
     expect(rawCreates()).toEqual([]);
@@ -599,7 +599,7 @@ describe('the opener flow runs is the default branch’s', () => {
     expect(git('status', '--porcelain', '--', 'scripts')).toBe('');
     const r = await flowPr();
     expect(r.code).toBe(EXIT.precondition);
-    expect(r.stderr).toContain('is not the one on main');
+    expect(r.stderr).toContain('differs in this worktree from the one on main');
     expect(openerRan()).toBe(false);
   });
 
@@ -640,6 +640,22 @@ describe('the opener flow runs is the default branch’s', () => {
     const r = await flowPr();
     expect(r.code).toBe(EXIT.precondition);
     expect(r.stderr).toContain('passes through a symlink in this worktree');
+    expect(openerRan()).toBe(false);
+  });
+
+  // N-3: the opener must be executable on the default branch (mode 100755).
+  it('refuses an opener that is not executable on the default branch', async () => {
+    writeScript('scripts/open-pr.sh', OPENER);
+    chmodSync(path.join(project.dir, 'scripts', 'open-pr.sh'), 0o644);
+    git('add', 'scripts/open-pr.sh');
+    git('commit', '-q', '-m', 'opener without its exec bit');
+    const head = setUp({ openCommand: ['scripts/open-pr.sh'] });
+    writeRun(head);
+    const r = await flowPr();
+    expect(r.code).toBe(EXIT.precondition);
+    expect(r.stderr).toContain(
+      "scripts/open-pr.sh, the repo's opener (land.openCommand), is not executable on main, so flow will not run it."
+    );
     expect(openerRan()).toBe(false);
   });
 
@@ -711,7 +727,7 @@ describe('flow pr without land.openCommand', () => {
     writeRun(validOnBranch());
     const r = await flowPr(['--no-arm']);
     expect(r.code).toBe(EXIT.precondition);
-    expect(r.stderr).toContain('it may be newer than this flow: update flow');
+    expect(r.stderr).toContain('; the config may be newer than this flow. Update flow.');
     expect(rawCreates()).toEqual([]);
   });
 
@@ -749,6 +765,13 @@ describe('land.openCommand in the schema', () => {
     ['an empty command', ['']],
   ])('refuses %s', (_what, openCommand) => {
     expect(LandSchema.safeParse({ openCommand }).success).toBe(false);
+  });
+
+  it('says what a command must be, in sentences', () => {
+    const parsed = LandSchema.safeParse({ openCommand: ['open-pr'] });
+    expect(!parsed.success && parsed.error.issues[0].message).toBe(
+      'must start with a path from the repository root, like scripts/open-pr.sh, not a bare command name. Use letters, digits and . _ + - /, with no leading - or / and no . or .. segment'
+    );
   });
 
   it('fills placeholders inside an argument, and only the known ones', () => {

@@ -531,13 +531,13 @@ export function decideArm(input: unknown, policy: ArmPolicy): ArmDecision {
   if (workflows === null) {
     return refuse(
       'files-unreadable',
-      'the forge could not give the whole file list, so flow cannot rule out a workflow change; a person arms it after Security reads it'
+      'the forge could not give the whole file list, so flow cannot rule out a workflow change. Flow leaves it unarmed; arm it the way your repo says.'
     );
   }
   if (workflows.length > 0) {
     return refuse(
       'workflow-changed',
-      `It changes ${workflows.join(', ')}. Flow never arms a PR that changes a workflow or a local action. A person arms it after Security reads it.`
+      `It changes ${workflows.join(', ')}, a workflow or a local action. Flow leaves it unarmed; arm it the way your repo says.`
     );
   }
   return decideSecurityCheck(facts, policy, reviewed);

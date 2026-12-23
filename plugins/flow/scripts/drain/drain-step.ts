@@ -225,7 +225,7 @@ export const PARK_REASONS = {
   workerGoneAgain: "the worker's session went away again after flow restarted it once",
   noRoomToRestart: "the worker's session went away and no account has room to restart it",
   openerArm:
-    "the merge queue removed the PR, and this repo's own opener decides auto-merge, so flow did not turn it back on",
+    "the merge queue removed the PR; this repo's opener decides auto-merge. Flow leaves it unarmed; arm it the way your repo says.",
 } as const;
 
 /** The phases where the worker writes code before a clean review. */

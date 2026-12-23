@@ -114,7 +114,9 @@ export async function readBaseLand(
     const issue = parsed.error.issues[0];
     // A key this flow does not know is most often a newer flow's setting.
     const newer =
-      issue?.code === 'unrecognized_keys' ? '; it may be newer than this flow: update flow' : '';
+      issue?.code === 'unrecognized_keys'
+        ? '; the config may be newer than this flow. Update flow.'
+        : '';
     return {
       ok: false,
       detail: `land in ${COMMITTED_CONFIG_PATH} on ${base} (${baseSha.slice(0, 7)}) is invalid: ${issue ? `${['land', ...issue.path].join('.')}: ${issue.message}` : 'unknown error'}${newer}`,

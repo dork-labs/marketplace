@@ -390,7 +390,7 @@ async function decideAndCheck(
   if (land.openCommand !== null && input.openerArm !== 'allow') {
     return early(
       'opener-owns-arm',
-      `this repo opens its pull requests with its own opener (land.openCommand on ${defaultBranch}), which decides auto-merge, so flow does not arm #${input.pr}`
+      `This repo's own opener (land.openCommand on ${defaultBranch}) decides auto-merge on #${input.pr}. Flow leaves it unarmed; arm it the way your repo says.`
     );
   }
 
