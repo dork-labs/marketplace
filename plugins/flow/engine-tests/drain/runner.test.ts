@@ -1591,7 +1591,12 @@ describe('flow drain: parked runs', () => {
     expect(outsiders.stderr).toContain('the comment by guest-1');
     expect(outsiders.stderr).toContain('the comment by integration-bot');
     expect(outsiders.stderr).toContain('a comment with no author');
-    expect(outsiders.stderr).toContain('A team member can answer from DorkOS');
+    // This park has no question, so `flow answer` would refuse (DOR-3795): the
+    // warning points at the tracker only.
+    expect(outsiders.stderr).toContain(
+      'A team member can answer in the tracker from an account of their own.'
+    );
+    expect(outsiders.stderr).not.toContain('from DorkOS');
 
     // Security M1 on #152: in shared mode (no reviewer) every agent posts as
     // the agent's account, so an unsigned reply from it, even a member's, is
@@ -1603,6 +1608,8 @@ describe('flow drain: parked runs', () => {
     expect(drainOf('ACME-1').phase).toBe('parked');
     expect(acme1().labels).toContain('agent/needs-input');
     expect(forged.stderr).toContain('the account flow posts as');
+    expect(forged.stderr).toContain('Reply on the item from a tracker account of your own.');
+    expect(forged.stderr).not.toContain('flow answer');
 
     // A person replies: the next pass lifts needs-input and resumes the run.
     say('answer', 'mira', 'Use CSV.', at(3));
@@ -1615,6 +1622,46 @@ describe('flow drain: parked runs', () => {
     expect(sent?.handle.sessionId).toBe(first.sessionId);
     expect(sent?.text).toContain('answered');
     expect(sent?.text).toContain('mira');
+  }, 120_000);
+
+  // DOR-3795: a run parked with `flow report blocked` has no question on
+  // record. `flow answer --text` would post the words as flow's own account,
+  // which the drain's answer search never counts, so they would resume
+  // nothing. Flow refuses instead, posts nothing, and the run stays parked
+  // until a person replies on the item from their own account.
+  it('refuses flow answer --text on a parked run with no question, and the run stays parked', async () => {
+    world.tracker = new FakeTracker({
+      team: ACME_TEAM,
+      user: { id: 'agent-1' },
+      items: [item('ACME-1')],
+    });
+    await tick();
+    const first = runOf('ACME-1');
+    const question = path.join(first.worktreePath, 'q.md');
+    writeFileSync(question, 'Which format?\n');
+    const blocked = await flow(
+      ['report', 'ACME-1', 'blocked', '--question-file', question],
+      first.worktreePath
+    );
+    expect(blocked.code, blocked.stderr).toBe(0);
+    expect(drainOf('ACME-1')).toMatchObject({ phase: 'parked' });
+    expect(runOf('ACME-1').question).toBeUndefined();
+    world.tracker.backlog.members = ['mira', 'agent-1'];
+    const before = ((world.tracker.backlog.comments ?? {})['ACME-1'] ?? []).length;
+
+    clock = T0 + 2 * 60_000;
+    // A person's shell, as DorkOS runs it: no agent runtime, no session (DOR-3712).
+    const answered = await flow(['answer', 'ACME-1', '--text', 'Use CSV.'], project.dir, {
+      DORK_HOME: dorkHome,
+    });
+    expect(answered.code, answered.stderr).toBe(EXIT.precondition);
+    expect(answered.stderr).toContain('nothing was posted');
+    expect(answered.stderr).toContain('reply on the item');
+    expect(((world.tracker.backlog.comments ?? {})['ACME-1'] ?? []).length).toBe(before);
+
+    clock = T0 + 3 * 60_000;
+    await tick();
+    expect(drainOf('ACME-1').phase).toBe('parked');
   }, 120_000);
 });
 

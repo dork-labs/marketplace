@@ -134,28 +134,38 @@ export function answerPointer(comment: ItemComment, identifier: string): string 
  * The warning for a reply passed over because its author is not a trusted
  * member (DOR-3669). The item stays parked until a member answers.
  *
+ * Answering from DorkOS (`flow answer`) needs a question on the run for this
+ * park; without one, flow refuses it (DOR-3795), so the warning names only the
+ * tracker.
+ *
  * @param comment - The reply left alone.
  * @param identifier - The item.
  * @param decision - The decision that passed it over, when known.
+ * @param hasQuestion - Whether the park has a question `flow answer` can record (default `true`).
  * @returns One line a person can act on.
  */
 export function untrustedReplyWarning(
   comment: ItemComment,
   identifier: string,
-  decision?: CommentDecision
+  decision?: CommentDecision,
+  hasQuestion = true
 ): string {
   const who =
     comment.author === '' ? 'a comment with no author' : `the comment by ${comment.author}`;
   if (decision?.sharedAccount === true) {
     return (
       `${identifier} stays parked: ${who} at ${comment.createdAt} comes from the account flow posts as, ` +
-      "so it may be an agent's, and it can't resume the work. Answer from DorkOS, or with " +
-      '`flow answer`.'
+      "so it may be an agent's, and it can't resume the work. " +
+      (hasQuestion
+        ? 'Answer from DorkOS, or with `flow answer`.'
+        : 'Reply on the item from a tracker account of your own.')
     );
   }
   return (
     `${identifier} stays parked: ${who} at ${comment.createdAt} is not a team member's own ` +
     "comment (a guest, an integration, another team, or posted through an app), so it can't " +
-    'resume the work. A team member can answer from DorkOS, or in the tracker from an account of their own.'
+    (hasQuestion
+      ? 'resume the work. A team member can answer from DorkOS, or in the tracker from an account of their own.'
+      : 'resume the work. A team member can answer in the tracker from an account of their own.')
   );
 }

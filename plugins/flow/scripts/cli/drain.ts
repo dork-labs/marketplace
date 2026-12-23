@@ -596,19 +596,21 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
         marker: config.identity.marker,
       };
       const scope = config.ownership.scope.includes('issues') ? 'issues' : 'projects';
-      const reply = findAnswer(item, item.comments ?? [], parked.since, {
-        identity,
-        ownership: classifyOwnership(item, identity, scope),
-        comments: config.comments,
-        onUntrusted: (comment, decision) =>
-          ctx.warn(untrustedReplyWarning(comment, identifier, decision)),
-      });
       // Only the question asked for this park counts (a later park, for review
       // rounds or failing checks, is nobody's answer), spec flow-multiproject §7.5.
       const question =
         parked.question !== undefined && belongsToPark(parked.question, parked.since)
           ? parked.question
           : undefined;
+      const reply = findAnswer(item, item.comments ?? [], parked.since, {
+        identity,
+        ownership: classifyOwnership(item, identity, scope),
+        comments: config.comments,
+        // With no question for this park, `flow answer` refuses (DOR-3795), so
+        // the warning names only the tracker.
+        onUntrusted: (comment, decision) =>
+          ctx.warn(untrustedReplyWarning(comment, identifier, decision, question !== undefined)),
+      });
       let answer: string | null = reply === null ? null : answerPointer(reply, identifier);
       const fromQuestion = answer === null ? parkedAnswer(question, ctx.now(), parked.since) : null;
       if (fromQuestion === 'recorded' && question !== undefined) {

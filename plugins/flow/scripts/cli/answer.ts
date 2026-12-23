@@ -20,7 +20,9 @@
  * second does nothing. A busy run store is another refusal (exit 5, kind `busy`):
  * nothing was recorded or posted, so the same answer can be given again. A
  * person's words for a run with no open question are refused too, since nothing
- * would resume on them. It never lifts `agent/needs-input` itself: the drain and
+ * would resume on them: a drain run parked with no question (or with one from an
+ * earlier park) included, because the drain never counts flow's own comment as
+ * the reply (DOR-3795). It never lifts `agent/needs-input` itself: the drain and
  * the inbox pass see the answer and resume the work, as they do for any reply.
  *
  * @module @dorkos/flow/cli/answer
@@ -30,6 +32,7 @@ import { ANSWERED_IN_DORKOS } from '../comment-response.ts';
 import { NotWaitingError, PreconditionError, SettledError, UsageError } from '../errors.ts';
 import type { FlowRun } from '../flow-run.ts';
 import {
+  belongsToPark,
   MAX_ANSWER_LENGTH,
   personOnly,
   pickComment,
@@ -155,9 +158,16 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       sessionsThatWorked(existing),
       `a session that worked ${identifier} cannot answer its question, so nothing was posted or recorded. ${STOP_AND_ASK}`
     );
-    // A parked drain run's rows send words with no question on record, so it keeps
-    // this path. This kind of run only resumes on a recorded answer.
-    if (existing !== undefined && question === undefined && existing.drain === undefined) {
+    // A run resumes on a person's words here only through a recorded answer:
+    // the comment is posted as flow's own account, which neither the inbox pass
+    // nor the drain's answer search counts as a reply. So a run with no open
+    // question refuses, a drain run included (DOR-3795), and so does a drain
+    // run whose question is from an earlier park, which the drain never reads.
+    const drainState = existing?.drain;
+    const open =
+      question !== undefined &&
+      (drainState === undefined || belongsToPark(question, drainState.parkedAt ?? null));
+    if (existing !== undefined && !open) {
       throw new PreconditionError(
         `${identifier} has no open question on its run, so nothing was posted. Stop; ask the person to reply on the item.`
       );

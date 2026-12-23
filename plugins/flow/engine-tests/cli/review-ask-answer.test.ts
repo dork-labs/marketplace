@@ -1721,16 +1721,47 @@ describe('review fixes (DOR-2528 FIX-FIRST)', () => {
     expect(comments(tracker)).toEqual([]);
   });
 
-  // Only that the words are posted: whether they resume the run isn't shown here.
-  it("still posts a person's words on a parked drain run with no question", async () => {
-    writeRun({ stage: 'execute', status: 'running', drain: drain({ phase: 'parked' }) });
+  // DOR-3795: the drain never counts flow's own comment as the reply, so a
+  // parked drain run with no question would resume on nothing. The drain test
+  // in runner.test.ts drives the whole park; this pins the refusal.
+  it("refuses a person's words on a parked drain run with no question, posting nothing", async () => {
+    writeRun({
+      stage: 'execute',
+      status: 'running',
+      drain: drain({ phase: 'parked', parkedAt: '2026-09-26T11:00:00.000Z' }),
+    });
     const tracker = new FakeTracker({ team: ACME_TEAM, items: [parkedItem()] });
     const result = await flow(['answer', 'ACME-12', '--text', 'Fix it.'], {
       tracker,
       env: person(),
     });
-    expect(result.code).toBe(EXIT.ok);
-    expect(comments(tracker)).toHaveLength(1);
+    expect(result.code).toBe(EXIT.precondition);
+    expect(result.json.error).not.toHaveProperty('kind');
+    expect(result.stderr).toContain(
+      'nothing was posted. Stop; ask the person to reply on the item.'
+    );
+    expect(comments(tracker)).toEqual([]);
+    expect(stored().question).toBeUndefined();
+  });
+
+  // DOR-3795: the drain reads only the question asked for the current park,
+  // so an open question left from an earlier park would take the words and
+  // resume nothing.
+  it("refuses a person's words on a drain run whose question is from an earlier park", async () => {
+    writeRun({
+      stage: 'execute',
+      status: 'running',
+      question: { ...floorQuestion({ floor: [] }), askedAt: '2026-09-26T10:30:00.000Z' },
+      drain: drain({ phase: 'parked', parkedAt: '2026-09-26T11:00:00.000Z' }),
+    });
+    const tracker = new FakeTracker({ team: ACME_TEAM, items: [parkedItem()] });
+    const result = await flow(['answer', 'ACME-12', '--text', 'Fix it.'], {
+      tracker,
+      env: person(),
+    });
+    expect(result.code).toBe(EXIT.precondition);
+    expect(comments(tracker)).toEqual([]);
+    expect(stored().question?.answer).toBeUndefined();
   });
 
   it('does not call a pick that may not stand yet settled', async () => {
