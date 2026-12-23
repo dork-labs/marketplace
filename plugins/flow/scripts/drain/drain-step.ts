@@ -463,8 +463,10 @@ function reviewing(step: Step, run: FlowRun, facts: DrainFacts, cfg: DrainStepCo
  */
 function rearmIfReviewed(step: Step, facts: DrainFacts): Step {
   const pr = step.drain.pr;
+  // Only a PR flow disarmed (`disarmedForReview`) is re-armed here, so an
+  // opener's PR it never armed never is (DOR-5203); the runner asks the guard
+  // with {@link mayRestoreArm} all the same.
   if (pr === null || !pr.disarmedForReview || !reviewedIsHead(step.drain, facts)) return step;
-  if (!mayRestoreArm(pr)) return step;
   if (facts.pr?.armed) return step;
   // A land.preArm check already refused this commit; only a new one is asked.
   if (pr.armRefusedAt != null && pr.armRefusedAt === step.drain.reviewedSha) return step;
@@ -475,13 +477,17 @@ function rearmIfReviewed(step: Step, facts: DrainFacts): Step {
 }
 
 /**
- * Whether the drain may arm this PR (DOR-5203). A PR flow opened, or found:
- * yes. A PR the repository's own opener opened: only to restore an arm, when
- * the opener had turned auto-merge on, or flow itself took it off
- * (`disarmedForReview`); never one the opener left off.
+ * Whether the drain's arm of this PR is a restore the arm guard may let through
+ * on a repo whose own opener owns auto-merge (DOR-5203): a PR flow opened, one
+ * the opener armed, or one flow itself took off (`disarmedForReview`). A PR
+ * with no record of who opened it is not: the runner asks as `refuse`, and the
+ * guard refuses it only where the default branch sets `land.openCommand`.
+ *
+ * @param pr - The run's PR record.
+ * @returns Whether to ask the guard with `openerArm: 'allow'`.
  */
-function mayRestoreArm(pr: NonNullable<DrainState['pr']>): boolean {
-  return pr.openedBy !== 'land.openCommand' || pr.openerArmed === true || pr.disarmedForReview;
+export function mayRestoreArm(pr: NonNullable<DrainState['pr']>): boolean {
+  return pr.openedBy === 'flow' || pr.openerArmed === true || pr.disarmedForReview;
 }
 
 /**
@@ -541,7 +547,11 @@ function watching(step: Step, run: FlowRun, facts: DrainFacts, cfg: DrainStepCon
   if (!pr.armed && !pr.queued && facts.ejection !== null) {
     // An innocent ejection of a PR whose arm the opener owns, and never turned
     // on: a person decides whether it goes back in the queue.
-    if (facts.ejection === 'innocent' && !mayRestoreArm(drain.pr)) {
+    if (
+      facts.ejection === 'innocent' &&
+      drain.pr.openedBy === 'land.openCommand' &&
+      !mayRestoreArm(drain.pr)
+    ) {
       return park(step, PARK_REASONS.openerArm);
     }
     if (

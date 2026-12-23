@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   drainStep,
+  mayRestoreArm,
   PARK_REASONS,
   SQUASH_CHECK_ATTEMPTS,
   type DrainAction,
@@ -871,6 +872,17 @@ describe('drainStep: arming only the reviewed commit', () => {
       const d = clean({ pr: { ...OPENER_PR, armed: false, disarmedForReview: true } });
       const out = step(d, { pr: prStatus({ armed: false, headSha: S }) });
       expect(out.actions).toEqual([{ kind: 'arm', pr: { repo: 'acme/app', number: 88 }, sha: S }]);
+    });
+
+    // The runner asks the guard with this answer: `allow` only for a PR flow
+    // opened, one the opener armed, or one flow disarmed. A PR with no record
+    // of who opened it asks as `refuse`, so a repo with an opener refuses it.
+    it('mayRestoreArm: flow’s own, an opener’s armed one, or one flow disarmed', () => {
+      expect(mayRestoreArm({ ...PR, openedBy: 'flow' })).toBe(true);
+      expect(mayRestoreArm({ ...OPENER_PR, openerArmed: true })).toBe(true);
+      expect(mayRestoreArm({ ...OPENER_PR, disarmedForReview: true })).toBe(true);
+      expect(mayRestoreArm({ ...OPENER_PR, openerArmed: false })).toBe(false);
+      expect(mayRestoreArm(PR)).toBe(false);
     });
 
     it('a clean review never arms one the opener left off', () => {

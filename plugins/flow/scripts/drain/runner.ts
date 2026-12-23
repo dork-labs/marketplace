@@ -84,6 +84,7 @@ import {
   type DrainStepConfig,
   type PrStatusFact,
   type SendAction,
+  mayRestoreArm,
 } from './drain-step.ts';
 import type { HandoffAction } from './handoff.ts';
 import {
@@ -1267,16 +1268,23 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
                 .map((check) => check.name)
             ),
           ];
-          // The reducer arms a PR the repo's own opener opened only to
-          // restore an arm (DOR-5203), so the guard may let it through.
+          // On a repo whose own opener owns auto-merge, the guard lets the
+          // drain's arm through only as a restore (DOR-5203), judged on the
+          // run as it is on disk now; the guard is the one place that decides.
+          const recorded = deps.store.read()[run.issueId]?.drain?.pr;
+          const restore = recorded != null && recorded.number === n && mayRestoreArm(recorded);
           const guard = await deps.armGuard({
             forge: deps.forge,
             pr: n,
             reviewedSha: action.sha,
             worktree: run.worktreePath,
-            openerArm: 'allow',
+            openerArm: restore ? 'allow' : 'refuse',
             ...(securityRed.length > 0 ? { preArm: 'defer' as const } : {}),
           });
+          // An opener-owns-arm refusal is not a wait to re-arm: it keeps
+          // disarmedForReview as it was, and marks the PR the opener's, so no
+          // later pass reads the refusal as flow's own disarm (DOR-5203).
+          const openerOwns = !guard.ok && guard.reason === 'opener-owns-arm';
           if (!guard.ok || securityRed.length > 0) {
             await supervisorWrite(run.issueId, (r) =>
               r.drain.pr?.number === n
@@ -1290,7 +1298,13 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
                       pr: {
                         ...r.drain.pr,
                         armed: false,
-                        disarmedForReview: true,
+                        disarmedForReview: openerOwns ? r.drain.pr.disarmedForReview : true,
+                        ...(openerOwns
+                          ? {
+                              openedBy: r.drain.pr.openedBy ?? 'land.openCommand',
+                              openerArmed: r.drain.pr.openerArmed ?? false,
+                            }
+                          : {}),
                         armRefusedAt:
                           !guard.ok && refusalSticksToCommit(guard)
                             ? action.sha

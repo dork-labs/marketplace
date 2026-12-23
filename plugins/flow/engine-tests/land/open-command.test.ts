@@ -31,6 +31,7 @@ import {
   findPrUrl,
   OPEN_COMMAND_PLACEHOLDERS,
 } from '../../scripts/land/open-command.ts';
+import { mayRestoreArm } from '../../scripts/drain/drain-step.ts';
 import { FakeTracker } from '../../scripts/tracker/fake.ts';
 import { recordingGuard, type RecordingGuard } from '../fixtures/land/recording-guard.ts';
 import {
@@ -466,6 +467,25 @@ describe('flow pr with land.openCommand', () => {
     });
     expect(rawCreates()).toEqual([]);
     expect(arms()).toEqual([]);
+  });
+
+  // SF-1: a re-run that finds the PR but cannot read main's settings never
+  // records it as flow's own. With no `openedBy`, the drain asks the guard as
+  // `refuse` (mayRestoreArm), so a repo with an opener refuses its arm.
+  it('a re-run that cannot read main’s settings records the PR as nobody’s, never flow’s', async () => {
+    commitOpener(
+      opener(['https://github.com/acme/app/pull/42', 'open-pr: could not read it back'], 1)
+    );
+    const head = setUp({ openCommand: ['scripts/open-pr.sh'] });
+    writeRun(head);
+    await flowPr();
+    world.fetchFails = 2;
+    const again = await flowPr();
+    expect(again.code).toBe(EXIT.precondition);
+    expect(again.stderr).toContain('a PR already exists for work');
+    expect(stored().pr).toMatchObject({ number: 42, armed: false });
+    expect(stored().pr?.openedBy).toBeUndefined();
+    expect(mayRestoreArm(stored().pr!)).toBe(false);
   });
 
   it('an opener that prints no PR address for this repository is an error', async () => {

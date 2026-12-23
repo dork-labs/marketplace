@@ -951,6 +951,48 @@ describe('flow drain: the arm guard on a re-arm (DOR-3262)', () => {
       expect(arms().at(-1)).toEqual({ method: 'arm', arg: [7, s2] });
     }, 120_000);
 
+    // DOR-5203: the drain's re-arm asks the guard as a restore only when the run
+    // says flow may restore one. A PR with no record of who opened it asks as
+    // `refuse`; on a repo with its own opener the guard refuses, and that
+    // refusal neither marks it waiting to re-arm nor lets a later pass arm it.
+    it('re-arms a PR of unknown origin only as the guard allows, and never launders a refusal', async () => {
+      await toReArm();
+      await tick();
+      expect(drainOf('ACME-1').pr).toMatchObject({ armed: true, openedBy: 'flow' });
+      await openFlowStateFile(project.dir).updateRun(runOf('ACME-1').issueId, (run) => ({
+        ...run,
+        drain: {
+          ...run.drain!,
+          pr: { ...run.drain!.pr!, openedBy: undefined, disarmedForReview: false },
+        },
+      }));
+      const before = arms().length;
+      await world.forge.forge.disarm(7);
+      world.forge.forge.recentGroupFailures = async () => [
+        { prs: [99], failing: ['e2e'] } as never,
+      ];
+      world.forge.status.failing = [red('e2e')];
+      armGuard = recordingGuard((request) =>
+        request.openerArm === 'allow'
+          ? { ok: true, preArm: [], merge: 'queue' }
+          : refusal('opener-owns-arm')
+      );
+
+      await tick();
+      expect(armGuard.requests.map((r) => r.openerArm)).toEqual(['refuse']);
+      expect(arms()).toHaveLength(before);
+      expect(drainOf('ACME-1').pr).toMatchObject({
+        armed: false,
+        disarmedForReview: false,
+        openedBy: 'land.openCommand',
+        openerArmed: false,
+      });
+
+      await tick();
+      expect(arms()).toHaveLength(before);
+      expect(armGuard.requests.map((r) => r.openerArm)).toEqual(['refuse']);
+    }, 120_000);
+
     it('a PR the queue dropped still reports every red check', async () => {
       await toReArm();
       await tick();
