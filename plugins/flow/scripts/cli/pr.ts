@@ -35,7 +35,8 @@
  * armed it (`openerArmed`), and never arms it itself; the drain only restores
  * an arm the opener turned on (`drain/drain-step.ts`). The printed address is
  * checked against the forge's open PR for the branch: another number is an
- * error, a read that fails keeps it with a warning. The body is still signed in
+ * error; when that can't be listed, the PR's head must be the reviewed commit,
+ * and no answer records nothing. The body is still signed in
  * step 2; an opener keeps a signature the body already has. An opener that
  * fails, or prints no PR address, is an error (exit 5); flow never falls back
  * to opening the PR itself. When the default branch's config cannot be read
@@ -54,7 +55,7 @@ import type { LandConfig } from '../config-schema.ts';
 import { securityPathsTouched } from '../land/arm-decision.ts';
 import { policyFor, refusalSticksToCommit } from '../land/arm-guard.ts';
 import { readBaseLand } from '../land/base-config.ts';
-import { OPENER_RETRY, openWithCommand } from '../land/open-command.ts';
+import { openWithCommand } from '../land/open-command.ts';
 import { describeRoute, reviewRoute, type ReviewRoute } from '../land/review-route.ts';
 import { armRefusalFor, withArmRefusal } from '../flow-run.ts';
 import { openFlowStateFile } from '../flow-state-file.ts';
@@ -339,9 +340,9 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     openCommand === null
       ? await forge.createPr({ head: branch, base, title: title.trim(), body: signed })
       : await confirmed(
-          ctx,
           forge,
           branch,
+          head,
           await openWithCommand(ctx.runProcess, {
             template: openCommand,
             worktree,
@@ -453,38 +454,50 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
 }
 
 /**
- * The PR the opener printed, checked against the forge's open PR for the
- * branch (DOR-5203). Another number is an error; a read that fails, or finds
- * none yet, keeps the printed address with a warning.
+ * The PR the opener printed, checked against the forge (DOR-5203): the open
+ * PR for the branch must be the same number. When that can't be listed, the
+ * printed PR's own head must be the reviewed commit. Anything else, or no
+ * answer, is an error, and nothing is recorded.
  */
 async function confirmed(
-  ctx: VerbContext,
   forge: Forge,
   branch: string,
+  reviewedSha: string,
   printed: ForgePr,
   program: string
 ): Promise<ForgePr> {
-  let found: ForgePr | null;
+  const wrong = (what: string) =>
+    new PreconditionError(
+      `The opener ${program} printed ${printed.url}, but ${what}. Close the wrong one, then run "flow pr" again.`
+    );
+  let found: ForgePr | null = null;
   try {
     found = await forge.prForBranch(branch);
+  } catch {
+    found = null;
+  }
+  if (found !== null) {
+    if (found.number !== printed.number) {
+      throw wrong(`the open PR for ${branch} is #${found.number}. Flow recorded neither`);
+    }
+    return { ...printed, headSha: found.headSha };
+  }
+  // The branch's PR can't be listed (or isn't yet): the printed PR's own head
+  // must be the reviewed commit. Anything else, or no answer, records nothing.
+  let prHead: string;
+  try {
+    prHead = (await forge.prStatus(printed.number)).headSha;
   } catch (error) {
-    ctx.warn(
-      `flow could not check ${printed.url} against the forge (${(error as Error).message}); it records the address the opener printed`
-    );
-    return printed;
-  }
-  if (found === null) {
-    ctx.warn(
-      `the forge lists no open PR for ${branch} yet; flow records ${printed.url}, the address the opener printed`
-    );
-    return printed;
-  }
-  if (found.number !== printed.number) {
     throw new PreconditionError(
-      `The opener ${program} printed ${printed.url}, but the open PR for ${branch} is #${found.number}. Flow recorded neither. ${OPENER_RETRY}`
+      `Flow could not check ${printed.url} against the forge, so it recorded nothing. Run "flow pr" again; it finds and records the PR once the forge answers. The forge said: ${(error as Error).message}`
     );
   }
-  return { ...printed, headSha: found.headSha };
+  if (prHead.toLowerCase() !== reviewedSha.toLowerCase()) {
+    throw wrong(
+      `that PR's head is ${short(prHead)}, not ${short(reviewedSha)} on ${branch}. Flow recorded nothing`
+    );
+  }
+  return { ...printed, headSha: prHead };
 }
 
 /**

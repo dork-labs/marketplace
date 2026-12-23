@@ -60,6 +60,8 @@ interface World {
   opened: number | null;
   /** Whether listing the branch's PR fails once the opener has run. */
   listFailsAfterOpen: boolean;
+  /** The head commit `gh pr view` answers; `null` makes it fail. */
+  viewHead: string | null;
   /** Whether the PR has auto-merge on. */
   armed: boolean;
   /** How many fetches fail before one works. */
@@ -188,9 +190,10 @@ const runner: ProcessRunner = async (cmd, args, opts) => {
       return { code: 0, stdout: 'https://github.com/acme/app/pull/7\n', stderr: '' };
     }
     if (verb === 'pr view') {
+      if (world.viewHead === null) return { code: 1, stdout: '', stderr: 'gh: HTTP 502' };
       const view = {
         state: 'OPEN',
-        headRefOid: 'f'.repeat(40),
+        headRefOid: world.viewHead,
         baseRefName: 'main',
         autoMergeRequest: world.armed ? { enabledAt: '2026-09-26T12:00:00Z' } : null,
         statusCheckRollup: [],
@@ -328,6 +331,7 @@ beforeEach(() => {
     opens: 42,
     opened: null,
     listFailsAfterOpen: false,
+    viewHead: 'f'.repeat(40),
     armed: false,
     fetchFails: 0,
   };
@@ -525,20 +529,49 @@ describe('flow pr with land.openCommand', () => {
     const r = await flowPr();
     expect(r.code).toBe(EXIT.precondition);
     expect(r.stderr).toContain(
-      'The opener scripts/open-pr.sh printed https://github.com/acme/app/pull/42, but the open PR for work is #43.'
+      'The opener scripts/open-pr.sh printed https://github.com/acme/app/pull/42, but the open PR for work is #43. Flow recorded neither. Close the wrong one, then run "flow pr" again.'
     );
     expect(stored().pr).toBeNull();
   });
 
-  it('keeps the printed address, with a warning, when the forge cannot confirm it', async () => {
+  // SF-3: when the branch's PR can't be listed, the printed PR's own head must
+  // be the reviewed commit; anything else, or no answer, records nothing.
+  it('when the branch’s PR can’t be listed, accepts the printed PR whose head is the reviewed commit', async () => {
+    commitOpener();
+    const head = setUp({ openCommand: ['scripts/open-pr.sh'] });
+    writeRun(head);
+    world.listFailsAfterOpen = true;
+    world.viewHead = head;
+    const r = await flowPr();
+    expect(r.code, r.stderr).toBe(0);
+    expect(stored().pr).toMatchObject({ number: 42 });
+  });
+
+  it('refuses the printed PR when its head is another commit', async () => {
     commitOpener();
     const head = setUp({ openCommand: ['scripts/open-pr.sh'] });
     writeRun(head);
     world.listFailsAfterOpen = true;
     const r = await flowPr();
-    expect(r.code, r.stderr).toBe(0);
-    expect(r.stderr).toContain('flow could not check https://github.com/acme/app/pull/42');
-    expect(stored().pr).toMatchObject({ number: 42 });
+    expect(r.code).toBe(EXIT.precondition);
+    expect(r.stderr).toContain(
+      `The opener scripts/open-pr.sh printed https://github.com/acme/app/pull/42, but that PR's head is fffffff, not ${head.slice(0, 7)} on work. Flow recorded nothing. Close the wrong one, then run "flow pr" again.`
+    );
+    expect(stored().pr).toBeNull();
+  });
+
+  it('refuses, recording nothing, when the forge can’t confirm the printed PR at all', async () => {
+    commitOpener();
+    const head = setUp({ openCommand: ['scripts/open-pr.sh'] });
+    writeRun(head);
+    world.listFailsAfterOpen = true;
+    world.viewHead = null;
+    const r = await flowPr();
+    expect(r.code).toBe(EXIT.precondition);
+    expect(r.stderr).toMatch(
+      /Flow could not check https:\/\/github\.com\/acme\/app\/pull\/42 against the forge, so it recorded nothing\. Run "flow pr" again; it finds and records the PR once the forge answers\. The forge said: .*HTTP 502/
+    );
+    expect(stored().pr).toBeNull();
   });
 });
 
