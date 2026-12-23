@@ -934,14 +934,23 @@ describe('land.preArm run entries', () => {
     expect(ran).toEqual([]);
   });
 
-  it('an unreadable file list sends every entry', async () => {
+  // An unknown file list may hold a workflow change, so the guard refuses
+  // before any entry runs (it used to send every entry).
+  it('an unreadable file list refuses and runs no entry', async () => {
     baseLand({ preArm: [{ paths: ['apps/client/**'], run: 'browser-tests' }] });
     const { runner, ran } = recordingRunner();
     const { forge } = fakeForge({ facts: { files: null } });
-    // An unknown file list may hold a lockfile, so the queue is read too.
     forge.dependencyQueue = async () => [];
-    expect((await guard(forge, runner)).ok).toBe(true);
-    expect(ran).toHaveLength(1);
+    expect(await guard(forge, runner)).toMatchObject({ ok: false, reason: 'files-unreadable' });
+    expect(ran).toEqual([]);
+  });
+
+  it('a PR that changes a workflow file is refused, whatever the check says', async () => {
+    const { forge } = fakeForge({ facts: { files: ['.github/workflows/pr-gates.yml'] } });
+    expect(await guard(forge, recordingRunner().runner)).toMatchObject({
+      ok: false,
+      reason: 'workflow-changed',
+    });
   });
 
   // One dependency PR at a time (follow-up to DOR-3262).
