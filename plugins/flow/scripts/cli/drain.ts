@@ -833,7 +833,7 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
       // pass (DOR-5068). Best-effort; a failure warns and never fails a claim.
       if (claimedThisPass) await rewriteOrderAfterClaim(ctx, project);
       // What says a scheduled drain still watches its lanes (DOR-3263).
-      if (!ctx.dryRun) writeLastPass(mainCheckout, ctx.now());
+      if (!ctx.dryRun) writeLastPass(mainCheckout, ctx.now(), report.skipped);
       events.push(...report.events);
       const passLines = [...sweepLines, ...report.events.map(line), ...planNotes.splice(0)];
       if (report.held === 'machine-busy') {

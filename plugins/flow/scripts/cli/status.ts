@@ -46,7 +46,12 @@ import { TrackerError, PreconditionError } from '../errors.ts';
 import { currentArmRefusal, type FlowRun } from '../flow-run.ts';
 import { openFlowStateFile } from '../flow-state-file.ts';
 import { limitLine } from '../drain/handoff-exec.ts';
-import { readLastPass, unsupervisedLanes, type Unsupervised } from '../drain/last-pass.ts';
+import {
+  readLastPass,
+  readLastPassSkips,
+  unsupervisedLanes,
+  type Unsupervised,
+} from '../drain/last-pass.ts';
 import { liveDrainPid } from '../drain/lock.ts';
 import type { DrainWorkerHandle } from '../drain/state.ts';
 import { realLauncher } from '../launchers/real.ts';
@@ -155,6 +160,7 @@ export type DriftKind =
   | 'item-closed'
   | 'session-gone'
   | 'unsupervised'
+  | 'drain-skipped'
   | 'state-breach';
 
 /** One drift line. */
@@ -443,6 +449,19 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       identifier,
       kind: 'unsupervised',
       detail: 'is a drain lane, but no flow drain has looked at it lately; flow drain picks it up',
+    });
+  }
+
+  // A run the last drain pass skipped because something threw (DOR-3809): the
+  // pass only warned, so without this nobody sees it skipped every pass.
+  const lastPassAt = readLastPass(mainCheckout);
+  for (const skip of readLastPassSkips(mainCheckout)) {
+    if (focus !== undefined && skip.identifier !== focus) continue;
+    if (!inFlight.some((flight) => flight.identifier === skip.identifier)) continue;
+    drift.push({
+      identifier: skip.identifier,
+      kind: 'drain-skipped',
+      detail: `was skipped by the last drain pass${lastPassAt === null ? '' : ` (${formatWhen(lastPassAt)})`}, so the drain does nothing on it while this lasts: ${skip.reason}`,
     });
   }
 

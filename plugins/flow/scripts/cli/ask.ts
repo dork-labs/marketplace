@@ -31,7 +31,7 @@ import path from 'node:path';
 
 import { stopInForce } from '../autonomy.ts';
 import { whoAnswers, type FloorTrigger } from '../calibration.ts';
-import { PreconditionError, UsageError } from '../errors.ts';
+import { PreconditionError, TooManyLabelsError, UsageError } from '../errors.ts';
 import type { FlowRun, RunQuestion } from '../flow-run.ts';
 import {
   checkBrief,
@@ -52,7 +52,7 @@ import { isWritableDrain } from './drain-run.ts';
 import { signBody, trackerVisibility, unsignedBody } from './provenance.ts';
 import { tokenHash } from './report.ts';
 import {
-  applyAndVerify,
+  applyThenCheck,
   requireStored,
   runFor,
   sessionProvenance,
@@ -253,7 +253,13 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   const alreadyPosted = last !== undefined && unsignedBody(last.body) === unsignedBody(body);
   if (!ctx.dryRun) {
     if (!alreadyPosted) await adapter.comment(item, body);
-    await applyAndVerify(adapter, item, projectionFor({ type: 'needs-input' }, { stages }));
+    // The label landed even when the re-read can't show it (DOR-3809): record
+    // the question first, then fail, so it is never left half-written.
+    const unchecked = await applyThenCheck(
+      adapter,
+      item,
+      projectionFor({ type: 'needs-input' }, { stages })
+    );
     if (existing !== undefined) {
       // The new question replaces the old one: a checker of the old one stops.
       await retireChecker(ctx, store, resolveMainCheckout(ctx.projectDir), existing.issueId);
@@ -285,6 +291,11 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     } else {
       ctx.warn(
         `${identifier} has no run on this machine, so the question is on the tracker only; DorkOS shows it once a run records it`
+      );
+    }
+    if (unchecked !== null) {
+      throw new TooManyLabelsError(
+        `The question is posted${existing === undefined ? '' : ' and recorded'} on ${identifier}, but flow could not read the item back to check it, and can't see an answer until it can: ${unchecked.message}`
       );
     }
   }

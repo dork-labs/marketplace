@@ -1063,6 +1063,29 @@ describe('flow ask', () => {
     expect(spend.json).toMatchObject({ answeredBy: 'person', answeredByAtDeadline: null });
   });
 
+  // DOR-3809: at 99 labels, the needs-input label is the 100th, and the
+  // re-read after the write hits the tracker's one-page limit. The comment and
+  // the label have landed by then, so the question must be on the run too,
+  // never left half-written, and the person is told why flow can't go on.
+  it('records the question when the label write landed but the re-read hit the label limit', async () => {
+    writeRun({ stage: 'execute', status: 'running', drain: drain({ phase: 'working' }) });
+    const extra = Array.from({ length: 98 }, (_, i) => `area/a${i}`);
+    const tracker = new FakeTracker({
+      team: ACME_TEAM,
+      items: [started(['type/task', ...extra])],
+    });
+    tracker.backlog.maxReadableLabels = 100;
+    expect(tracker.backlog.items[0].labels).toHaveLength(99);
+    const result = await flow(ASK, { tracker });
+    expect(comments(tracker)).toHaveLength(1);
+    expect(tracker.backlog.items[0].labels).toContain('agent/needs-input');
+    expect(stored().question).toMatchObject({ text: 'Should the old API keep working?' });
+    expect(stored().drain).toMatchObject({ phase: 'parked', parkedFor: 'person' });
+    expect(result.code).toBe(EXIT.tracker);
+    expect(result.stderr).toContain('The question is posted and recorded');
+    expect(result.stderr).toContain('remove some labels');
+  });
+
   // Purpose: a drain run parks for a person, like `flow report blocked`.
   it('parks a drain run until someone answers', async () => {
     writeRun({ stage: 'execute', status: 'running', drain: drain({ phase: 'working' }) });

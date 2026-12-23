@@ -45,6 +45,7 @@ import { readFileSync } from 'node:fs';
 import {
   ConfigError,
   PreconditionError,
+  TooManyLabelsError,
   TrackerError,
   type TrackerErrorKind,
 } from '../../scripts/errors.ts';
@@ -1590,8 +1591,13 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
     // drop a person's answer, so labels it was not told are a failed read, not
     // "no labels". The snapshot stays lenient: it drops nothing.
     const labelNodes = issue.labels?.nodes;
-    if (!Array.isArray(labelNodes) || labelNodes.length >= LABEL_PAGE) {
+    if (!Array.isArray(labelNodes)) {
       throw new TrackerError(`Linear did not give all of ${issue.identifier}'s labels`);
+    }
+    if (labelNodes.length >= LABEL_PAGE) {
+      throw new TooManyLabelsError(
+        `${issue.identifier} has ${LABEL_PAGE} or more labels, more than flow reads from Linear; remove some labels from it in Linear so flow can work it`
+      );
     }
     const item = normalizeIssue(
       issue,

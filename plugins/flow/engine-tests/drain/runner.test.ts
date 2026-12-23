@@ -1665,6 +1665,41 @@ describe('flow drain: parked runs', () => {
   }, 120_000);
 });
 
+describe('flow drain: a run the pass skips (DOR-3809)', () => {
+  // An item with more labels than the tracker gives in one read throws in the
+  // drain's item read. The pass goes on with the others, and `flow status`
+  // says which run it skipped and why, until a pass reads it again.
+  it('shows the skipped run in flow status until a pass reads it', async () => {
+    world.tracker = new FakeTracker({
+      team: ACME_TEAM,
+      user: { id: 'agent-1' },
+      items: [item('ACME-1')],
+    });
+    await tick();
+    expect(drainOf('ACME-1').phase).toBe('working');
+    world.tracker.backlog.maxReadableLabels = 1;
+    clock = T0 + 60_000;
+    const pass = await tick();
+    expect(pass.stderr).toContain('ACME-1: this pass skipped it');
+
+    const status = await flow(['status', '--no-health']);
+    expect(status.code, status.stderr).toBe(0);
+    const drift = status.json.drift as { identifier: string; kind: string; detail: string }[];
+    expect(drift).toContainEqual(
+      expect.objectContaining({ identifier: 'ACME-1', kind: 'drain-skipped' })
+    );
+    const line = drift.find((d) => d.kind === 'drain-skipped')?.detail ?? '';
+    expect(line).toContain('remove some labels');
+
+    delete world.tracker.backlog.maxReadableLabels;
+    clock = T0 + 2 * 60_000;
+    await tick();
+    const after = await flow(['status', '--no-health']);
+    const driftAfter = after.json.drift as { kind: string }[];
+    expect(driftAfter.some((d) => d.kind === 'drain-skipped')).toBe(false);
+  }, 120_000);
+});
+
 describe('flow drain: questions with a pick (spec flow-multiproject §7.5)', () => {
   /** Write the project's autonomy dial where the Flow extension would. */
   function dial(value: Record<string, unknown>): void {

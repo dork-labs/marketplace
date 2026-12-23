@@ -103,6 +103,14 @@ export class TrackerError extends FlowError {
   }
 }
 
+/**
+ * One item carries more labels than the adapter can read in one go (exit 4),
+ * so flow cannot tell which flow labels it has. Unlike a dropped connection,
+ * waiting does not fix it: a person removes some labels. A verb that wrote
+ * before the re-read hit it knows its write landed and only its check failed.
+ */
+export class TooManyLabelsError extends TrackerError {}
+
 /** The item or account is not in a state the verb can act on (exit 5). */
 export class PreconditionError extends FlowError {
   /** @param message - Which precondition failed and what would satisfy it. */
