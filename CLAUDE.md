@@ -63,6 +63,7 @@ marketplace/
 │   ├── agent.json           # Agent manifest for this project
 │   ├── SOUL.md              # Agent personality traits
 │   └── NOPE.md              # Agent safety boundaries
+├── decisions/               # This repo's decision records, <YYMMDD-HHMMSS>-<slug>.md (dorkos ADR 0312 ids)
 ├── scripts/                 # Fixture-pinned guard and gate scripts (run by scripts-test.yml)
 ├── specs/<slug>/            # Design docs for a change: 01-ideation, 02-specification, 03-tasks.json
 ├── tools/schema-check/      # The `skills and manifests` gate
@@ -124,8 +125,9 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   `tools/schema-check/README.md` before touching a schedule block or bumping the pin.
   It also fails when a package's `.dork/manifest.json`, `.claude-plugin/plugin.json` and
   root `package.json` versions disagree, or the manifest has a version and `plugin.json`
-  has none; and when a package's files changed without its declared version going up
-  (`npm run check:bump`). A package that declares no version is exempt; declaring one opts in.
+  has none; and when a versioned package's files changed without adding a change note, or a
+  version moved other than as a release of the notes it deletes (`npm run check:bump`;
+  README, "Change notes"). A package that declares no version is exempt; declaring one opts in.
   And it fails on a broad `allowed-tools` rule in any package: a bare `Bash`, `Write` or
   `Edit`, an MCP wildcard or a tool on a server the package doesn't ship, an `Edit` path
   outside the project or to a file that runs later (a dot-file, `package.json`), or a
@@ -181,10 +183,16 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   merges. Being behind `main` blocks nothing, so never update a branch to satisfy a gate.
   Never admin-merge: `.claude/hooks/merge-guard.mjs` refuses the admin flag on `gh pr merge`
   and the other direct-merge spellings.
-- **Bump what you change.** Any change under `plugins/<name>/`, a README or doc included,
-  raises that package's version in every file that declares it (`plugin.json`,
-  `.dork/manifest.json`, `package.json`) and adds a `CHANGELOG.md` entry where the package
-  keeps one. `skills and manifests` fails the PR otherwise.
+- **Add a change note to what you change.** Any change under `plugins/<name>/`, a README or
+  doc included, adds `plugins/<name>/changelog/unreleased/<YYMMDD-HHMMSS>-<slug>.md` with
+  `bump: patch` or `bump: minor` and the changelog bullets, and leaves every version and
+  `CHANGELOG.md` alone. Never raise a version on a branch: the release sets it
+  (`decisions/261223-055000-package-versions-are-set-at-release.md`). Format:
+  `tools/schema-check/README.md`, "Change notes". `skills and manifests` fails the PR otherwise.
+- **One release PR a day, when any package has notes.** In a fresh worktree from
+  `origin/main`, run `npm run release:packages` in `tools/schema-check` (`-- --dry-run` first),
+  commit, push, and open it with `scripts/open-pr.sh`. It raises each version, writes each
+  `CHANGELOG.md` section and deletes the notes. Installs see a change only after its release.
 - **Open a PR with `scripts/open-pr.sh`**, never a bare `gh pr create`
   (`.claude/hooks/pr-create-guard.mjs` refuses that, and the REST and GraphQL creates):
   `scripts/open-pr.sh --title "<type>(<scope>): <summary>" --body-file <file>`. Push the

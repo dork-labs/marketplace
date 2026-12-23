@@ -1,6 +1,7 @@
 /**
- * `npm run check:bump -- <base> <head>` — fails when a package changed between
- * the two revisions without raising its version. Exits 1 when one did.
+ * `npm run check:bump -- <base> <head>` — fails when a versioned package changed
+ * between the two revisions without a change note, or a release doesn't match
+ * the notes it deletes (`bump.ts`). Exits 1 when one did.
  *
  * CI passes a PR's base and head SHAs, or a push's `before` and `after`.
  *
@@ -43,12 +44,12 @@ for (const note of findings.filter((f) => f.level === 'note')) {
 
 const errors = findings.filter((f) => f.level === 'error');
 if (errors.length === 0) {
-  console.log('✓ Every changed package raised its version');
+  console.log('✓ Every changed package carries a change note or is a release of its notes');
   process.exit(0);
 }
 
 for (const error of errors) {
   console.log(`✗ ${error.message}`);
 }
-console.log(`\n${errors.length} package(s) changed without a higher version.`);
+console.log(`\n${errors.length} problem(s) with change notes or versions.`);
 process.exit(1);

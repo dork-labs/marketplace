@@ -8,9 +8,9 @@
  * package whose manifest and `plugin.json` disagree (`VERSION_MISMATCH`); this
  * applies that rule here, at the source, before a package is ever published.
  *
- * The collector takes a reader rather than a directory so the bump-on-change
- * check (`bump.ts`) can run it against a git revision as well as the working
- * tree.
+ * The collector takes a reader rather than a directory so the change-note
+ * check (`bump.ts`) can run it against a git revision, and the release
+ * (`release.ts`) against the working tree.
  *
  * @module versions
  */

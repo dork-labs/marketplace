@@ -41,7 +41,7 @@ A package can also live in its own repository. Its catalog entry then points the
 
 Changes land through a pull request. Before you open one, read:
 
-- [`CLAUDE.md`](CLAUDE.md) for how changes land, the checks every pull request must pass, and the rule that any change to a package raises its version.
+- [`CLAUDE.md`](CLAUDE.md) for how changes land, the checks every pull request must pass, and the rule that any change to a package adds a change note (the daily release sets the version).
 - [`REVIEW.md`](REVIEW.md) for what review looks for.
 
 The [publishing guide](https://dorkos.ai/docs/marketplace/publishing) explains how to build and validate a package of your own. The `marketplace-dev` skill pack in this repo walks an agent through the same steps.
