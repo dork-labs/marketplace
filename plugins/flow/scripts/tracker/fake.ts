@@ -28,7 +28,7 @@
  * @module @dorkos/flow/tracker/fake
  */
 
-import { ConfigError, PreconditionError, TrackerError } from '../errors.ts';
+import { ConfigError, PreconditionError, TooManyLabelsError, TrackerError } from '../errors.ts';
 import { FLOW_TYPES } from '../type-labels.ts';
 import { labelsAfterChange } from '../work-state.ts';
 import type {
@@ -153,6 +153,11 @@ export interface FakeBacklog {
   archived?: WorkItem[];
   /** When set, every read throws a plain `Error` with this message (an unreachable tracker). */
   failReads?: string;
+  /**
+   * When set, `getItem` refuses an item with this many labels or more, as the
+   * Linear adapter does at its one-page limit (`TooManyLabelsError`).
+   */
+  maxReadableLabels?: number;
   /** When true, writes report success and change nothing (a tracker that drops writes). */
   dropWrites?: boolean;
   /**
@@ -429,6 +434,12 @@ export class FakeTracker {
       getItem: async (identifier, opts = {}) => {
         this.read();
         const item: ItemWithComments = view(this.find(identifier));
+        const cap = this.backlog.maxReadableLabels;
+        if (cap !== undefined && item.labels.length >= cap) {
+          throw new TooManyLabelsError(
+            `${identifier} has ${cap} or more labels, more than flow can read in one go. Remove some in the tracker so flow can work it`
+          );
+        }
         if (opts.comments !== undefined && opts.comments > 0) {
           // Trust is read from the membership list at read time, as a real
           // tracker reads its account records, never from the stored comment.

@@ -7,7 +7,6 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  FIX_IT_ANSWER,
   MAX_WHY,
   OFFER_TEXT,
   askKey,
@@ -327,14 +326,18 @@ describe("an agent's question", () => {
     expect(askProblem(ask.input)).toBeNull();
   });
 
-  it('reads an older engine’s question as "An agent needs an answer on <title>" with Reply', () => {
+  // DOR-3795: `flow answer` refuses words for a run with no question, so the
+  // row opens the project page (and from there the item) instead of a box.
+  it('reads a park with no question as "An agent needs an answer on <title>", pointing at the item', () => {
     const older = everyAsk()[3];
     expect(older.input.title).toBe('An agent needs an answer on Session loading');
     expect(older.input.actions).toEqual({
       kind: 'word',
-      label: 'Reply',
-      input: { placeholder: 'Your answer', maxLength: 2000 },
+      label: 'Open project',
+      href: '/x/flow/p/dorkos',
     });
+    expect(older.input.why).toContain("from a tracker account other than flow's");
+    expect(older.input.why).toContain('Or run "flow release DOR-2401" to start over.');
   });
 
   it('keeps the why within 300 even when the agent wrote a long one', () => {
@@ -365,12 +368,15 @@ describe('the other asks', () => {
     );
     expect(ideas.input.actions).toEqual({ kind: 'word', label: 'Sort them' });
     expect(retry.input.title).toBe('Try fixing the failing checks on Faster sidebar?');
+    // DOR-3795: no "Fix it" while `flow answer` refuses the go-ahead here.
     expect(retry.input.actions).toEqual({
-      kind: 'yes-no',
-      approveLabel: 'Fix it',
-      rejectLabel: 'Leave it',
+      kind: 'word',
+      label: 'Open project',
+      href: '/x/flow/p/dorkos',
     });
-    expect(FIX_IT_ANSWER).toMatch(/fix/);
+    expect(retry.input.why).toBe(
+      "Checks failed on the last change. To have flow fix them, reply on the item from a tracker account other than flow's."
+    );
   });
 
   it('opens the project page where DorkOS cannot start work, keeping the outcome word', () => {

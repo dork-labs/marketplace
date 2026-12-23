@@ -1591,7 +1591,12 @@ describe('flow drain: parked runs', () => {
     expect(outsiders.stderr).toContain('the comment by guest-1');
     expect(outsiders.stderr).toContain('the comment by integration-bot');
     expect(outsiders.stderr).toContain('a comment with no author');
-    expect(outsiders.stderr).toContain('A team member can answer from DorkOS');
+    // This park has no question, so `flow answer` would refuse (DOR-3795): the
+    // warning points at the tracker only.
+    expect(outsiders.stderr).toContain(
+      "A team member can reply on the item from a tracker account other than flow's."
+    );
+    expect(outsiders.stderr).not.toContain('from DorkOS');
 
     // Security M1 on #152: in shared mode (no reviewer) every agent posts as
     // the agent's account, so an unsigned reply from it, even a member's, is
@@ -1603,6 +1608,10 @@ describe('flow drain: parked runs', () => {
     expect(drainOf('ACME-1').phase).toBe('parked');
     expect(acme1().labels).toContain('agent/needs-input');
     expect(forged.stderr).toContain('the account flow posts as');
+    expect(forged.stderr).toContain(
+      "Reply on the item from a tracker account other than flow's, or start it over with `flow release ACME-1`."
+    );
+    expect(forged.stderr).not.toContain('flow answer');
 
     // A person replies: the next pass lifts needs-input and resumes the run.
     say('answer', 'mira', 'Use CSV.', at(3));
@@ -1615,6 +1624,100 @@ describe('flow drain: parked runs', () => {
     expect(sent?.handle.sessionId).toBe(first.sessionId);
     expect(sent?.text).toContain('answered');
     expect(sent?.text).toContain('mira');
+  }, 120_000);
+
+  // DOR-3795: a run parked with `flow report blocked` has no question on
+  // record. `flow answer --text` would post the words as flow's own account,
+  // which the drain's answer search never counts, so they would resume
+  // nothing. Flow refuses instead, posts nothing, and the run stays parked
+  // until a person replies on the item from their own account.
+  it('refuses flow answer --text on a parked run with no question, and the run stays parked', async () => {
+    world.tracker = new FakeTracker({
+      team: ACME_TEAM,
+      user: { id: 'agent-1' },
+      items: [item('ACME-1')],
+    });
+    await tick();
+    const first = runOf('ACME-1');
+    const question = path.join(first.worktreePath, 'q.md');
+    writeFileSync(question, 'Which format?\n');
+    const blocked = await flow(
+      ['report', 'ACME-1', 'blocked', '--question-file', question],
+      first.worktreePath
+    );
+    expect(blocked.code, blocked.stderr).toBe(0);
+    expect(drainOf('ACME-1')).toMatchObject({ phase: 'parked' });
+    expect(runOf('ACME-1').question).toBeUndefined();
+    world.tracker.backlog.members = ['mira', 'agent-1'];
+    const before = ((world.tracker.backlog.comments ?? {})['ACME-1'] ?? []).length;
+
+    clock = T0 + 2 * 60_000;
+    // A person's shell, as DorkOS runs it: no agent runtime, no session (DOR-3712).
+    const answered = await flow(['answer', 'ACME-1', '--text', 'Use CSV.'], project.dir, {
+      DORK_HOME: dorkHome,
+    });
+    expect(answered.code, answered.stderr).toBe(EXIT.precondition);
+    expect(answered.stderr).toContain('nothing was posted');
+    expect(answered.stderr).toContain(
+      "reply on the item from a tracker account other than flow's, or to hand it back with `flow release ACME-1`"
+    );
+    expect(((world.tracker.backlog.comments ?? {})['ACME-1'] ?? []).length).toBe(before);
+
+    clock = T0 + 3 * 60_000;
+    await tick();
+    expect(drainOf('ACME-1').phase).toBe('parked');
+
+    // The way out the refusal names, for a shared account (S1): handing it
+    // back puts it in the queue, and the next pass starts it over.
+    const released = await flow(['release', 'ACME-1'], project.dir);
+    expect(released.code, released.stderr).toBe(0);
+    clock = T0 + 4 * 60_000;
+    await tick();
+    expect(runOf('ACME-1').sessionId).not.toBe(first.sessionId);
+    expect(drainOf('ACME-1').phase).toBe('working');
+  }, 120_000);
+});
+
+describe('flow drain: a run the pass skips (DOR-3809)', () => {
+  // An item with more labels than the tracker gives in one read throws in the
+  // drain's item read. The pass goes on with the others, and `flow status`
+  // says which run it skipped and why, until a pass reads it again.
+  it('shows the skipped run in flow status until a pass reads it', async () => {
+    world.tracker = new FakeTracker({
+      team: ACME_TEAM,
+      user: { id: 'agent-1' },
+      items: [item('ACME-1')],
+    });
+    await tick();
+    expect(drainOf('ACME-1').phase).toBe('working');
+    world.tracker.backlog.maxReadableLabels = 1;
+    clock = T0 + 60_000;
+    const pass = await tick();
+    expect(pass.stderr).toContain('ACME-1: this pass skipped it');
+
+    const status = await flow(['status', '--no-health']);
+    expect(status.code, status.stderr).toBe(0);
+    const drift = status.json.drift as { identifier: string; kind: string; detail: string }[];
+    expect(drift).toContainEqual(
+      expect.objectContaining({ identifier: 'ACME-1', kind: 'drain-skipped' })
+    );
+    const line = drift.find((d) => d.kind === 'drain-skipped')?.detail ?? '';
+    expect(line).toContain('Remove some in the tracker');
+
+    // S4: a focused status reads the one item, which throws the same way. It
+    // still shows the stored skip, and no made-up drift about the item.
+    const focused = await flow(['status', 'ACME-1', '--no-health']);
+    expect(focused.code, focused.stderr).toBe(0);
+    const focusedDrift = focused.json.drift as { identifier: string; kind: string }[];
+    expect(focusedDrift.map((d) => d.kind)).toEqual(['drain-skipped']);
+    expect(focused.stderr).toContain('ACME-1 has 1 or more labels');
+
+    delete world.tracker.backlog.maxReadableLabels;
+    clock = T0 + 2 * 60_000;
+    await tick();
+    const after = await flow(['status', '--no-health']);
+    const driftAfter = after.json.drift as { kind: string }[];
+    expect(driftAfter.some((d) => d.kind === 'drain-skipped')).toBe(false);
   }, 120_000);
 });
 

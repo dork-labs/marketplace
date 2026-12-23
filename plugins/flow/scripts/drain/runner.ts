@@ -96,6 +96,7 @@ import {
 } from './handoff-exec.ts';
 import { planWorkerWorktree, removeWorkerWorktree } from './finished-cleanup.ts';
 import { render as renderMessage } from './messages.ts';
+import type { SkippedRun } from './last-pass.ts';
 import type { DrainReviewerHandle, DrainState, DrainWorkerHandle } from './state.ts';
 import { dueForSnapshot, readUsageSampleState, writeUsageSampleState } from './usage-sample.ts';
 import {
@@ -379,6 +380,8 @@ export interface PassReport {
   held: 'machine-busy' | null;
   /** The accounts a usage snapshot was asked for this pass. */
   usageSampled: string[];
+  /** Runs this pass skipped because something threw, with why (DOR-3809). */
+  skipped: SkippedRun[];
 }
 
 /** The SHA-256 of a reviewer token, hex: the only form the run store keeps. */
@@ -1578,13 +1581,17 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     if (phrases.length > 0) note(current(run.issueId), run.identifier, phrases.join('; '));
   };
 
-  // 1-3: every active drain run.
+  // 1-3: every active drain run. One that throws is skipped, and the pass goes
+  // on with the others; the skip is kept for `flow status` (DOR-3809).
+  const skipped: SkippedRun[] = [];
   for (const run of Object.values(deps.store.read())) {
     if (!isTracked(run)) continue;
     try {
       await passRun(run);
     } catch (error) {
-      deps.warn(`${run.identifier}: this pass skipped it: ${(error as Error).message}`);
+      const reason = (error as Error).message;
+      skipped.push({ identifier: run.identifier, reason });
+      deps.warn(`${run.identifier}: this pass skipped it: ${reason}`);
     }
   }
 
@@ -1666,6 +1673,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     nothingEligible,
     held: budget.reason === 'machine-busy' ? 'machine-busy' : null,
     usageSampled,
+    skipped,
   };
 
   /** Provision, brief, claim queued, start, record running (§4.2 step 4). */

@@ -19,18 +19,57 @@ import path from 'node:path';
 /** The stamp, relative to the main checkout. */
 export const LAST_PASS_FILE = path.join('.dork', 'flow', 'drain-last-pass.json');
 
+/** A run a pass skipped because something threw (DOR-3809). */
+export interface SkippedRun {
+  /** The run's item. */
+  identifier: string;
+  /** What threw, in its own words. */
+  reason: string;
+}
+
 /**
- * Stamp a finished pass.
+ * Stamp a finished pass, with the runs it skipped. Each pass replaces the
+ * last, so a skip shows only while the latest pass still skipped it.
  *
  * @param mainCheckout - The project's main checkout.
  * @param at - When the pass ran.
+ * @param skipped - The runs this pass skipped (default none).
  */
-export function writeLastPass(mainCheckout: string, at: Date): void {
+export function writeLastPass(
+  mainCheckout: string,
+  at: Date,
+  skipped: readonly SkippedRun[] = []
+): void {
   const file = path.join(mainCheckout, LAST_PASS_FILE);
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ at: at.toISOString() })}\n`);
+  writeFileSync(temp, `${JSON.stringify({ at: at.toISOString(), skipped })}\n`);
   renameSync(temp, file);
+}
+
+/**
+ * The runs the last pass skipped, or none when it skipped none (or the stamp
+ * cannot be read, or is from before passes kept them).
+ *
+ * @param mainCheckout - The project's main checkout.
+ * @returns The skipped runs, in the order the pass met them.
+ */
+export function readLastPassSkips(mainCheckout: string): SkippedRun[] {
+  try {
+    const value: unknown = JSON.parse(
+      readFileSync(path.join(mainCheckout, LAST_PASS_FILE), 'utf8')
+    );
+    const skipped = (value as { skipped?: unknown } | null)?.skipped;
+    if (!Array.isArray(skipped)) return [];
+    return skipped.flatMap((entry: unknown) => {
+      const record = entry as Partial<SkippedRun> | null;
+      return typeof record?.identifier === 'string' && typeof record.reason === 'string'
+        ? [{ identifier: record.identifier, reason: record.reason }]
+        : [];
+    });
+  } catch {
+    return [];
+  }
 }
 
 /**

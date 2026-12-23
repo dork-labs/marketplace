@@ -1063,6 +1063,50 @@ describe('flow ask', () => {
     expect(spend.json).toMatchObject({ answeredBy: 'person', answeredByAtDeadline: null });
   });
 
+  // DOR-3809: needs-input replaces an item's agent/* label, so the count grows
+  // only on an item that carries none: here an attended run's item with 99
+  // labels and no agent/* one. needs-input is the 100th, and the re-read after
+  // the write hits the tracker's one-page limit. The comment and the label have
+  // landed by then, so the question must be on the run too, never left
+  // half-written, and the person is told why flow can't go on.
+  const atTheLimit = () => {
+    const extra = Array.from({ length: 98 }, (_, i) => `area/a${i}`);
+    const tracker = new FakeTracker({
+      team: ACME_TEAM,
+      items: [started(['type/task', ...extra])],
+    });
+    tracker.backlog.maxReadableLabels = 100;
+    expect(tracker.backlog.items[0].labels).toHaveLength(99);
+    expect(tracker.backlog.items[0].labels.some((l) => l.startsWith('agent/'))).toBe(false);
+    return tracker;
+  };
+
+  it('records the question when the label write landed but the re-read hit the label limit', async () => {
+    writeRun({ stage: 'execute', status: 'running' });
+    const tracker = atTheLimit();
+    const result = await flow(ASK, { tracker });
+    expect(comments(tracker)).toHaveLength(1);
+    expect(tracker.backlog.items[0].labels).toContain('agent/needs-input');
+    expect(stored().question).toMatchObject({ text: 'Should the old API keep working?' });
+    expect(result.code).toBe(EXIT.tracker);
+    expect(result.stderr).toContain(
+      "The question is posted and recorded on ACME-12. Flow can't read the item back, so it won't see an answer until it can: ACME-12 has 100 or more labels"
+    );
+  });
+
+  // With no run on this machine there is nothing to record, so it says posted only.
+  it('says only "posted" at the label limit when the item has no run here', async () => {
+    const tracker = atTheLimit();
+    const result = await flow(ASK, { tracker });
+    expect(comments(tracker)).toHaveLength(1);
+    expect(project.runs()).toEqual({});
+    expect(result.code).toBe(EXIT.tracker);
+    expect(result.stderr).toContain(
+      "The question is posted on ACME-12. Flow can't read the item back"
+    );
+    expect(result.stderr).not.toContain('and recorded');
+  });
+
   // Purpose: a drain run parks for a person, like `flow report blocked`.
   it('parks a drain run until someone answers', async () => {
     writeRun({ stage: 'execute', status: 'running', drain: drain({ phase: 'working' }) });
@@ -1716,21 +1760,52 @@ describe('review fixes (DOR-2528 FIX-FIRST)', () => {
     expect(result.code).toBe(EXIT.precondition);
     expect(result.json.error).not.toHaveProperty('kind');
     expect(result.stderr).toContain(
-      'nothing was posted. Stop; ask the person to reply on the item.'
+      "nothing was posted. Stop. Ask the person to reply on the item from a tracker account other than flow's, or to hand it back with `flow release ACME-12` so it starts over."
     );
     expect(comments(tracker)).toEqual([]);
   });
 
-  // Only that the words are posted: whether they resume the run isn't shown here.
-  it("still posts a person's words on a parked drain run with no question", async () => {
-    writeRun({ stage: 'execute', status: 'running', drain: drain({ phase: 'parked' }) });
+  // DOR-3795: the drain never counts flow's own comment as the reply, so a
+  // parked drain run with no question would resume on nothing. The drain test
+  // in runner.test.ts drives the whole park; this pins the refusal.
+  it("refuses a person's words on a parked drain run with no question, posting nothing", async () => {
+    writeRun({
+      stage: 'execute',
+      status: 'running',
+      drain: drain({ phase: 'parked', parkedAt: '2026-09-26T11:00:00.000Z' }),
+    });
     const tracker = new FakeTracker({ team: ACME_TEAM, items: [parkedItem()] });
     const result = await flow(['answer', 'ACME-12', '--text', 'Fix it.'], {
       tracker,
       env: person(),
     });
-    expect(result.code).toBe(EXIT.ok);
-    expect(comments(tracker)).toHaveLength(1);
+    expect(result.code).toBe(EXIT.precondition);
+    expect(result.json.error).not.toHaveProperty('kind');
+    expect(result.stderr).toContain(
+      "nothing was posted. Stop. Ask the person to reply on the item from a tracker account other than flow's, or to hand it back with `flow release ACME-12` so it starts over."
+    );
+    expect(comments(tracker)).toEqual([]);
+    expect(stored().question).toBeUndefined();
+  });
+
+  // DOR-3795: the drain reads only the question asked for the current park,
+  // so an open question left from an earlier park would take the words and
+  // resume nothing.
+  it("refuses a person's words on a drain run whose question is from an earlier park", async () => {
+    writeRun({
+      stage: 'execute',
+      status: 'running',
+      question: { ...floorQuestion({ floor: [] }), askedAt: '2026-09-26T10:30:00.000Z' },
+      drain: drain({ phase: 'parked', parkedAt: '2026-09-26T11:00:00.000Z' }),
+    });
+    const tracker = new FakeTracker({ team: ACME_TEAM, items: [parkedItem()] });
+    const result = await flow(['answer', 'ACME-12', '--text', 'Fix it.'], {
+      tracker,
+      env: person(),
+    });
+    expect(result.code).toBe(EXIT.precondition);
+    expect(comments(tracker)).toEqual([]);
+    expect(stored().question?.answer).toBeUndefined();
   });
 
   it('does not call a pick that may not stand yet settled', async () => {

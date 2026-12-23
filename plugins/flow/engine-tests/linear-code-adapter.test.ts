@@ -16,7 +16,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadConfig } from '../scripts/config-load.ts';
 import { FlowConfigSchema } from '../scripts/config-schema.ts';
-import { ConfigError, EXIT, PreconditionError, TrackerError } from '../scripts/errors.ts';
+import {
+  ConfigError,
+  EXIT,
+  PreconditionError,
+  TooManyLabelsError,
+  TrackerError,
+} from '../scripts/errors.ts';
 import { loadCodeAdapter } from '../scripts/tracker/load.ts';
 import type { AdapterContext, TrackerTransport, WorkItem } from '../scripts/tracker/types.ts';
 import { validate } from '../scripts/validate-adapter.ts';
@@ -631,15 +637,18 @@ describe('getItem when the labels are not all there', () => {
 
   // Purpose: an item with no agent/needs-input can cost a person's recorded answer,
   // so "not told" must be a failed read, which every caller already waits on.
-  it.each<[string, unknown]>([
-    ['no labels field', undefined],
-    ['null labels', null],
-    ['null label nodes', { nodes: null }],
-    ['a full page, which may not be all of them', { nodes: many(100) }],
-  ])('throws on %s', async (_name, labels) => {
+  it.each<[string, unknown, boolean]>([
+    ['no labels field', undefined, false],
+    ['null labels', null, false],
+    ['null label nodes', { nodes: null }, false],
+    ['a full page, which may not be all of them', { nodes: many(100) }, true],
+  ])('throws on %s', async (_name, labels, tooMany) => {
     const error = await rejection(reading(labels).getItem('DOR-101'));
     expect(error).toBeInstanceOf(TrackerError);
     expect((error as Error).message).toMatch(/DOR-101/);
+    // Only a full page is the label limit (DOR-3809): `flow ask` trusts a
+    // write landed on that one alone, never on a dropped connection.
+    expect(error instanceof TooManyLabelsError).toBe(tooMany);
   });
 
   it('still reads an item with no labels, or a page that is not full', async () => {

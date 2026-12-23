@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 
 import { findConfigRoots } from '../config-files.ts';
 import { loadConfig, type LoadedConfig } from '../config-load.ts';
-import { BusyError, ConfigError, PreconditionError } from '../errors.ts';
+import { BusyError, ConfigError, PreconditionError, TooManyLabelsError } from '../errors.ts';
 import type { FlowRun, FlowRunProvenance, FlowStage } from '../flow-run.ts';
 import { openFlowStateFile, type FlowStateFile } from '../flow-state-file.ts';
 import { FlowStateSchema } from '../flow-state.ts';
@@ -155,6 +155,35 @@ export async function applyAndVerify(
   const effective = fromOutsideChange(item, change);
   await adapter.applyWorkState(item, effective);
   return verifyWrite(adapter, item, effective);
+}
+
+/**
+ * {@link applyAndVerify} for a verb with more to write after the label: when the
+ * write landed but the re-read hit the tracker's label limit
+ * ({@link TooManyLabelsError}), it returns that error instead of throwing, so
+ * the verb can finish its own record before it fails (DOR-3809). Any other
+ * failure, the write's own included, still throws.
+ *
+ * @param adapter - The adapter.
+ * @param item - The item as read before the write.
+ * @param change - The projection to apply.
+ * @returns `null` when the write was checked, or the re-read's error.
+ * @throws {TrackerError} When the write fails or the re-read disagrees (exit 4).
+ */
+export async function applyThenCheck(
+  adapter: CodeAdapter,
+  item: WorkItem,
+  change: WorkStateChange
+): Promise<TooManyLabelsError | null> {
+  const effective = fromOutsideChange(item, change);
+  await adapter.applyWorkState(item, effective);
+  try {
+    await verifyWrite(adapter, item, effective);
+    return null;
+  } catch (error) {
+    if (error instanceof TooManyLabelsError) return error;
+    throw error;
+  }
 }
 
 /**
