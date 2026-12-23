@@ -1,0 +1,149 @@
+/**
+ * Settings keys flow does not know, at any depth (DOR-1221: an unknown key
+ * never condemns the file; it is a warning).
+ *
+ * Two kinds of block meet an unknown key differently in Zod. A `.strict()`
+ * block reports it as an `unrecognized_keys` issue, which fails the parse; a
+ * plain block strips it without a word. {@link parseDroppingUnknownKeys}
+ * handles both: it deletes each reported key from a copy of the input and
+ * parses again, then compares the input with what the parse returned to name
+ * any key a plain block stripped. Every other issue still fails the parse.
+ *
+ * Dropping is safe for what a parse decides, because an unknown key carries no
+ * meaning to this flow: the copy that is parsed again differs from the input
+ * only by keys the schema has no field for, so every value this flow does know
+ * is checked exactly as it would have been. Only one thing changes: a key that
+ * is a misspelling (`land.preArn` for `land.preArm`) leaves its field at the
+ * default, which may be looser than what the person meant. So the commands that
+ * arm a PR or open one refuse when any key under {@link SAFETY_BLOCKS} was
+ * dropped ({@link unknownKeysRefusal}); every other command loads with a warning.
+ *
+ * @module @dorkos/flow/unknown-keys
+ */
+
+import type { z } from 'zod';
+
+import { isPlainObject } from './_shared.ts';
+
+/**
+ * How many times an unknown key is dropped and the input parsed again. One pass
+ * finds every key Zod reports; the bound stops a schema that keeps reporting
+ * new ones from looping.
+ */
+const MAX_PASSES = 8;
+
+/** What {@link parseDroppingUnknownKeys} found. */
+export interface DroppedParse<T> {
+  /** The parse of the input with every unknown key dropped. */
+  result: z.ZodSafeParseResult<T>;
+  /** Each dropped key, as its dotted path (array entries by index), in the order found. */
+  dropped: string[];
+}
+
+/**
+ * Parse `value`, dropping every key the schema has no field for, at any depth.
+ *
+ * @param schema - The schema to parse with.
+ * @param value - The input. It is not changed.
+ * @param prefix - The path `value` sits at, so a dropped key is named in full.
+ * @returns The parse with the unknown keys dropped, and those keys.
+ */
+export function parseDroppingUnknownKeys<T>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  prefix: readonly (string | number)[] = []
+): DroppedParse<T> {
+  const input: unknown = structuredClone(value);
+  const dropped: string[] = [];
+  let result = schema.safeParse(input);
+  for (let pass = 0; pass < MAX_PASSES && !result.success; pass += 1) {
+    let removed = 0;
+    for (const issue of result.error.issues) {
+      if (issue.code !== 'unrecognized_keys') continue;
+      const holder = at(input, issue.path);
+      if (!isPlainObject(holder)) continue;
+      for (const key of issue.keys) {
+        if (!Object.hasOwn(holder, key)) continue;
+        delete holder[key];
+        dropped.push(dotted([...prefix, ...issue.path, key]));
+        removed += 1;
+      }
+    }
+    if (removed === 0) break;
+    result = schema.safeParse(input);
+  }
+  if (result.success) stripped(input, result.data, [...prefix], dropped);
+  return { result, dropped };
+}
+
+/** The value at `path` inside `root`, or `undefined`. */
+function at(root: unknown, path: readonly PropertyKey[]): unknown {
+  let cursor = root;
+  for (const step of path) {
+    if (Array.isArray(cursor) && typeof step === 'number') cursor = cursor[step];
+    else if (isPlainObject(cursor) && typeof step === 'string') cursor = cursor[step];
+    else return undefined;
+  }
+  return cursor;
+}
+
+/**
+ * Add each key a plain (non-strict) block stripped: a key in the input that the
+ * parsed output does not have at the same place. The config schema has no
+ * transforms, so a known key is never missing from the output.
+ */
+function stripped(
+  input: unknown,
+  output: unknown,
+  path: (string | number)[],
+  dropped: string[]
+): void {
+  if (isPlainObject(input) && isPlainObject(output)) {
+    for (const [key, value] of Object.entries(input)) {
+      if (!Object.hasOwn(output, key)) dropped.push(dotted([...path, key]));
+      else stripped(value, output[key], [...path, key], dropped);
+    }
+  } else if (Array.isArray(input) && Array.isArray(output) && input.length === output.length) {
+    input.forEach((entry, index) => stripped(entry, output[index], [...path, index], dropped));
+  }
+}
+
+/** A path as one dotted string: `land.preArm.0.run`. */
+function dotted(path: readonly PropertyKey[]): string {
+  return path.map(String).join('.');
+}
+
+/**
+ * The blocks where a missing value can be looser than one a person could
+ * write, and that decide whether flow arms a PR or opens one: the landing
+ * checks and opener, the open-PR cap, the merge-on-approval gate, and the
+ * review a PR must pass before it opens. A key under one of them that this
+ * flow does not know may be a misspelt stricter setting, so the arm and the
+ * open refuse rather than fall back to the default.
+ */
+export const SAFETY_BLOCKS = ['land', 'pr', 'gates.review', 'review'] as const;
+
+/**
+ * The dropped keys under {@link SAFETY_BLOCKS}.
+ *
+ * @param dropped - Dotted paths, as {@link parseDroppingUnknownKeys} names them.
+ * @returns Those inside a safety block, in order.
+ */
+export function unknownSafetyKeys(dropped: readonly string[]): string[] {
+  return dropped.filter((key) =>
+    SAFETY_BLOCKS.some((block) => key === block || key.startsWith(`${block}.`))
+  );
+}
+
+/**
+ * The refusal for an arm or an open when a safety block holds keys this flow
+ * does not know, or `null` when none does.
+ *
+ * @param dropped - Dotted paths of every dropped key.
+ * @returns One sentence naming the keys, or `null`.
+ */
+export function unknownKeysRefusal(dropped: readonly string[]): string | null {
+  const keys = unknownSafetyKeys(dropped);
+  if (keys.length === 0) return null;
+  return `this flow does not know ${keys.join(', ')}; update flow, or correct the name if it is misspelt`;
+}

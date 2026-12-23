@@ -16,11 +16,13 @@
  * config and never inside it. The only environment variables read are
  * `FLOW_TRACKER_ACCOUNT` and `FLOW_TRACKER_TOKEN`.
  *
- * An unknown top-level key is dropped with a warning rather than failing the
- * parse, matching `validate-config.ts` and CONFIG.md ("flow's config check
- * reports them as warnings; it ignores them rather than rejecting the file"): a
- * `//` note or a setting a later flow removed must not stop the CLI. Every other
- * schema failure is a {@link ConfigError} naming each path.
+ * A key flow does not know, at any depth, is dropped with a warning rather than
+ * failing the parse, matching `validate-config.ts` and CONFIG.md ("flow's config
+ * check reports them as warnings; it ignores them rather than rejecting the
+ * file"): a `//` note, a setting a later flow removed, or one a newer flow added
+ * must not stop the CLI. The dropped keys are returned as `ignoredKeys`, so the
+ * commands that arm or open a PR can refuse on one (`unknown-keys.ts`). Every
+ * other schema failure is a {@link ConfigError} naming each path.
  *
  * Unlike `config-files.ts` this module needs `zod` (through the schema), so it
  * runs only after `npm install`.
@@ -49,6 +51,7 @@ import {
 import { FlowConfigSchema, type FlowConfig } from './config-schema.ts';
 import { canonicalProjectRoot } from './main-checkout.ts';
 import { ConfigError } from './errors.ts';
+import { parseDroppingUnknownKeys } from './unknown-keys.ts';
 
 /** The tracker credentials, kept out of the policy config. */
 export interface FlowSecrets {
@@ -75,6 +78,11 @@ export interface LoadedConfig {
   autonomy: AutonomyRead | null;
   /** Plain sentences about settings that load but deserve attention. */
   warnings: string[];
+  /**
+   * Every key flow does not know that it dropped, as a dotted path
+   * (`land.preArm.0.retries`). Each also has a warning.
+   */
+  ignoredKeys: string[];
 }
 
 /** What {@link loadConfig} needs beyond the files and the environment. */
@@ -154,7 +162,7 @@ export function loadConfig(
   }
 
   const merged = deepMerge(committed.policy, local.policy);
-  const parsed = parsePolicy(merged, warnings);
+  const { config: parsed, ignoredKeys } = parsePolicy(merged, warnings);
   if (parsed.connection.intake.length > 0) {
     warnings.push(
       parsed.intake.sources.length > 0
@@ -170,6 +178,7 @@ export function loadConfig(
     paused: pauseState(roots, options.now?.() ?? new Date()),
     autonomy,
     warnings,
+    ignoredKeys,
   };
 }
 
@@ -246,25 +255,19 @@ function deepMerge(
 }
 
 /**
- * Parse the merged policy. Unknown top-level keys are dropped with a warning and
- * the rest parsed again; any other failure is a {@link ConfigError}.
+ * Parse the merged policy, dropping every key it holds that flow does not know,
+ * at any depth, with one warning each ({@link parseDroppingUnknownKeys}). Any
+ * other failure is a {@link ConfigError}.
  */
-function parsePolicy(policy: Record<string, unknown>, warnings: string[]): FlowConfig {
-  let result = FlowConfigSchema.safeParse(policy);
-  if (!result.success) {
-    const unknown = result.error.issues.flatMap((issue) =>
-      issue.code === 'unrecognized_keys' && issue.path.length === 0 ? issue.keys : []
-    );
-    if (unknown.length > 0) {
-      const known = { ...policy };
-      for (const key of unknown) delete known[key];
-      warnings.push(
-        `flow does not know ${unknown.map((key) => `"${key}"`).join(', ')} and ignored ${unknown.length === 1 ? 'it' : 'them'}`
-      );
-      result = FlowConfigSchema.safeParse(known);
-    }
+function parsePolicy(
+  policy: Record<string, unknown>,
+  warnings: string[]
+): { config: FlowConfig; ignoredKeys: string[] } {
+  const { result, dropped } = parseDroppingUnknownKeys(FlowConfigSchema, policy);
+  if (result.success) {
+    for (const key of dropped) warnings.push(`flow does not know "${key}" and ignored it`);
+    return { config: result.data, ignoredKeys: dropped };
   }
-  if (result.success) return result.data;
   const lines = result.error.issues.map(
     (issue) => `  ${issue.path.length === 0 ? '(root)' : issue.path.join('.')}: ${issue.message}`
   );

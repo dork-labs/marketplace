@@ -186,6 +186,75 @@ describe('invalid settings', () => {
   });
 });
 
+describe('unknown keys at any depth', () => {
+  // DOR-1221: a key flow does not know never condemns the file, at any depth. A
+  // config written for a newer flow (say a new land setting read by an older
+  // flow) must still load, so every ordinary command keeps working.
+  const said = (path: string) => `flow does not know "${path}" and ignored it`;
+
+  it('drop an unknown key inside a known strict block, naming its full path', () => {
+    writeCommitted({ land: { someFutureKey: true, securityCheck: 'gates' } });
+    const { config, warnings, ignoredKeys } = loadConfig(roots(), {});
+    expect(config.land).not.toHaveProperty('someFutureKey');
+    expect(config.land.securityCheck).toBe('gates');
+    expect(warnings).toContain(said('land.someFutureKey'));
+    expect(ignoredKeys).toEqual(['land.someFutureKey']);
+  });
+
+  it('drop an unknown key in a deeper object, strict or not', () => {
+    writeCommitted({
+      land: { securityPaths: { globs: ['src/**'], someFutureKey: 1 } },
+      gates: { review: { requireCiGreen: true, someFutureKey: 1 } },
+    });
+    const { config, warnings, ignoredKeys } = loadConfig(roots(), {});
+    expect(config.land.securityPaths.globs).toEqual(['src/**']);
+    expect(config.gates.review).not.toHaveProperty('someFutureKey');
+    expect(warnings).toContain(said('land.securityPaths.someFutureKey'));
+    expect(warnings).toContain(said('gates.review.someFutureKey'));
+    expect([...ignoredKeys].sort()).toEqual([
+      'gates.review.someFutureKey',
+      'land.securityPaths.someFutureKey',
+    ]);
+  });
+
+  it('drop an unknown key inside an array entry, naming its index', () => {
+    writeCommitted({
+      land: { preArm: [{ paths: ['src/**'], run: 'npm test', someFutureKey: 'x' }] },
+      intake: { sources: [{ kind: 'tracker', id: 'DOR', someFutureKey: 1 }] },
+    });
+    const { config, warnings } = loadConfig(roots(), {});
+    expect(config.land.preArm).toEqual([{ paths: ['src/**'], run: 'npm test', timeout: 30 }]);
+    expect(config.intake.sources).toEqual([{ kind: 'tracker', id: 'DOR' }]);
+    expect(warnings).toContain(said('land.preArm.0.someFutureKey'));
+    expect(warnings).toContain(said('intake.sources.0.someFutureKey'));
+  });
+
+  it('still refuse an invalid value next to an unknown key', () => {
+    writeCommitted({ land: { someFutureKey: true, securityCheck: '  ' } });
+    const error = thrown(() => loadConfig(roots(), {}));
+    expect(error).toBeInstanceOf(ConfigError);
+    const message = (error as ConfigError).message;
+    expect(message).toContain('land.securityCheck');
+    expect(message).not.toContain('someFutureKey');
+  });
+
+  it('load a misspelt land key with a warning, so ordinary commands keep working', () => {
+    writeCommitted({ land: { preArn: [{ paths: ['src/**'], run: 'npm test' }] } });
+    const { config, warnings } = loadConfig(roots(), {});
+    expect(config.land.preArm).toEqual([]);
+    expect(warnings).toContain(said('land.preArn'));
+  });
+
+  it('drop a nested unknown key in a block that guards nothing, from either file', () => {
+    writeCommitted({ dispatch: { sizeOrder: 'large-first', someFutureKey: 1 } });
+    writeLocal({ context: { stageBudgets: { someFutureKey: 1 } } });
+    const { config, warnings } = loadConfig(roots(), {});
+    expect(config.dispatch.sizeOrder).toBe('large-first');
+    expect(warnings).toContain(said('dispatch.someFutureKey'));
+    expect(warnings).toContain(said('context.stageBudgets.someFutureKey'));
+  });
+});
+
 describe('refusals', () => {
   it('raise a ConfigError when flow is not configured', () => {
     // Purpose: origin none means there is nothing to load; the CLI exits 3.
