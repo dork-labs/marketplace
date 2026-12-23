@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "usps-2027-rate-check",
+  "version": "0.1.0",
+  "type": "skill-pack",
+  "description": "One skill that reprices a shipping table for the USPS price change on January 17, 2027, and says what to charge buyers to keep the margin",
+  "author": "144 Studio",
+  "license": "MIT",
+  "tags": ["shipping", "usps", "ecommerce", "pricing", "small-business"],
+  "category": "productivity",
+  "categories": ["productivity", "accounting"],
+  "icon": "📦",
+  "layers": ["skills"]
+}

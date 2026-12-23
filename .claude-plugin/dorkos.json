@@ -91,6 +91,30 @@
       "layers": ["skills"],
       "icon": "☸️",
       "pricing": { "model": "free" }
+    },
+    "m365-smtp-auth-fix": {
+      "type": "skill-pack",
+      "displayName": "Microsoft 365 SMTP AUTH Fix",
+      "categories": ["dev-tools", "security"],
+      "layers": ["skills"],
+      "icon": "📧",
+      "pricing": { "model": "free" }
+    },
+    "rds-pg14-extended-support-cost": {
+      "type": "skill-pack",
+      "displayName": "RDS PostgreSQL 14 Extended Support Cost",
+      "categories": ["dev-tools", "productivity"],
+      "layers": ["skills"],
+      "icon": "🐘",
+      "pricing": { "model": "free" }
+    },
+    "usps-2027-rate-check": {
+      "type": "skill-pack",
+      "displayName": "USPS 2027 Rate Check",
+      "categories": ["productivity", "accounting"],
+      "layers": ["skills"],
+      "icon": "📦",
+      "pricing": { "model": "free" }
     }
   }
 }

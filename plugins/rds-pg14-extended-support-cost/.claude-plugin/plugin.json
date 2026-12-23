@@ -1,0 +1,8 @@
+{
+  "name": "rds-pg14-extended-support-cost",
+  "version": "0.1.0",
+  "description": "One skill that finds PostgreSQL 14 databases on Amazon RDS and Aurora, estimates the Extended Support bill that starts March 1, 2027, and lays out the upgrade path",
+  "author": {
+    "name": "144 Studio"
+  }
+}
