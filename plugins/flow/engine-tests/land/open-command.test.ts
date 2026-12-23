@@ -728,7 +728,9 @@ describe('flow pr without land.openCommand', () => {
     writeRun(validOnBranch());
     const r = await flowPr(['--no-arm']);
     expect(r.code).toBe(EXIT.precondition);
-    expect(r.stderr).toContain('this flow does not know land.preArn; update flow');
+    expect(r.stderr).toContain(
+      "this flow does not know land.preArn, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled."
+    );
     expect(r.stderr).not.toContain('may be newer than this flow');
     expect(rawCreates()).toEqual([]);
     expect(openerRan()).toBe(false);
@@ -745,7 +747,9 @@ describe('flow pr without land.openCommand', () => {
     writeRun(head);
     const r = await flowPr(['--no-arm']);
     expect(r.code).toBe(EXIT.precondition);
-    expect(r.stderr).toContain('this flow does not know pr.maxOpn; update flow');
+    expect(r.stderr).toContain(
+      "this flow does not know pr.maxOpn, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled."
+    );
     expect(rawCreates()).toEqual([]);
   });
 

@@ -641,7 +641,9 @@ describe('the land config the guard obeys', () => {
     baseLand(land);
     const result = await guard(fakeForge().forge);
     expect(result).toMatchObject({ ok: false, reason: 'config-unreadable' });
-    expect(!result.ok && result.detail).toContain(`this flow does not know ${key}; update flow`);
+    expect(!result.ok && result.detail).toContain(
+      `this flow does not know ${key}, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled.`
+    );
   });
 
   it('an invalid land value on main still refuses beside an unknown key', async () => {

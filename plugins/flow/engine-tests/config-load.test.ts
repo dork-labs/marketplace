@@ -324,7 +324,7 @@ describe('unknown keys where they guard an arm or an open', () => {
     'refuse on %s',
     (key) => {
       expect(unknownKeysRefusal([key])).toBe(
-        `this flow does not know ${key}; update flow, or correct the name if it is misspelt`
+        `this flow does not know ${key}, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled.`
       );
     }
   );

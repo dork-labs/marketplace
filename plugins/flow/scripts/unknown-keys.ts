@@ -187,5 +187,5 @@ export function unknownSafetyKeys(dropped: readonly string[]): string[] {
 export function unknownKeysRefusal(dropped: readonly string[]): string | null {
   const keys = unknownSafetyKeys(dropped);
   if (keys.length === 0) return null;
-  return `this flow does not know ${keys.join(', ')}; update flow, or correct the name if it is misspelt`;
+  return `this flow does not know ${keys.join(', ')}, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled.`;
 }
