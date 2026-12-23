@@ -44,7 +44,7 @@ DorkOS is a workspace for people and agents: DMs, group DMs, channels and thread
 - GitHub: https://github.com/dork-labs/dorkos
 - npm: `dorkos`
 - Contact: hey@dorkos.ai
-- Creator: Dorian Collier / Dork Labs
+- Creator: Dork Labs and its founder
 - Current version: v0.98.0 (check `git tag` in the dorkos repo; this line goes stale)
 
 ## Repository Structure

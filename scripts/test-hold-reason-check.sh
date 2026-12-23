@@ -80,7 +80,7 @@ for label in HOLD do-not-merge Do-Not-Merge wip WIP blocked; do
   FAKE_LABELS=$label FAKE_COMMENTS='[]' HOLD_REASON_TRIES=1 run 12
   check "the label $label needs a reason" 1 "$rc"
   check "the failure names $label" yes "$(has "$out" "the label $label and")"
-  FAKE_LABELS=$label FAKE_COMMENTS='["hold: waiting on Dorian"]' run 12
+  FAKE_LABELS=$label FAKE_COMMENTS='["hold: waiting on the owner"]' run 12
   check "the label $label with a reason passes" 0 "$rc"
 done
 

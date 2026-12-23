@@ -13,7 +13,7 @@ name: not-held
 #
 # A pull request can change this YAML, so a repo-level required check is not
 # enough: it must be required through an organization ruleset pinned to main's
-# copy of this workflow. It is not required until Dorian adds it there, after
+# copy of this workflow. It is not required until the owner adds it there, after
 # it has reported on PRs and queue entries.
 #
 # The decision is scripts/not-held-check.sh (fixtures:
