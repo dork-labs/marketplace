@@ -11,7 +11,7 @@
 #
 # The allow half carries more weight here than in either sibling. `gh pr merge
 # --auto` is how every agent lands a PR, and this repo writes ABOUT admin
-# merges constantly (CLAUDE.md, the creating-pull-requests skill, PR bodies,
+# merges constantly (CLAUDE.md, SECURITY-GATE.md, PR bodies,
 # commit messages, this file), so a guard that refuses the words gets switched
 # off, and then it stops nothing.
 #
@@ -182,7 +182,7 @@ allow echo "gh pr merge --admin is reserved for break-glass"
 allow echo 'gh pr merge 1931 --admin'
 allow printf '%s\n' "gh api -X PUT repos/o/r/pulls/1/merge"
 allow grep -rn "gh pr merge --admin" .claude/ contributing/
-allow rg -- '--admin' .agents/skills/creating-pull-requests/SKILL.md
+allow rg -- '--admin' CLAUDE.md
 allow git log --grep='--admin'
 allow node scripts/admin-report.mjs --admin
 allow curl -s https://api.github.com/repos/o/r/pulls/1/merge

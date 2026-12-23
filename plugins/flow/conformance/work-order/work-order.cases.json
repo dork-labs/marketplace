@@ -1,6 +1,6 @@
 {
   "contract": "work-order",
-  "about": "The work order (DOR-5063): computeWorkOrder({ items, projects, config, now }). Items and projects are written short and expanded by the test: an item is { id, p (priority 0-4), state (backlog | unstarted | started; default unstarted), size, project (a project id), labels, blockedBy, blocks, due (YYYY-MM-DD), created (ISO), triage, pin, body (the description; default a done-when section) }; a project is { id, name, status, priority, target (null removes it; data only, it never moves a project or flags one), labels, blockedBy (project ids it waits on), created (ISO) }. 'base' is the shared fixture; the config is the default with order.personLabel set to owner/someone; each case may replace config.orderKeys or config.startedCap patch items (patch) and projects (projectPatch), and add projects (addProjects); a project may also give slug, and priority null removes it. expected.issues is the issue order, best first; expected.held, needsTriage, inFlight and personal list identifiers (held and needsTriage with their reason or missing fields); expected.unready maps a ranked item to its readiness reasons, and its absence means every ranked item is ready (DOR-5069: an item with no estimate ranks, last on size, and is not ready); expected.inherits maps an item to the blocked item whose place it took; expected.banners is exact. expected.projects (DOR-5067) gives the now, next, later and personal lists as project ids in rank, the whole-list flags, each named project's flags and why text, and inherits (a project to the one waiting on it whose place it took). Each flip changes one field of one item on the base and names where that item lands (place, or 'unranked: <reason>' as rankOfIssue prints it). The test also shuffles every input and demands the same output.",
+  "about": "The work order (DOR-5063): computeWorkOrder({ items, projects, config, now }). Items and projects are written short and expanded by the test: an item is { id, p (priority 0-4), state (backlog | unstarted | started; default unstarted), size, project (a project id), labels, blockedBy, blocks, due (YYYY-MM-DD), created (ISO), triage, pin, body (the description; default a done-when section) }; a project is { id, name, status, priority, target (null removes it; it never moves a project, and only counts toward 'ready to start'), pinReason (the reason a 'pin:' line in the description gives), labels, blockedBy (project ids it waits on), created (ISO) }. 'base' is the shared fixture; the config is the default with order.personLabel set to owner/someone; each case may replace config.orderKeys or config.startedCap patch items (patch) and projects (projectPatch), and add projects (addProjects); a project may also give slug, and priority null removes it. expected.issues is the issue order, best first; expected.held, needsTriage, inFlight and personal list identifiers (held and needsTriage with their reason or missing fields); expected.unready maps a ranked item to its readiness reasons, and its absence means every ranked item is ready (DOR-5069: an item with no estimate ranks, last on size, and is not ready); expected.inherits maps an item to the blocked item whose place it took; expected.banners is exact. expected.projects (DOR-5067) gives the now, next, later and personal lists as project ids in rank, the whole-list flags, each named project's flags and why text, and inherits (a project to the one waiting on it whose place it took). Each flip changes one field of one item on the base and names where that item lands (place, or 'unranked: <reason>' as rankOfIssue prints it). The test also shuffles every input and demands the same output.",
   "now": "2026-11-23T12:00:00.000Z",
   "base": {
     "projects": [
@@ -238,7 +238,7 @@
           "projectFlags": {
             "p-billing": [],
             "p-mobile": [],
-            "p-docs": []
+            "p-docs": ["ready to start"]
           },
           "why": {
             "p-search": ["priority High", "8 points open"],
@@ -772,7 +772,7 @@
           },
           "projectFlags": {
             "p-mobile": ["can't start: waits on Docs"],
-            "p-docs": []
+            "p-docs": ["ready to start"]
           },
           "why": {
             "p-docs": [
@@ -1339,6 +1339,74 @@
           "projectFlags": {
             "p-alpha": ["can't start: waits on Zed"],
             "p-gamma": ["over cap", "can't start: waits on Zed"]
+          }
+        }
+      }
+    },
+    {
+      "name": "a Planned project is ready to start only under the cap, with a priority and a target date, and nothing in its way",
+      "startedCap": 2,
+      "expected": {
+        "issues": [
+          "ABC-16",
+          "ABC-3",
+          "ABC-17",
+          "ABC-6",
+          "ABC-2",
+          "ABC-9",
+          "ABC-1",
+          "ABC-4",
+          "ABC-7",
+          "ABC-12",
+          "ABC-5",
+          "ABC-99",
+          "ABC-100"
+        ],
+        "unready": {
+          "ABC-16": ["needs a done-when"],
+          "ABC-12": ["needs a size"]
+        },
+        "projects": {
+          "next": ["p-mobile", "p-docs"],
+          "projectFlags": {
+            "p-mobile": [],
+            "p-docs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "a pinned project gives its reason from a pin: line in its description",
+      "projectPatch": {
+        "p-search": {
+          "labels": ["pin"],
+          "pinReason": "ships with 0.150"
+        }
+      },
+      "expected": {
+        "issues": [
+          "ABC-16",
+          "ABC-3",
+          "ABC-17",
+          "ABC-6",
+          "ABC-9",
+          "ABC-1",
+          "ABC-2",
+          "ABC-4",
+          "ABC-7",
+          "ABC-12",
+          "ABC-5",
+          "ABC-99",
+          "ABC-100"
+        ],
+        "unready": {
+          "ABC-16": ["needs a done-when"],
+          "ABC-12": ["needs a size"]
+        },
+        "projects": {
+          "now": ["p-search", "p-billing"],
+          "why": {
+            "p-search": ["pinned: ships with 0.150", "priority High", "8 points open"]
           }
         }
       }

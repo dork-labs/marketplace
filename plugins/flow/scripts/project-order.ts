@@ -13,7 +13,8 @@
  *
  * ## Rank inside a list, first key first
  *
- * 1. Pinned (project label `pin`).
+ * 1. Pinned (project label `pin`). Its why gives the reason from a line
+ *    starting `pin:` in the project's description, when there is one.
  * 2. Project priority, Urgent (1) to Low (4); none last, flagged
  *    `needs a priority`.
  * 3. Dependencies: a project waiting on an open project is flagged
@@ -28,9 +29,16 @@
  *    nobody has sized does not look small.
  * 5. Created time, older first; then the slug.
  *
- * A target date is data only (the JSON carries it): it never moves a project
- * and nothing flags its absence. Flow does not steer by dates; a deadline that
+ * A target date never moves a project and nothing flags its absence; it only
+ * counts toward `ready to start` below. Flow does not steer by dates; a deadline that
  * matters belongs on the issues as a due date.
+ *
+ * ## Ready to start
+ *
+ * A Planned project is flagged `ready to start` when Started is under
+ * `projects.startedCap` (or no cap is set), it has a priority and a target
+ * date, and no open project is in its way. Like every flag, it never changes a
+ * status: a person starts the project.
  *
  * ## The cap
  *
@@ -265,7 +273,10 @@ function reasonsOf(
   if (entry.inheritsFrom !== undefined) {
     why.push({ key: 'inherits', text: `inherits ${entry.inheritsFrom.name}'s place` });
   }
-  if (hasLabel(project, PIN_LABEL)) why.push({ key: 'pin', text: 'pinned' });
+  if (hasLabel(project, PIN_LABEL)) {
+    const reason = typeof project.pinReason === 'string' ? project.pinReason.trim() : '';
+    why.push({ key: 'pin', text: reason === '' ? 'pinned' : `pinned: ${reason}` });
+  }
   const p = priorityKey(project);
   if (p !== NEUTRAL) why.push({ key: 'priority', text: `priority ${PRIORITY_NAME.get(p)}` });
   if (dependants.length > 0) {
@@ -462,6 +473,23 @@ export function rankProjects(
   const nowList = entries(lists.now);
   const next = entries(lists.next);
   const later = entries(lists.later);
+
+  // A Planned project is ready to start when Started is under the cap (or no
+  // cap is set), it has a priority and a target date, and nothing is in its way.
+  const underCap =
+    !(typeof cap === 'number' && Number.isInteger(cap) && cap >= 0) || lists.now.length < cap;
+  if (underCap) {
+    for (const [i, entry] of lists.next.entries()) {
+      const { project } = entry;
+      if (
+        priorityKey(project) !== NEUTRAL &&
+        dateKey(project.targetDate) !== NEUTRAL &&
+        !waitsOn.has(project.id)
+      ) {
+        next[i].flags.push('ready to start');
+      }
+    }
+  }
 
   const flags: string[] = [];
   if (overCap.size > 0) {

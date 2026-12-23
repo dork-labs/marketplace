@@ -52,6 +52,7 @@ interface ShortProject {
   labels?: string[];
   blockedBy?: string[];
   created?: string;
+  pinReason?: string;
 }
 
 /** What a case expects of the project lists, by project id. */
@@ -108,6 +109,7 @@ function project(short: ShortProject): ProjectInfo {
     ...(typeof short.priority === 'number' ? { priority: short.priority as 1 } : {}),
     ...(typeof short.target === 'string' ? { targetDate: short.target } : {}),
     ...(short.created === undefined ? {} : { createdAt: short.created }),
+    ...(short.pinReason === undefined ? {} : { pinReason: short.pinReason }),
   };
 }
 

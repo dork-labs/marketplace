@@ -327,9 +327,29 @@ describe('getBacklogSnapshot', () => {
     expect(item.type).toBe('task');
   });
 
-  it('maps triage to backlog and leaves out a duplicate-state item with a warning', async () => {
+  it("reads a pinned project's reason from a pin: line in its description", () => {
+    // Purpose: DOR-5129. A project's why said only "pinned"; the reason now
+    // comes from the first description line starting "pin:", like an issue's.
+    expect(linear.projectPinReason('Plan for Q1.\npin: ships with 0.150\nmore')).toBe(
+      'ships with 0.150'
+    );
+    expect(linear.projectPinReason('PIN:  first in line ')).toBe('first in line');
+    expect(linear.projectPinReason('no reason here')).toBeUndefined();
+    expect(linear.projectPinReason('pin:   ')).toBeUndefined();
+    expect(linear.projectPinReason(null)).toBeUndefined();
+  });
+
+  it('maps a duplicate-state issue to canceled: closed, like a canceled one', () => {
+    // Purpose: Linear's Duplicate is a closed state recording why an issue was
+    // closed. Flow reads it as canceled, never as a state it cannot represent.
+    expect(linear.stateCategoryOf('duplicate')).toBe('canceled');
+    expect(linear.stateCategoryOf('canceled')).toBe('canceled');
+    expect(linear.stateCategoryOf('archived-someday')).toBeNull();
+  });
+
+  it('maps triage to backlog and leaves out a duplicate-state item without a warning', async () => {
     // Purpose: Linear's triage type is the un-triaged holding state (backlog);
-    // its duplicate type maps to no category, so it is named for the groom.
+    // its duplicate type is closed, so the open snapshot drops it silently.
     const { adapter, warnings } = build(snapshotRoute);
     const snapshot = await adapter.getBacklogSnapshot();
     const triaged = snapshot.items.find((item) => item.identifier === 'DOR-103');
@@ -337,9 +357,7 @@ describe('getBacklogSnapshot', () => {
     expect(triaged).toMatchObject({ stateCategory: 'backlog', stateName: 'Triage', triage: true });
     expect(snapshot.items.find((item) => item.identifier === 'DOR-101')?.triage).toBeUndefined();
     expect(snapshot.items.some((item) => item.identifier === 'DOR-104')).toBe(false);
-    expect(warnings.join('\n')).toMatch(
-      /DOR-104 is in a Linear state flow cannot represent \(duplicate\)/
-    );
+    expect(warnings.join('\n')).not.toMatch(/cannot represent/);
   });
 
   it('normalizes fields and projects, and passes the conformance invariants INV-1..5', async () => {

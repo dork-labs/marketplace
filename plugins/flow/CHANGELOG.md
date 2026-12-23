@@ -4,12 +4,28 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
-## 0.107.1
+## 0.108.1
 
 **Reinstall Flow to receive this change.**
 
 - When more than one workflow, or another app, reports Security's check on a pull request's head, Flow doesn't arm it, even when it's green (`security-check-ambiguous`). Re-runs of the same workflow count once. A person looks and merges it by hand.
 - The drain treats a red Security check (`land.securityCheck`, `pr-gates` by default) as waiting on Security. It no longer sends a worker to fix it as a failing build.
+
+## 0.108.0
+
+**Reinstall Flow to receive this change.**
+
+- `flow order` flags a Planned project `ready to start` when Started projects are under `projects.startedCap`, it has a priority and a target date, and no open project is in its way. It never starts a project for you.
+- A pinned project's why gives its reason: the first line of the project's description that starts with `pin:`, the same marker a pinned issue's comment uses. Without one it still says "pinned".
+- `flow next --for-project` and `flow order --for-project` find projects the same way, so a Planned project with no open issue of its own is found by both.
+- Flow keeps one list of item types. The adapter checker keeps its own copy because it imports nothing, and a test fails if the two drift.
+- The triage guide says `flow triage --type` reclassifies an item in the same write.
+
+## 0.107.1
+
+**Reinstall Flow to receive this fix.**
+
+- An issue in Linear's Duplicate state now counts as closed, the same as a canceled one. `flow order`, `flow snapshot` and the Flow panel leave it out without a warning. Before, they warned that flow could not represent the state and asked a groom to move it.
 
 ## 0.107.0
 

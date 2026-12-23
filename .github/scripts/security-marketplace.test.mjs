@@ -307,7 +307,7 @@ describe('what this repo adds to dorkos’s code', () => {
       '.github/workflows-old/lint.yml',
       '.github/scripts/other.mjs',
       'scripts/securityish.sh',
-      'scripts/should-arm-automerge.sh',
+      'scripts/check-merge-wording.sh',
       'plugins/flow/scripts/security-x.sh',
       'specs/.github/workflows/lint.yml',
     ]) {

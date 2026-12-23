@@ -39,6 +39,7 @@ import {
   type WorkOrderInput,
 } from '../work-order.ts';
 import { loadProjectConfig, readBacklog } from './backlog.ts';
+import { findProject } from './project-lookup.ts';
 import type { VerbContext, VerbResult } from './context.ts';
 import { formatColumns } from './output.ts';
 
@@ -102,35 +103,6 @@ export function orderInputOf(
     config: orderConfigOf(config),
     now: now.toISOString(),
   };
-}
-
-/**
- * The project `--for-project` names: by id first, else by name in any case,
- * among the ranked projects and the items' own.
- *
- * @param snapshot - The backlog pull.
- * @param wanted - The flag's value.
- * @returns The project's id and name.
- * @throws {PreconditionError} When none matches, or the name matches more than one.
- */
-export function findProject(
-  snapshot: BacklogSnapshot,
-  wanted: string
-): { id: string; name: string } {
-  const known = new Map<string, string>();
-  for (const project of projectsOf(snapshot)) known.set(project.id, project.name);
-  for (const item of snapshot.items)
-    if (item.project) known.set(item.project.id, item.project.name);
-  const byId = known.get(wanted);
-  if (byId !== undefined) return { id: wanted, name: byId };
-  const byName = [...known].filter(([, name]) => name.toLowerCase() === wanted.toLowerCase());
-  if (byName.length === 1) return { id: byName[0][0], name: byName[0][1] };
-  if (byName.length > 1) {
-    throw new PreconditionError(
-      `more than one project is named "${wanted}"; pass one id: ${byName.map(([id]) => id).join(', ')}`
-    );
-  }
-  throw new PreconditionError(`no open project has the id or name "${wanted}"`);
 }
 
 /** Parse `-n`: a whole number of at least 1, or `undefined` when absent. */

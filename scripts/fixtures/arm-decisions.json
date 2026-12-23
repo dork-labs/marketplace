@@ -1,7 +1,7 @@
 {
   "about": [
-    "The decision cases for the two things in this repo that decide whether a pull request may be armed to merge by itself: scripts/should-arm-automerge.sh (the repo gate, a future merge-tail bot) and flow's arm guard (plugins/flow/scripts/land/arm-decision.ts, run by flow before it arms).",
-    "Both suites run every row: scripts/test-should-arm-automerge.sh checks `gate`, plugins/flow/engine-tests/land/arm-decision.test.ts checks `guard`. A row with only one of them fails both suites, so a change to either rule has to say what the other does with the same pull request.",
+    "The decision cases for flow's arm guard (plugins/flow/scripts/land/arm-decision.ts), which flow runs before it turns on auto-merge. plugins/flow/engine-tests/land/arm-decision.test.ts checks `guard` on every row.",
+    "`gate` is the answer of this repo's retired arming script, removed on 2026-12-22. Nothing checks that column any more; flow's suite still asks every row to carry it, so it stays until flow drops that assertion.",
     "Each case is the `green` payload bent by one jq `mutation`, so a failure names the field. The two answers differ on purpose where the guard is not a bot: GitHub's auto-merge waits for pending checks and for mergeability on its own, so the guard lets those through, and it refuses things the repo gate never looks at (a moved head, a fork, a base other than the repository's default branch, a merge that would not squash, a release freeze, and Security's check not green on the head). `securityCheck` is Security's check as the guard read it on the head (`land.securityCheck`, `pr-gates` here): only `state: success` on exactly `headRefOid` lets the guard arm. The guard reads no label for Security's sign-off: not `security-reviewed`, not `security-deep-reviewed`, not `design-ok`. `why` says why the row exists."
   ],
   "green": {

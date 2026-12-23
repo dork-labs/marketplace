@@ -69,6 +69,7 @@ import type {
   WorkStateChange,
 } from '../../scripts/tracker/types.ts';
 import { panelSnapshot } from '../../scripts/tracker/panel-cache.ts';
+import { FLOW_TYPES } from '../../scripts/type-labels.ts';
 import { labelsAfterChange } from '../../scripts/work-state.ts';
 
 /** The adapter contract version this code targets. */
@@ -102,16 +103,8 @@ const PIN_READ_DEPTH = 50;
 /** A backstop against a cursor that never ends. */
 const MAX_PAGES = 200;
 
-/** The seven work types, from the `type/*` label family. */
-const WORK_ITEM_TYPES = [
-  'idea',
-  'research',
-  'hypothesis',
-  'task',
-  'monitor',
-  'signal',
-  'meta',
-] as const;
+/** The seven work types, from the `type/*` label family: flow's one list. */
+const WORK_ITEM_TYPES: readonly string[] = FLOW_TYPES;
 /** The four dispositions, from the `agent/*` label family. */
 const DISPOSITIONS = ['ready', 'claimed', 'completed', 'needs-input'] as const;
 
@@ -132,8 +125,11 @@ const RELATION_FIELDS = `relations { nodes { type relatedIssue { identifier } } 
   inverseRelations { nodes { type issue { identifier } } }
   children { nodes { identifier } }`;
 
-/** Open issues of the team: every category but completed and canceled. */
-const OPEN_FILTER = `filter: { state: { type: { nin: ["completed", "canceled"] } } }`;
+/** Linear's closed state types. `duplicate` is closed too: flow reads it as canceled. */
+const CLOSED_STATE_TYPES: readonly string[] = ['completed', 'canceled', 'duplicate'];
+
+/** Open issues of the team: every state type but the closed ones. */
+const OPEN_FILTER = `filter: { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }`;
 
 /** Snapshot pull 1: core fields of every open issue, paged at {@link CORE_PAGE_SIZE}. */
 export const SNAPSHOT_CORE_QUERY = `query FlowSnapshotCore($teamId: String!, $first: Int!, $after: String) {
@@ -171,7 +167,7 @@ export const PANEL_BASELINE_MAX_PAGES = 40;
 /** Snapshot pull 3: closed issues as titles, paged at {@link CLOSED_PAGE_SIZE}. */
 export const SNAPSHOT_CLOSED_QUERY = `query FlowSnapshotClosed($teamId: String!, $first: Int!, $after: String) {
   team(id: $teamId) {
-    issues(first: $first, after: $after, filter: { state: { type: { in: ["completed", "canceled"] } } }) {
+    issues(first: $first, after: $after, filter: { state: { type: { in: ["completed", "canceled", "duplicate"] } } }) {
       pageInfo { hasNextPage endCursor }
       nodes { identifier title state { type } completedAt canceledAt }
     }
@@ -195,7 +191,7 @@ export const PROJECT_INFO_QUERY = `query FlowProjectInfo($teamId: String!, $firs
     projects(first: $first, after: $after, filter: { status: { type: { nin: ["completed", "canceled"] } } }) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        id name slugId priority targetDate createdAt sortOrder status { type }
+        id name slugId description priority targetDate createdAt sortOrder status { type }
         labels(first: ${PROJECT_LABEL_PAGE}) { pageInfo { hasNextPage } nodes { name parent { name } } }
         relations(first: ${PROJECT_RELATION_PAGE}) { pageInfo { hasNextPage } nodes { type anchorType relatedAnchorType project { id } relatedProject { id } } }
         inverseRelations(first: ${PROJECT_RELATION_PAGE}) { pageInfo { hasNextPage } nodes { type anchorType relatedAnchorType project { id } relatedProject { id } } }
@@ -501,6 +497,7 @@ export interface RawProjectInfo {
   id: string;
   name?: string | null;
   slugId?: string | null;
+  description?: string | null;
   priority?: number | null;
   targetDate?: string | null;
   createdAt?: string | null;
@@ -631,8 +628,9 @@ interface Team {
 
 /**
  * Map a Linear state type to a flow state category: the five categories map to
- * themselves, `triage` (the un-triaged holding state) to `backlog`, and
- * anything else (`duplicate`) to `null`, which flow cannot represent.
+ * themselves, `triage` (the un-triaged holding state) to `backlog`,
+ * `duplicate` (closed as a duplicate) to `canceled`, and any other type to
+ * `null`, which flow cannot represent.
  *
  * @param type - Linear's `state.type`.
  * @returns The category, or `null`.
@@ -647,6 +645,8 @@ export function stateCategoryOf(type: unknown): StateCategory | null {
     case 'completed':
     case 'canceled':
       return type;
+    case 'duplicate':
+      return 'canceled';
     default:
       return null;
   }
@@ -743,7 +743,7 @@ export function normalizeRelations(
  * @param node - The issue's core fields.
  * @param relations - Its relation graph, when read.
  * @param project - Its project, normalized, when known.
- * @returns The item, or `null` when its state cannot be represented (`duplicate`).
+ * @returns The item, or `null` when its state type is one flow does not know.
  */
 export function normalizeIssue(
   node: RawIssue,
@@ -756,9 +756,7 @@ export function normalizeIssue(
   const typeLeaf = labels
     .filter((label) => label.startsWith('type/'))
     .map((label) => label.slice('type/'.length))
-    .find((leaf): leaf is WorkItem['type'] =>
-      (WORK_ITEM_TYPES as readonly string[]).includes(leaf)
-    );
+    .find((leaf): leaf is WorkItem['type'] => WORK_ITEM_TYPES.includes(leaf));
   const disposition = labels
     .filter((label) => label.startsWith('agent/'))
     .map((label) => label.slice('agent/'.length))
@@ -876,7 +874,23 @@ export function normalizeProjectInfo(node: RawProjectInfo): ProjectInfo | null {
   if (typeof node.sortOrder === 'number' && Number.isFinite(node.sortOrder)) {
     out.sortOrder = node.sortOrder;
   }
+  const pinReason = projectPinReason(node.description);
+  if (pinReason !== undefined) out.pinReason = pinReason;
   return out;
+}
+
+/**
+ * Why a project is pinned: the rest of the first line of its description that
+ * starts with `pin:`, the same marker an issue's pin comment uses.
+ *
+ * @param description - The project's description.
+ * @returns The reason, or `undefined` when no line gives one.
+ */
+export function projectPinReason(description: string | null | undefined): string | undefined {
+  if (typeof description !== 'string') return undefined;
+  const line = description.split(/\r?\n/).find((text) => /^\s*pin:/i.test(text));
+  const reason = line?.replace(/^\s*pin:/i, '').trim();
+  return reason === undefined || reason === '' ? undefined : reason;
 }
 
 /** The bare label the work order reads as a pin. */
@@ -1430,7 +1444,11 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
         `${unrepresentable.map((node) => node.identifier).join(', ')} ${unrepresentable.length === 1 ? 'is' : 'are'} in a Linear state flow cannot represent (${[...new Set(unrepresentable.map((node) => node.state?.type))].join(', ')}); a groom should move ${unrepresentable.length === 1 ? 'it' : 'them'} to a canceled or open state`
       );
     }
-    const open = core.filter((node) => stateCategoryOf(node.state?.type) !== null);
+    const open = core.filter(
+      (node) =>
+        stateCategoryOf(node.state?.type) !== null &&
+        !CLOSED_STATE_TYPES.includes(node.state?.type ?? '')
+    );
     const projectIds = [
       ...new Set(open.flatMap((node) => (node.project?.id ? [node.project.id] : []))),
     ];
@@ -1689,7 +1707,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
                 node.labels.nodes.length >= LABEL_PAGE
               )
                 throw new TrackerError('Incomplete panel item.');
-              if (node.archivedAt || ['completed', 'canceled'].includes(node.state.type))
+              if (node.archivedAt || CLOSED_STATE_TYPES.includes(node.state.type))
                 items.delete(node.identifier);
               else {
                 const item = normalizeIssue(
