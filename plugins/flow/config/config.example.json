@@ -84,7 +84,7 @@
     "reviewers": 1,
     "designPaths": [],
     "lightPaths": [],
-    "qaLabel": "qa-go"
+    "qaLabel": null
   },
   "land": {
     "securityCheck": "pr-gates",

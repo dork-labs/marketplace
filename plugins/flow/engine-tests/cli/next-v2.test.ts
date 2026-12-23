@@ -203,7 +203,7 @@ describe('flow next with dispatch.ladder v2', () => {
       {
         identifier: 'ABC-1',
         title: 'Title of ABC-1',
-        reason: 'from outside the team: a person or the PM readies it',
+        reason: 'from outside the team: a person, or the reviewer your repo names, readies it',
       },
     ]);
   });

@@ -125,10 +125,13 @@ async function flow(
   forge: Forge,
   opts: { guard?: RecordingGuard; items?: WorkItem[]; config?: Record<string, unknown> } = {}
 ) {
+  // Most cases here are a repo whose QA signs off with `qa-go`; flow's default
+  // names no QA label (DOR-5204), which the cases that pass `qaLabel: null` cover.
   temp ??= tempProject({
     tracker: 'fake',
     identity: { agent: 'flow-bot', reviewer: 'mira' },
     ...opts.config,
+    review: { qaLabel: 'qa-go', ...(opts.config?.review as Record<string, unknown> | undefined) },
   });
   let out = '';
   let err = '';
@@ -294,6 +297,23 @@ describe('flow sweep', () => {
       { number: 8, outcome: 'not-cleared', reason: 'qa-label-missing' },
     ]);
     expect(armed).toEqual([[7, HEAD]]);
+  });
+
+  // DOR-5204: flow names no QA label by default, so a repo without one is
+  // never told to wait for a label nobody adds.
+  it('with no QA label configured, a standard PR is cleared without one', async () => {
+    const { forge, armed } = forgeFor([open(8)], { 8: { files: ['src/a.ts'] } });
+    const guard = recordingGuard();
+    const r = await flow(['sweep', '--arm'], forge, {
+      guard,
+      config: { review: { qaLabel: null } },
+    });
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.json.results).toMatchObject([
+      { number: 8, outcome: 'armed', route: { class: 'standard' } },
+    ]);
+    expect(guard.requests).toMatchObject([{ pr: 8, reviewedSha: HEAD }]);
+    expect(armed).toEqual([[8, HEAD]]);
   });
 
   it('a PR touching a design path needs no design label: the design read is a note', async () => {

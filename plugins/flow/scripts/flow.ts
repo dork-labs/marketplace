@@ -231,7 +231,7 @@ export const VERBS: readonly VerbDefinition[] = [
     name: 'sweep',
     summary: 'Arm every open PR that is cleared but unarmed, through the arm guard.',
     description:
-      'For each open pull request that is not armed or queued: when every required check is green and, if its review route has a QA step, a person added the QA label after its current head was pushed, ask the arm guard and arm it at that head if the guard allows (the guard also needs the land.securityCheck check green on that head). Every PR it does not arm is listed with the reason. Never arms past the guard. It arms only when drain.armAutoMerge is on or --arm is passed; otherwise it says what it would arm. The drain runs it every pass. Exits 7 while flow is paused, unless --manual or --dry-run.',
+      'For each open pull request that is not armed or queued: when every required check is green and, if its review route has a QA step and review.qaLabel names one, a person added that label after its current head was pushed, ask the arm guard and arm it at that head if the guard allows (the guard also needs the land.securityCheck check green on that head). Every PR it does not arm is listed with the reason. Never arms past the guard. It arms only when drain.armAutoMerge is on or --arm is passed; otherwise it says what it would arm. The drain runs it every pass. Exits 7 while flow is paused, unless --manual or --dry-run.',
     common: ['project', 'manual', 'dry-run'],
     flags: [
       {
