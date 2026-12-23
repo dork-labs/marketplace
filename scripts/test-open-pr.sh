@@ -35,7 +35,8 @@ export CLAUDE_CONFIG_DIR=/nowhere/claude
 # answers with them and the head it was told ($FAKE_HEAD, else the clone's
 # HEAD). FAKE_FAIL=list|create|comment|view|merge makes that call fail;
 # FAKE_DROP_LABEL leaves that label out of `pr view`. `api repos/<repo>/rules/
-# branches/main` prints $FAKE_RULES (default: a ruleset requiring not-held);
+# branches/main` prints $FAKE_RULES (default: a ruleset requiring not-held and
+# pr-gates as status checks);
 # FAKE_RULES_FAIL=1 makes that read fail.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/gh" <<'EOF'
@@ -60,7 +61,7 @@ case "$1 $2" in
   "pr merge") ;;
   "api repos/dork-labs/marketplace/rules/branches/main")
     [ -n "${FAKE_RULES_FAIL:-}" ] && { echo "gh: rules boom" >&2; exit 1; }
-    rules='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"not-held"}]}}]'
+    rules='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"not-held"},{"context":"pr-gates"}]}}]'
     printf '%s' "${FAKE_RULES:-$rules}"
     ;;
   "pr view")
@@ -168,6 +169,7 @@ check 'it reads the PR back before turning auto-merge on' yes \
 run --help
 check '--help exits 0' 0 "$rc"
 check '--help prints the usage line' yes "$(has "$out" 'scripts/open-pr.sh --title "<type>(<scope>): <summary>" --body-file <file>')"
+check '--help says when auto-merge goes on' yes "$(has "$out" 'Auto-merge goes on at open only once main requires not-held and pr-gates')"
 check '--help runs no gh' '' "$(cat "$GH_LOG")"
 run --body-file "$tmp/body.md"
 check 'no --title is a usage error' 2 "$rc"
@@ -339,22 +341,38 @@ check 'a branch origin has never seen is refused' 1 "$rc"
 check 'and it says it is missing' yes "$(has "$out" 'origin/never-pushed is missing')"
 (cd "$work" && git checkout -q topic)
 
-# --- is not-held enforced on main? -------------------------------------------------
-warned() { has "$out" "open-pr: warning: a hold label won't stop this PR until not-held is required on main; to stop it, turn auto-merge off (gh pr merge --disable-auto 42)"; }
+# --- does main require not-held and pr-gates? ----------------------------------------
+# Armed only when both are required; otherwise it opens unarmed (exit 0), names
+# what is missing, and prints the command to arm by hand.
+by_hand() { has "$out" "Arm it by hand once it should merge: gh pr merge 42 -R dork-labs/marketplace --auto --squash --match-head-commit $(head_of)"; }
+unarmed() { # name, the missing gates as the script names them
+  check "$1: opens, not armed, says off" "0,no,0,yes" "$rc,$(merged),$(merge_calls),$(has "$out" "auto-merge: off: main does not require $2 yet")"
+  check "$1: prints the command to arm by hand" yes "$(by_hand)"
+}
+sc() { jq -cn --args '[{type: "required_status_checks", parameters: {required_status_checks: [$ARGS.positional[] | {context: .}]}}]' "$@"; }
+wf() { jq -cn --args '[{type: "workflows", parameters: {workflows: [$ARGS.positional[] | {path: ".github/workflows/\(.).yml", repository_id: 1, ref: "refs/heads/main"}]}}]' "$@"; }
 open
 check 'it reads main'"'"'s rules before turning auto-merge on' yes \
   "$(awk '/^api repos\/dork-labs\/marketplace\/rules\/branches\/main$/ { r = NR } /^pr merge/ { m = NR } END { print (r && m && r < m) ? "yes" : "no" }' "$GH_LOG")"
-check 'not-held required as a status check: armed, no warning' "0,yes,no" "$rc,$(merged),$(warned)"
-FAKE_RULES='[{"type":"pull_request","parameters":{}},{"type":"workflows","parameters":{"workflows":[{"path":".github/workflows/not-held.yml","repository_id":1,"ref":"refs/heads/main"}]}}]' open
-check 'not-held required through a workflows rule: armed, no warning' "0,yes,no" "$rc,$(merged),$(warned)"
-FAKE_RULES='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"flow plugin"},{"context":"not-held-x"}]}},{"type":"workflows","parameters":{"workflows":[{"path":".github/workflows/other.yml"}]}}]' open
-check 'not-held not required: still armed, with the warning' "0,yes,yes" "$rc,$(merged),$(warned)"
+check 'both required as status checks: armed, no by-hand line' "0,yes,no" "$rc,$(merged),$(by_hand)"
+FAKE_RULES=$(jq -cn --argjson w "$(wf not-held pr-gates)" '[{type: "pull_request", parameters: {}}] + $w') open
+check 'both required through a workflows rule: armed' "0,yes,no" "$rc,$(merged),$(by_hand)"
+FAKE_RULES=$(jq -cn --argjson a "$(sc 'flow plugin' not-held)" --argjson b "$(wf pr-gates)" '$a + $b') open
+check 'not-held as a status check, pr-gates through workflows: armed' "0,yes" "$rc,$(merged)"
+FAKE_RULES=$(jq -cn --argjson a "$(sc pr-gates)" --argjson b "$(wf not-held)" '$a + $b') open
+check 'pr-gates as a status check, not-held through workflows: armed' "0,yes" "$rc,$(merged)"
+FAKE_RULES=$(sc not-held 'flow plugin') open
+unarmed 'only not-held required' pr-gates
+FAKE_RULES=$(wf pr-gates) open
+unarmed 'only pr-gates required' not-held
+FAKE_RULES=$(jq -cn --argjson a "$(sc 'flow plugin' not-held-x pr-gates-x)" --argjson b "$(wf other)" '$a + $b') open
+unarmed 'look-alike names only' 'not-held pr-gates'
 FAKE_RULES='[]' open
-check 'no rules at all: still armed, with the warning' "0,yes,yes" "$rc,$(merged),$(warned)"
+unarmed 'no rules at all' 'not-held pr-gates'
 FAKE_RULES_FAIL=1 open
-check 'the rules read fails: still armed, with the warning' "0,yes,yes" "$rc,$(merged),$(warned)"
+unarmed 'the rules read fails' 'not-held pr-gates'
 FAKE_RULES='not json' open
-check 'the rules are not JSON: still armed, with the warning' "0,yes,yes" "$rc,$(merged),$(warned)"
+unarmed 'the rules are not JSON' 'not-held pr-gates'
 open --draft
 check 'a draft never reads the rules' no "$(has "$(cat "$GH_LOG")" 'rules/branches/main')"
 open --hold 'waiting'
