@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture suite for .claude/hooks/run-node-hook.sh, the wrapper the three
+# Fixture suite for .claude/hooks/run-node-hook.sh, the wrapper the four
 # PreToolUse guards in .claude/settings.json run through. Ported from
 # dork-labs/dorkos with the wrapper, minus the `--warn-only` rows.
 #
@@ -273,7 +273,7 @@ check "the real wired command still allows an innocent command" \
 # file it could not read.
 probe=$(node -e '
 const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-const guards = ["git-guard.mjs", "process-guard.mjs", "merge-guard.mjs"];
+const guards = ["git-guard.mjs", "process-guard.mjs", "merge-guard.mjs", "pr-create-guard.mjs"];
 const problems = [];
 const wired = new Set();
 for (const [event, entries] of Object.entries(settings.hooks || {})) {
@@ -308,7 +308,7 @@ for (const guard of guards) {
 }
 process.stdout.write(problems.join("\n"));
 ' "$repo_root/.claude/settings.json" 2>&1) || probe="probe failed (exit $?): $probe"
-check "all three guards are present, wrapped, and fail closed; no hook runs a bare node" "" "$probe"
+check "all four guards are present, wrapped, and fail closed; no hook runs a bare node" "" "$probe"
 
 printf 'run-node-hook fixtures: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

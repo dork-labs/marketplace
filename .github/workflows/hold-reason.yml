@@ -1,0 +1,59 @@
+name: hold-reason
+
+# Advisory, never required: a pull request carrying `hold`, `do-not-merge`,
+# `wip` or `blocked` should also carry a comment starting `hold:` that says
+# why, and who lifts it. Ported from dork-labs/dorkos's hold-reason.yml.
+#
+# Nothing takes a hold off automatically, so a hold with no reason names nobody
+# to lift it. scripts/open-pr.sh posts the reason itself (`--hold "<reason>"`),
+# and .claude/hooks/pr-create-guard.mjs steers Claude sessions to it; this
+# check covers every other way a hold goes on, including Codex and OpenCode
+# agents, which run no Claude hooks. The decision is
+# scripts/hold-reason-check.sh (fixtures: scripts/test-hold-reason-check.sh,
+# run by scripts-test.yml), which passes at once when the PR carries no hold
+# label.
+#
+# It reads PR metadata only, through `gh api`, with a read-only token. It
+# checks out main's copy of the one script it runs, never the pull request's
+# code.
+#
+# `issue_comment` runs (a reason posted, edited or deleted) are reported against
+# main, not on the pull request: they show in the Actions tab only. The check on
+# the PR itself is re-read on the next label change.
+#
+# No `concurrency:` group on purpose: `gh pr create --label a --label hold`
+# raises one `labeled` event per label at once, and a cancelled run is a
+# cancelled check.
+
+on:
+  pull_request:
+    types: [labeled, unlabeled]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  hold-reason:
+    # A comment counts only on a pull request (an issue has no `pull_request`
+    # key). Which labels hold is the script's call, not this expression's.
+    if: github.event_name == 'pull_request' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    # Two reads, re-read twice 15 s apart when the reason lags the label.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/hold-reason-check.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Require a hold reason
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: bash scripts/hold-reason-check.sh "$PR"

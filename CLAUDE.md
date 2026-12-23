@@ -106,6 +106,15 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   `plugins/flow/config/config.schema.json` still matches the Zod schema it is generated from,
   then runs the flow plugin's typecheck, tests and format check. No other plugin has its own
   checks yet.
+- `not-held.yml`, check **`not-held`** (not required yet; it becomes required through an
+  organization ruleset pinned to main's copy). Fails while the PR carries `hold`,
+  `do-not-merge`, `wip` or `blocked`, on `pull_request` and `merge_group`, so auto-merge at
+  open can't merge a held PR. A hold is checked when the PR enters the queue and on every
+  label change; one added while the PR is already queued may not take it out, so to stop a
+  queued PR also turn auto-merge off (`gh pr merge --disable-auto <n>`) or remove it from the
+  queue. It runs main's `scripts/not-held-check.sh` (fixtures:
+  `scripts/test-not-held-check.sh`). `hold-reason.yml` (advisory) flags a held PR with no
+  `hold:` comment.
 - `schema-check.yml`, check **`skills and manifests`** (required). Repo-wide. Validates every
   plugin's `SKILL.md` frontmatter and `schedule:` blocks, plus the marketplace/sidecar/package
   manifests, against the real DorkOS Zod schemas, downloaded from the public dorkos repo at
@@ -124,9 +133,9 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   also fails on a hook or MCP server that runs anything but the package's own script
   (README, "Hooks and MCP servers").
 - `scripts-test.yml`, check **`script fixtures`** (required). Runs the fixture suites for
-  the three `.claude/hooks` guards (git, process, admin merge), the wrapper that makes
-  those guards refuse rather than skip when node is missing, the worktree git wrapper and
-  the security gate, plus `scripts/check-merge-wording.sh`, which fails on retired merge
+  the four `.claude/hooks` guards (git, process, admin merge, PR create), the wrapper that
+  makes those guards refuse rather than skip when node is missing, the worktree git wrapper,
+  the security gate, `scripts/open-pr.sh`, and the `not-held` and `hold-reason` checks, plus `scripts/check-merge-wording.sh`, which fails on retired merge
   wording anywhere outside history (`scripts/merge-wording/allowlist.txt`).
 - `pr-gates.yml`, check **`pr-gates`** (not required yet). Security's gate, ported from
   dorkos `contributing/ci.md` "Merging": it fails until Security has signed off at the PR's
@@ -176,11 +185,21 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   raises that package's version in every file that declares it (`plugin.json`,
   `.dork/manifest.json`, `package.json`) and adds a `CHANGELOG.md` entry where the package
   keeps one. `skills and manifests` fails the PR otherwise.
-- **Opening a PR** is two commands, one after the other:
-  `gh pr create -R dork-labs/marketplace --title "<type>(<scope>): <summary>" --body-file <file>`,
-  then at once `gh pr merge --auto --squash --match-head-commit <head sha> <n> -R dork-labs/marketplace`.
-  It joins the queue and merges by itself once the required checks above pass. A
-  conflicting PR gets no CI at all, so merge `main` into the branch before you expect any.
+- **Open a PR with `scripts/open-pr.sh`**, never a bare `gh pr create`
+  (`.claude/hooks/pr-create-guard.mjs` refuses that, and the REST and GraphQL creates):
+  `scripts/open-pr.sh --title "<type>(<scope>): <summary>" --body-file <file>`. Push the
+  branch first; the script refuses a head that isn't pushed. It adds the provenance line,
+  applies every label at creation, reads the PR back, and turns on auto-merge pinned to the
+  head, so the PR joins the queue and merges by itself once the required checks pass.
+  `--draft` and `--hold "<reason>"` open it without auto-merge; `--hold` also posts the
+  `hold:` comment. `scripts/open-pr.sh --help` has the rest (fixtures:
+  `scripts/test-open-pr.sh`). A conflicting PR gets no CI at all, so merge `main` into the
+  branch before you expect any.
+- **`hold`, `do-not-merge`, `wip` and `blocked` stop a PR.** The `not-held` check fails while
+  any of them is on it, on the PR and in the queue. A hold always carries a reason: a comment
+  starting `hold:` saying why and who lifts it (the advisory `hold-reason` check flags one
+  without). `gh pr merge --auto --squash --match-head-commit <head sha> <n> -R dork-labs/marketplace`
+  is for a draft marked ready or a hold lifted, by whoever did it.
 - **A merged PR closes the Linear ticket it names** in its title or branch name, or after
   `Closes`, `Fixes` or `Resolves` anywhere in the body. Name a ticket that way only when
   the PR finishes it; for partial work, use a descriptive branch name and a bare id or

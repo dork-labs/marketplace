@@ -3,12 +3,21 @@ name: scripts
 # Runs the fixture suites for every guard or gate that decides something on
 # its own:
 #
-# - test-git-guard.sh, test-process-guard.sh and test-merge-guard.sh pin the
-#   three .claude/hooks guards: the git and process commands that have
-#   destroyed work, and admin merges that skip the merge queue.
+# - test-git-guard.sh, test-process-guard.sh, test-merge-guard.sh and
+#   test-pr-create-guard.sh pin the four .claude/hooks guards: the git and
+#   process commands that have destroyed work, admin merges that skip the merge
+#   queue, and a PR opened any way but scripts/open-pr.sh.
 # - test-run-node-hook.sh pins the wrapper those guards start through, which
 #   refuses the tool call when node cannot be found instead of letting it
-#   through unguarded, and checks settings.json wires all three that way.
+#   through unguarded, and checks settings.json wires all four that way.
+# - test-open-pr.sh pins scripts/open-pr.sh, which opens a PR and turns on
+#   auto-merge pinned to its head (never for a draft or a held PR), against a
+#   stub gh and a throwaway git origin.
+# - test-not-held-check.sh pins scripts/not-held-check.sh, the not-held check
+#   that fails while a PR carries hold, do-not-merge, wip or blocked (so a PR
+#   that turned on auto-merge at open still cannot merge while held), including
+#   the merge-queue refs it reads a PR number from. test-hold-reason-check.sh
+#   pins the advisory rule that a hold comes with a `hold:` reason.
 # - test-worktree-git.sh pins the wrapper the /worktree:* commands allow in
 #   place of prefix rules on git, which would hand out a shell (DOR git allow
 #   rules audit): every refusal is a way an option could reach git.
@@ -95,6 +104,22 @@ jobs:
       - name: Worktree git wrapper
         if: ${{ !cancelled() }}
         run: bash scripts/test-worktree-git.sh
+
+      - name: PR create guard
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-pr-create-guard.sh
+
+      - name: Open PR script
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-open-pr.sh
+
+      - name: Not-held check
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-not-held-check.sh
+
+      - name: Hold reason check
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-hold-reason-check.sh
 
       - name: No pipe into grep -q
         if: ${{ !cancelled() }}
