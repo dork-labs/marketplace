@@ -366,8 +366,8 @@ and in `config.local.json`:
 ### Opening a PR the way the repo says
 
 Some repositories open every pull request with a script of their own, which
-applies labels, keeps its own limit on open PRs, signs the body and turns on
-auto-merge. `openCommand` names it, so flow uses it too:
+may add labels, cap open PRs, sign the body or turn on auto-merge.
+`openCommand` names it, so flow uses it too:
 
 ```jsonc
 "land": {
@@ -375,28 +375,52 @@ auto-merge. `openCommand` names it, so flow uses it too:
 }
 ```
 
-- **The command.** The first entry is a command name (`open-pr`) or a path from
-  the repository root (`scripts/open-pr.sh`): letters, digits and `. _ + - /`,
-  no leading `-` or `/`, no `..`. A path must be a committed file with no
-  change the reviewed commit doesn't have. Flow runs it with no shell, in the
-  item's worktree, for up to five minutes.
+- **The command.** The first entry is a path from the repository root with at
+  least one folder (`scripts/open-pr.sh`), never a bare command name: letters,
+  digits and `. _ + - /`, no leading `-` or `/`, no `.` or `..` segment. A path
+  must be a committed file, the same as on the default branch, and not a
+  symlink, with no symlink on the way to it. Flow checks only this file; the
+  helpers it calls are the repo's concern. It runs the worktree's copy in
+  place (so it finds those helpers), with no shell, in the item's worktree,
+  for up to five minutes. A PR that changes its own opener is refused: open
+  that one by hand, the way the repo says.
 - **Placeholders.** Any later entry may hold `{title}`, `{bodyFile}` (a file
   holding the PR body), `{base}` (the default branch) and `{head}` (the work
-  branch), alone or inside a word (`--base={base}`). Any other brace is refused.
-- **The answer.** Flow takes the first address of a pull request on this
-  repository in the command's output (`https://github.com/<owner>/<name>/pull/<n>`).
-- **What flow leaves to it.** `flow pr` skips flow's own cap (`pr.maxOpen`) and
-  never arms the PR, whatever `--arm` or `drain.armAutoMerge` say; it records
-  whether the opener turned auto-merge on. `flow sweep` still arms cleared PRs
-  when `drain.armAutoMerge` is on, so leave that off if only the opener should arm. It still signs the body with its provenance
-  line before handing it over, because that line names the chat that did the
-  work, so an opener should keep a signature the body already has.
+  branch), alone or inside a word (`--base={base}`). Each is filled in once:
+  a value is never read again for placeholders and never split into more
+  arguments. Any other brace is refused.
+- **The PR address.** Flow takes the first address of a pull request on this
+  repository, on the forge's own host, in the command's output
+  (`https://<host>/<owner>/<name>/pull/<n>`), then checks it against the
+  forge's open PR for the branch. Another number stops `flow pr`; a check that
+  can't be read keeps the printed address, with a warning.
+- **What flow leaves to it.** `flow pr` skips flow's own cap (`pr.maxOpen`),
+  never arms the PR, whatever `--arm` or `drain.armAutoMerge` say, and records
+  whether the opener turned auto-merge on. `flow sweep` arms none of this
+  repo's PRs: each comes back refused, `opener-owns-arm`. The drain only puts
+  back an arm the opener turned on, or one flow itself took off for a review;
+  it never arms a PR the opener left off, and parks one the merge queue
+  removed instead. A person's approval still can: `flow review --approve` with
+  `gates.review.mergeOnApproval` arms through the guard as before. Flow still
+  signs the body with its provenance line, which names the chat that did the
+  work, so an opener should keep a signature already there.
 - **When it fails.** A non-zero exit, a timeout or no PR address stops
-  `flow pr` with the command's output. Flow never opens the PR another way.
-  Fix the opener and run `flow pr` again; if the opener did open a PR, flow
-  finds it and records it.
+  `flow pr`, with the command's output at the end of the message. Flow never
+  opens the PR another way. Fix the opener and run `flow pr` again; if the
+  opener did open one, flow finds and records it.
+- **Known limit.** `flow prs --for`, `flow next` (`atPrCap`) and VERIFY's check
+  before a new PR still count against `pr.maxOpen`, so set it to match the
+  opener's own cap. There is no `{urgent}` placeholder yet, so an urgent (P0)
+  item can't tell the opener to skip its cap.
 
 Unset (`null`), flow opens the PR itself with `gh pr create`, under `pr.maxOpen`.
+If flow can't read the default branch's config (after one more try at the
+fetch), `flow pr` opens nothing, with or without an opener; a `land` setting
+this flow doesn't know means the config is newer than flow: update flow.
+
+When the default branch sets `openCommand`, the arm guard first refuses every
+arm but a person's approval and the drain putting back an opener's arm
+(`opener-owns-arm`), then checks the list below.
 
 Before every arm (`flow pr --arm`, `flow sweep`, `flow review --approve` with
 `gates.review.mergeOnApproval`, and the drain's re-arm), flow refuses when:
@@ -461,7 +485,7 @@ Committed team policy. Every field has a default:
 
 | Field | Type, default | Meaning |
 | --- | --- | --- |
-| `maxOpen` | whole number, `8` | The most open pull requests the repository may have. At the cap, `flow pr` and `/flow:verify` open no new one unless the item is urgent (P0), and the refusal names the PRs holding the slots; `flow next` says `atPrCap` and picks only urgent work. With `land.openCommand` set, `flow pr` leaves the cap to that opener. |
+| `maxOpen` | whole number, `8` | The most open pull requests the repository may have. At the cap, `flow pr` and `/flow:verify` open no new one unless the item is urgent (P0), and the refusal names the PRs holding the slots; `flow next` says `atPrCap` and picks only urgent work. With `land.openCommand` set, `flow pr` leaves the cap to that opener; the rest still count against `maxOpen`. |
 | `staleDays` | whole number, `3` | An open PR older than this many days is stuck: `flow prs`, groom and triage ask its owner to ship it, split it or close it. |
 | `maxBehind` | whole number, `20` | An open PR more than this many commits behind its base is stuck the same way. |
 

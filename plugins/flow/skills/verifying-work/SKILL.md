@@ -98,7 +98,7 @@ Request its route's review steps (`docs/open-prs.mdx`). Every PR gets a fresh
 `attachTo` (default `["pr", "tracker"]`) decides:
 
 - **`"pr"`:** the bundle (test summary, recording links, the linked item) in a PR
-  comment; the PR, new or updated, from `templates/pr.md` with its review-status line (gate ran,
+  comment; open or update the PR from `templates/pr.md` with its review-status line (gate ran,
   skipped or degraded; which rubric). Open it the way the repo says
   ([`land.openCommand`](../../config/CONFIG.md#opening-a-pr-the-way-the-repo-says) or
   its docs); never run a raw PR-create command yourself.
@@ -131,7 +131,7 @@ public-repository rules: cut the chat id to 8 characters and omit `host`.
   the title first.
 - The branch name can close it too. After a partial PR merges, read the item's state;
   if automation closed it, `transition` it back to the remaining work's stage and say
-  so. Recommend once turning off branch-name auto-close.
+  so. Once, recommend turning off branch-name auto-close.
 
 ## 7. Hand off to the review gate
 
