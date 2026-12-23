@@ -112,6 +112,11 @@ export interface ArmGuardRequest {
   worktree: string;
   /** Run the `land.preArm` checks (`run`, default) or leave them to the drain (`defer`). */
   preArm?: 'run' | 'defer';
+  /**
+   * On a repo whose own opener owns auto-merge (`land.openCommand`): refuse
+   * (default) or go on (`allow`: a person's approval, the drain restoring an arm).
+   */
+  openerArm?: 'refuse' | 'allow';
 }
 
 /**

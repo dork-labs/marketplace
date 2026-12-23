@@ -5,11 +5,11 @@ description: The open-PR cap, how open PRs count as work in progress, stuck PRs,
 
 # Keeping open PRs few
 
-An agent can start work faster than people can review it. Left alone, open pull requests pile up, each one older and further behind `main`. Flow keeps the pile small in five ways.
+Agents start work faster than people review it. Left alone, open pull requests pile up, each older and further behind `main`. Flow keeps the pile small in five ways.
 
 ## An open PR is work in progress
 
-An item counts toward `autonomy.wipCap` while it has an open PR, whatever its tracker state or claim, until the PR merges or closes. Flow finds an item's PR by its identifier in the PR's branch name or title (`dor-12-fix`, `Fix it (DOR-12)`). Flow names every branch it makes that way.
+An item counts toward `autonomy.wipCap` while it has an open PR, whatever its tracker state or claim, until the PR merges or closes. Flow finds an item's PR by its identifier in its branch name or title (`dor-12-fix`, `Fix it (DOR-12)`). Flow names every branch it makes that way.
 
 ## The open-PR cap
 
@@ -18,20 +18,22 @@ An item counts toward `autonomy.wipCap` while it has an open PR, whatever its tr
 - `flow pr` and `/flow:verify` open no new PR, and say which PRs hold the slots;
 - `flow next` says `atPrCap` and picks only urgent (P0) work.
 
-An urgent item is always exempt. If flow can't count the open PRs, it treats that as the cap and opens nothing new. Check one item with `flow prs --for <id>`.
+An urgent item is always exempt. If the count fails, flow treats that as the cap and opens nothing new. Check one item with `flow prs --for <id>`.
+
+A repo with its own opener (`land.openCommand`) keeps its cap and auto-merge: `flow pr` opens through it, never `gh pr create`, and the sweep arms none of its PRs.
 
 ## Merging comes before starting
 
-`flow next` names `land`: your oldest open PR that isn't armed. The drain lands it first (rebase, re-run its gates, answer its review) and moves on when it only waits on a person. Each drain pass also runs the sweep below before it starts anything new.
+`flow next` names `land`: your oldest unarmed open PR. The drain lands it first (rebase, re-run its gates, answer its review) and moves on when it only waits on a person. Each drain pass also runs the sweep below first.
 
 ## Stuck PRs
 
-`flow prs` lists the open PRs: their age, author, and how far behind their base they are. A PR older than `pr.staleDays` (3) or more than `pr.maxBehind` (20) commits behind is stuck. Groom and triage list each one with a prompt for its owner: ship it, split it, or close it. Flow never closes a PR itself.
+`flow prs` lists open PRs with age, author and how far behind base. A PR older than `pr.staleDays` (3) or more than `pr.maxBehind` (20) commits behind is stuck. Groom and triage list each with a prompt for its owner: ship, split or close it. Flow never closes a PR itself.
 
 ## The review route
 
-Every PR gets Security's review, and every arm needs Security's check green on the head. QA runs unless the PR is light: it only touches dependency manifests and lockfiles, docs, copy (`review.lightPaths`), tests or CI. The design read runs only when the PR touches `review.designPaths`, at PR open, as a note that never holds an arm. `flow pr` reports the route.
+Every PR gets Security's review, and every arm needs Security's check green on the head. QA runs unless the PR is light: it only touches manifests and lockfiles, docs, copy (`review.lightPaths`), tests or CI. The design read runs only when a PR touches `review.designPaths`, at open, as a note that never holds an arm. `flow pr` reports the route.
 
 ## The sweep
 
-`flow sweep` arms every open PR that is cleared but unarmed: required checks green and, when the route has a QA step and `review.qaLabel` names a label (by default none), that label added by a person after the head last arrived (a push, or a force-push back to an older commit). A label from before a push covers an older commit, so the reviewer reads what changed and adds it back. Flow arms only through the arm guard ([Before flow arms a PR](/docs/guides/flow/landing)), and lists why each other PR isn't armed. It arms only with `drain.armAutoMerge` or `--arm`; otherwise it says what it would.
+`flow sweep` arms every open PR that is cleared but unarmed: required checks green and, when the route has a QA step and `review.qaLabel` names a label (default: none), that label added by a person after the head last arrived (a push, or a force-push to an older commit). A label from before a push doesn't count: the reviewer reads what changed and re-adds it. Flow arms only through the arm guard ([Before flow arms a PR](/docs/guides/flow/landing)), and lists why each other PR isn't armed. It arms only with `drain.armAutoMerge` or `--arm`; otherwise it says what it would.

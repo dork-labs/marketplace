@@ -224,6 +224,8 @@ export const PARK_REASONS = {
   workerGone: "the worker's session went away",
   workerGoneAgain: "the worker's session went away again after flow restarted it once",
   noRoomToRestart: "the worker's session went away and no account has room to restart it",
+  openerArm:
+    "the merge queue removed the PR; this repo's opener decides auto-merge. Flow leaves it unarmed; arm it the way your repo says.",
 } as const;
 
 /** The phases where the worker writes code before a clean review. */
@@ -461,6 +463,9 @@ function reviewing(step: Step, run: FlowRun, facts: DrainFacts, cfg: DrainStepCo
  */
 function rearmIfReviewed(step: Step, facts: DrainFacts): Step {
   const pr = step.drain.pr;
+  // Only a PR flow disarmed (`disarmedForReview`) is re-armed here, so an
+  // opener's PR it never armed never is (DOR-5203); the runner asks the guard
+  // with {@link mayRestoreArm} all the same.
   if (pr === null || !pr.disarmedForReview || !reviewedIsHead(step.drain, facts)) return step;
   if (facts.pr?.armed) return step;
   // A land.preArm check already refused this commit; only a new one is asked.
@@ -469,6 +474,20 @@ function rearmIfReviewed(step: Step, facts: DrainFacts): Step {
     drain: step.drain,
     actions: [...step.actions, { kind: 'arm', pr: ref(pr), sha: step.drain.reviewedSha }],
   };
+}
+
+/**
+ * Whether the drain's arm of this PR is a restore the arm guard may let through
+ * on a repo whose own opener owns auto-merge (DOR-5203): a PR flow opened, one
+ * the opener armed, or one flow itself took off (`disarmedForReview`). A PR
+ * with no record of who opened it is not: the runner asks as `refuse`, and the
+ * guard refuses it only where the default branch sets `land.openCommand`.
+ *
+ * @param pr - The run's PR record.
+ * @returns Whether to ask the guard with `openerArm: 'allow'`.
+ */
+export function mayRestoreArm(pr: NonNullable<DrainState['pr']>): boolean {
+  return pr.openedBy === 'flow' || pr.openerArmed === true || pr.disarmedForReview;
 }
 
 /**
@@ -526,6 +545,15 @@ function watching(step: Step, run: FlowRun, facts: DrainFacts, cfg: DrainStepCon
     return send({ ...step, drain: toPhase(drain, 'fixing-ci') }, 'ci-red', redCtx);
   }
   if (!pr.armed && !pr.queued && facts.ejection !== null) {
+    // An innocent ejection of a PR whose arm the opener owns, and never turned
+    // on: a person decides whether it goes back in the queue.
+    if (
+      facts.ejection === 'innocent' &&
+      drain.pr.openedBy === 'land.openCommand' &&
+      !mayRestoreArm(drain.pr)
+    ) {
+      return park(step, PARK_REASONS.openerArm);
+    }
     if (
       facts.ejection === 'innocent' &&
       drain.rearmedFor !== pr.headSha &&

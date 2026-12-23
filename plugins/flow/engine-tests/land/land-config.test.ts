@@ -29,6 +29,7 @@ describe('land config', () => {
   it("defaults to no checks, the built-in security paths only, no reviewer, and pr-gates as Security's check", () => {
     expect(FlowConfigSchema.parse({}).land).toEqual({
       preArm: [],
+      openCommand: null,
       securityPaths: {
         globs: [],
         pattern: null,
@@ -72,6 +73,22 @@ describe('land config', () => {
     expect(LandSchema.parse({ securityCheck: ' security-signoff ' }).securityCheck).toBe(
       'security-signoff'
     );
+  });
+
+  // DOR-5203: Zod and the JSON Schema agree on land.openCommand.
+  it.each([
+    [['scripts/open-pr.sh', '--title', '{title}', '--body-file', '{bodyFile}'], true],
+    [['bin/open-pr', '--base={base}', '{head}'], true],
+    [['open-pr'], false],
+    [['./scripts/open-pr.sh'], false],
+    [[], false],
+    [['scripts/open-pr.sh', '{body}'], false],
+    [['bash scripts/open-pr.sh'], false],
+    [['/usr/bin/gh'], false],
+    [['../open-pr.sh'], false],
+    [['{title}'], false],
+  ])('openCommand %j: both say %s', (openCommand, ok) => {
+    expect(verdicts({ openCommand })).toEqual({ zod: ok, json: ok });
   });
 
   it('accepts both entry forms and fills the timeout', () => {

@@ -1135,6 +1135,48 @@ export const PreArmWorkflowSchema = z
 /** One check flow runs before it arms, when the PR touches its paths. */
 export const PreArmEntrySchema = z.union([PreArmRunSchema, PreArmWorkflowSchema]);
 
+/** The placeholders a `land.openCommand` argument may hold, each as `{name}`. */
+export const OPEN_COMMAND_PLACEHOLDERS = ['title', 'bodyFile', 'base', 'head'] as const;
+
+/**
+ * The program `land.openCommand` runs: a path from the repository root with at
+ * least one folder (`scripts/open-pr.sh`), never a bare command name, so flow
+ * can check the file against the default branch before it runs it. Letters,
+ * digits and `. _ + - /` only, so no shell syntax and no placeholder; no
+ * leading `-` or `/`, no `.` or `..` segment, no empty segment and no trailing `/`.
+ */
+export const OPEN_COMMAND_PROGRAM_PATTERN =
+  /^(?=[^/]*\/)(?!-)(?!\/)(?!.*\/\/)(?!.*\/$)(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._+/-]+$/;
+
+/**
+ * One argument of `land.openCommand`: any one line of text, where a brace is
+ * only ever part of a known placeholder, so a misspelt one is refused rather
+ * than passed on literally.
+ */
+export const OPEN_COMMAND_ARG_PATTERN = new RegExp(
+  `^(?:[^{}\\x00-\\x1f\\x7f]|\\{(?:${OPEN_COMMAND_PLACEHOLDERS.join('|')})\\})*$`
+);
+
+/**
+ * `land.openCommand` (DOR-5203): the repository's own PR opener, as an argv
+ * template run with no shell in the worktree.
+ */
+export const OpenCommandSchema = z
+  .tuple([
+    z.string().max(200).regex(OPEN_COMMAND_PROGRAM_PATTERN, {
+      message:
+        'must start with a path from the repository root, like scripts/open-pr.sh, not a bare command name. Use letters, digits and . _ + - /, with no leading - or / and no . or .. segment',
+    }),
+  ])
+  .rest(
+    z
+      .string()
+      .max(1000)
+      .regex(OPEN_COMMAND_ARG_PATTERN, {
+        message: `each argument is one line, with braces only in a placeholder: ${OPEN_COMMAND_PLACEHOLDERS.map((p) => `{${p}}`).join(' ')}`,
+      })
+  );
+
 /** Which PRs VERIFY's adversarial review covers (`review.adversarialOn`). */
 export const ADVERSARIAL_ON_VALUES = ['deep-or-security', 'every-pr'] as const;
 
@@ -1178,17 +1220,27 @@ export const SecurityPathsSchema = z
   .prefault({});
 
 /**
- * Landing (DOR-3262): what flow checks before it arms auto-merge, and whom it
- * names on a PR it opens. The checks (`preArm`, `securityPaths` but its
- * `reviewer`) are read only from the committed config on the default branch on `origin`, never
+ * Landing (DOR-3262): what flow checks before it arms auto-merge, how it opens
+ * a PR, and whom it names on one. The checks (`preArm`, `securityPaths` but its
+ * `reviewer`) and `openCommand` are read only from the committed config on the default branch on `origin`, never
  * from the PR's branch or `config.local.json`, so a PR cannot change the checks
- * it is held to. The two reviewer handles are read from this machine's
+ * it is held to or the command that opens it. The two reviewer handles are read from this machine's
  * settings, where handles belong.
  */
 export const LandSchema = z
   .object({
     /** Checks to run before arming, each when the PR touches its paths. */
     preArm: z.array(PreArmEntrySchema).default([]),
+    /**
+     * The repository's own PR opener (DOR-5203), as an argv template such as
+     * `["scripts/open-pr.sh", "--title", "{title}", "--body-file", "{bodyFile}"]`.
+     * When set, `flow pr` runs it with no shell in the worktree instead of
+     * `gh pr create`, skips its own open-PR cap and never arms the PR: the
+     * opener owns labels, its cap and auto-merge. The arm guard then refuses
+     * every arm but a person's approval and the drain restoring an arm the
+     * opener turned on (`openerArm: 'allow'`). `null`: flow opens the PR itself.
+     */
+    openCommand: OpenCommandSchema.nullable().default(null),
     /** The repository's security paths: who a new PR is routed to, and VERIFY's review. */
     securityPaths: SecurityPathsSchema,
     /**

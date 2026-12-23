@@ -273,6 +273,19 @@ describe('flow sweep', () => {
     expect(armed).toEqual([]);
   });
 
+  // DOR-5203: the sweep never asks the guard to allow an arm the repo's own
+  // opener owns, so on such a repo every cleared PR comes back refused.
+  it('asks the guard as a sweep, which never arms a PR the repo’s opener owns', async () => {
+    const { forge, armed } = forgeFor([open(6)], {
+      6: { files: ['src/a.ts'], labelledAt: allLabels },
+    });
+    const guard = recordingGuard(() => refusal('opener-owns-arm'));
+    const r = await flow(['sweep', '--arm'], forge, { guard });
+    expect(guard.requests[0].openerArm ?? 'refuse').toBe('refuse');
+    expect(r.json.results).toMatchObject([{ outcome: 'refused', reason: 'opener-owns-arm' }]);
+    expect(armed).toEqual([]);
+  });
+
   it('a light PR needs no QA label; a standard one does', async () => {
     const { forge, armed } = forgeFor([open(7), open(8)], {
       7: { files: ['package-lock.json'] },

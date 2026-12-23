@@ -92,6 +92,17 @@ export interface DrainPullRequest {
    * commit is asked about afresh. Absent or `null`: none.
    */
   armRefusedAt?: string | null;
+  /**
+   * Who opened it (DOR-5203): `flow` (`gh pr create`) or `land.openCommand`
+   * (the repository's own opener). Absent: not known (a PR found, not opened).
+   */
+  openedBy?: 'flow' | 'land.openCommand';
+  /**
+   * For a PR the opener opened: whether auto-merge was on when flow read it
+   * just after. The drain restores only an arm the opener turned on, or one
+   * flow itself took off; it never arms one the opener left off.
+   */
+  openerArmed?: boolean;
 }
 
 /** One move of a run between accounts. */
@@ -342,6 +353,8 @@ const DrainStateV1Schema = z.looseObject({
       url: z.string(),
       armed: z.boolean(),
       disarmedForReview: z.boolean(),
+      openedBy: vocabulary<'flow' | 'land.openCommand'>().optional(),
+      openerArmed: z.boolean().optional(),
     })
     .nullable(),
   rearmedFor: nullableString,

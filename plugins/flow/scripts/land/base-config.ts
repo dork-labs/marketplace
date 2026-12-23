@@ -5,7 +5,8 @@
  * `land.preArm` is still held to the default branch's entries; its own take
  * effect only once it has merged.
  *
- * The branch is fetched first, so the read is the remote's, not a stale local ref.
+ * The branch is fetched first (once more if that fails), so the read is the
+ * remote's, not a stale local ref.
  * The commit it read is returned, so a refusal can name it.
  *
  * @module @dorkos/flow/land/base-config
@@ -61,13 +62,11 @@ export async function readBaseLand(
       stderr: error instanceof Error ? error.message : String(error),
     }));
   const ref = `refs/remotes/origin/${base}`;
-  const fetched = await git([
-    'fetch',
-    '--quiet',
-    '--no-tags',
-    'origin',
-    `+refs/heads/${base}:${ref}`,
-  ]);
+  const fetch = () =>
+    git(['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`]);
+  // Once more on a failure: a fetch is the one step a network blip breaks.
+  let fetched = await fetch();
+  if (fetched.code !== 0) fetched = await fetch();
   if (fetched.code !== 0) {
     return {
       ok: false,
@@ -113,9 +112,14 @@ export async function readBaseLand(
   const parsed = LandSchema.safeParse(block ?? {});
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
+    // A key this flow does not know is most often a newer flow's setting.
+    const newer =
+      issue?.code === 'unrecognized_keys'
+        ? '; the config may be newer than this flow. Update flow.'
+        : '';
     return {
       ok: false,
-      detail: `land in ${COMMITTED_CONFIG_PATH} on ${base} (${baseSha.slice(0, 7)}) is invalid: ${issue ? `${['land', ...issue.path].join('.')}: ${issue.message}` : 'unknown error'}`,
+      detail: `land in ${COMMITTED_CONFIG_PATH} on ${base} (${baseSha.slice(0, 7)}) is invalid: ${issue ? `${['land', ...issue.path].join('.')}: ${issue.message}` : 'unknown error'}${newer}`,
     };
   }
   return { ok: true, land: parsed.data, baseSha, committed: true };
