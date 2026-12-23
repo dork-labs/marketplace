@@ -398,8 +398,12 @@ Before every arm (`flow pr --arm`, `flow sweep`, `flow review --approve` with
    up to the repository: in DorkOS, `pr-gates` passes on the cloud Security
    lens's verdict or Security's signed review at the head;
 6. a release freeze is on (`flow freeze on`);
-7. it comes from a fork;
-8. it changes a dependency file (any built-in security path but flow's config)
+7. it changes a workflow file or a local action (`.github/workflows/**`,
+   `.github/actions/**`, Security's own workflow included), which refuses
+   `workflow-changed`, or the forge can't give its whole file list, which
+   refuses `files-unreadable`. A person arms such a PR after Security reads it;
+8. it comes from a fork;
+9. it changes a dependency file (any built-in security path but flow's config)
    while another such PR into the default branch
    is in the merge queue or armed, or flow cannot read the queue to tell. A
    queued or armed PR with more than 100 changed files counts as one, and two

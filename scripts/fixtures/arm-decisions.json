@@ -593,8 +593,43 @@
       "name": "file list unreadable, check green",
       "mutation": "(.files = null)",
       "gate": "ARM",
+      "guard": "REFUSE files-unreadable",
+      "why": "Without the whole file list flow cannot rule out a workflow change, so a person arms it."
+    },
+    {
+      "name": "changes Security's workflow file, check green",
+      "mutation": "(.files += [\".github/workflows/pr-gates.yml\"])",
+      "gate": "ARM",
+      "guard": "REFUSE workflow-changed",
+      "why": "A PR that changes the workflow behind Security's check is armed by a person, not by flow."
+    },
+    {
+      "name": "changes another workflow file, check green",
+      "mutation": "(.files = [\".github/workflows/ci.yml\"])",
+      "gate": "ARM",
+      "guard": "REFUSE workflow-changed",
+      "why": "Any workflow file counts, not only the one land.securityWorkflow names."
+    },
+    {
+      "name": "changes a local action, check green",
+      "mutation": "(.files = [\".github/actions/setup/action.yml\"])",
+      "gate": "ARM",
+      "guard": "REFUSE workflow-changed",
+      "why": "A local action runs inside workflows, so it counts as a workflow change."
+    },
+    {
+      "name": "a workflow file renamed away, check green",
+      "mutation": "(.files = [\"docs/old-ci.yml\", \".github/workflows/old-ci.yml\"])",
+      "gate": "ARM",
+      "guard": "REFUSE workflow-changed",
+      "why": "A rename lists both names, so moving a workflow out still counts."
+    },
+    {
+      "name": "a file only named like a workflow, check green",
+      "mutation": "(.files = [\"docs/github/workflows/ci.yml\"])",
+      "gate": "ARM",
       "guard": "ARM",
-      "why": "The file list no longer decides an arm."
+      "why": "Only the repository's own .github folder holds workflows."
     },
     {
       "name": "hold outranks a green check",
