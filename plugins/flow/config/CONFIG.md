@@ -316,7 +316,7 @@ by itself when one runs out, is not here: that is `handoff` in the machine's
 
 `land` says what flow checks before it arms auto-merge on a pull request, and
 whom it names on a PR it opens. Flow reads the checks (`preArm`,
-`securityCheck` and `securityPaths`) **only from the committed `config.json` on the repository's
+`securityCheck`, `securityWorkflow` and `securityPaths`) **only from the committed `config.json` on the repository's
 default branch**, as GitHub names it, fetched fresh from `origin`; never from the
 PR's branch, your working tree or `config.local.json`. A PR that changes them is
 still held to the default branch's version; its own takes effect once it
@@ -331,6 +331,7 @@ machine's settings (`config.local.json` over `config.json`).
     { "paths": ["apps/**"], "wait": "workflow", "workflow": "browser-shards.yml", "timeout": 45 }
   ],
   "securityCheck": "pr-gates",
+  "securityWorkflow": ".github/workflows/pr-gates.yml",
   "securityPaths": {
     "globs": ["apps/server/src/routes/**", ".github/**"],
     "pattern": null
@@ -352,6 +353,7 @@ and in `config.local.json`:
 | `preArm[].wait`, `.workflow` | `"workflow"`, a workflow file name | Dispatches `gh workflow run <workflow> --ref <pr-branch> -f sha=<reviewed commit> -f nonce=<random>` and waits for that one run. The workflow must take `sha` and `nonce` inputs, put the nonce in its `run-name`, and fail unless it checked out `sha`. |
 | `preArm[].timeout` | minutes 1–360, `30` | How long the check may take before flow refuses. |
 | `securityCheck` | check name, `pr-gates` | The check run that carries Security's sign-off. Flow arms a PR only when the newest check run with exactly this name on the PR's current head finished with `success`. Check runs only, never commit statuses. A green run on an older head does not count, so after a push the check must pass again. Flow only reads it, and never re-runs or sets it. `docs/security-label.mdx` has the details. |
+| `securityWorkflow` | workflow file path, `.github/workflows/pr-gates.yml` | The workflow that reports `securityCheck`, as a path from the repository root: `.github/workflows/<file>.yml` or `.yaml`, no folders below it. Only a job of a GitHub Actions run of exactly this file counts, so a check an app reports can't be named here. The same check name from another workflow, or from another app, never counts. A path, not a workflow id or display name. Why to require it with a ruleset: `docs/security-label.mdx`, "What it proves". |
 | `securityPaths.globs`, `.pattern` | globs, `[]`; a regular expression, `null` | This repo's security paths, matched as written and also in any case like the built-ins (the pattern with the `i` and `u` flags, or just `i`; write it in plain ASCII). Package manifests, lockfiles and `.agents/flow/config.json` always count, in any case, and `.github/workflows/**` and `.github/actions/**` do too while any `wait: workflow` entry exists. They decide whom a new PR names (`securityPaths.reviewer`) and what VERIFY's adversarial review covers. They no longer decide an arm. |
 | `securityPaths.label` | label | Deprecated since 0.107.0, ignored. Flow reads no label for Security's sign-off. |
 | `securityPaths.labelOn` | `"every-pr"` or `"security-paths"` | Deprecated since 0.107.0, ignored. |
@@ -375,14 +377,18 @@ Before every arm (`flow pr --arm`, `flow sweep`, `flow review --approve` with
    sets it. With no queue, the repository and its rulesets must allow squash,
    and flow arms with `--squash`. Settings it can't read refuse;
 5. Security's check (`securityCheck`, default `pr-gates`) is not green on the
-   PR's current head: the newest check run with exactly that name on the head
-   commit must have finished with `success`. Never reported, or flow could not
-   read it, refuses `security-check-missing`; still running refuses
+   PR's current head from its workflow (`securityWorkflow`, default
+   `.github/workflows/pr-gates.yml`): the newest check run with exactly that
+   name, from a run of exactly that workflow file, on the head commit must have
+   finished with `success`. Never reported, or flow could not read it, refuses
+   `security-check-missing`; reported only from other workflows or apps refuses
+   `security-check-workflow-missing`; still running refuses
    `security-check-pending`; any other finish (failure, skipped, neutral,
    cancelled) refuses `security-check-failed`; a run read on a commit other than
-   the head refuses `security-check-stale`; a name reported by more than one
-   source (a second workflow file, or another app) refuses
-   `security-check-ambiguous`, green or not, and only a person clears that. A
+   the head refuses `security-check-stale`. Because only the configured
+   workflow's runs count, a second source of the same name no longer makes the
+   read ambiguous; `security-check-ambiguous` is left for a forge that cannot
+   tie a check to a workflow, and only a person clears that. A
    green run on an older head does not count. A red one is never sent to a
    worker as a CI failure. This holds for every PR and every arm, a person's
    `flow review --approve` included. These refusals clear on their own once

@@ -4,6 +4,14 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.109.0
+
+**Reinstall Flow to receive this change.**
+
+- Hardening: Flow counts Security's check only from one workflow file, `land.securityWorkflow` (`.github/workflows/pr-gates.yml` by default). It has to be one of that workflow run's own jobs on the head. A check of the same name from any other workflow, or from another app, never counts. When that workflow hasn't reported the check on a pull request's head, Flow doesn't arm it (`security-check-workflow-missing`), and asks again on its next pass.
+- Because only that workflow counts, a second source of the same name no longer refuses as `security-check-ambiguous` on GitHub.
+- If your Security check comes from another workflow file, set `land.securityWorkflow` in the committed config on your default branch, or every arm refuses.
+
 ## 0.108.1
 
 **Reinstall Flow to receive this change.**

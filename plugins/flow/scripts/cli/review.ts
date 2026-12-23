@@ -99,6 +99,7 @@ const DRAIN_CLEARS: readonly string[] = [
   'security-check-pending',
   'security-check-failed',
   'security-check-stale',
+  'security-check-workflow-missing',
 ];
 
 /** `--wait [minutes]`: how long the reviewer agent waits for checks to finish (0 without it). */

@@ -12,6 +12,7 @@ const arm: ArmPolicy = {
   securityGlobs: [],
   securityPattern: null,
   securityCheck: 'pr-gates',
+  securityWorkflow: '.github/workflows/pr-gates.yml',
 };
 
 const policy: RoutePolicy = {
@@ -39,7 +40,12 @@ function armFacts(files: string[], check = 'success'): Record<string, unknown> {
     files,
     reviewedSha: SHA,
     freeze: null,
-    securityCheck: { name: 'pr-gates', headSha: SHA, state: check },
+    securityCheck: {
+      name: 'pr-gates',
+      headSha: SHA,
+      workflow: '.github/workflows/pr-gates.yml',
+      state: check,
+    },
   };
 }
 

@@ -690,10 +690,17 @@ export interface CheckRunsAt {
  * @param out - The lines.
  * @param sha - The commit asked about.
  * @param name - The check's name, exact.
+ * @param keep - When given, only runs whose suite (its id, or minus the run's
+ *   id when the run named none) and app it accepts count, for state and suites.
  * @returns The newest run's state (`missing` when none matched) and the suites.
  * @throws {ForgeError} On a line that is not such an object.
  */
-export function parseCheckRunAt(out: string, sha: string, name: string): CheckRunsAt {
+export function parseCheckRunAt(
+  out: string,
+  sha: string,
+  name: string,
+  keep?: (suite: number, app: string, id: number) => boolean
+): CheckRunsAt {
   let newest: { id: number; status: string; conclusion: string } | null = null;
   const suites = new Map<number, string>();
   for (const line of out.split('\n')) {
@@ -705,8 +712,12 @@ export function parseCheckRunAt(out: string, sha: string, name: string): CheckRu
     if (run.name !== name || (str(run.head_sha) ?? '').toLowerCase() !== sha.toLowerCase()) {
       continue;
     }
-    // A run with no suite id counts as a suite of its own: unknown never merges sources.
-    suites.set(typeof run.suite === 'number' ? run.suite : -run.id, str(run.app) ?? '');
+    // A run with no suite id counts as a suite of its own: unknown never merges
+    // sources, and a negative id never matches a workflow run's suite.
+    const suite = typeof run.suite === 'number' ? run.suite : -run.id;
+    const app = str(run.app) ?? '';
+    if (keep !== undefined && !keep(suite, app, run.id)) continue;
+    suites.set(suite, app);
     if (newest === null || run.id > newest.id) {
       newest = {
         id: run.id,
@@ -748,6 +759,47 @@ export function parseWorkflowSuites(out: string): Map<number, string> {
     }
   }
   return paths;
+}
+
+/**
+ * The ids of a commit's workflow runs made by exactly one workflow file (one
+ * `{id, check_suite_id, path}` JSON object per line).
+ *
+ * @param out - The lines.
+ * @param workflow - The workflow file's path, exact.
+ * @returns The run ids.
+ * @throws {ForgeError} On a line that is not such an object.
+ */
+export function parseWorkflowRunIds(out: string, workflow: string): number[] {
+  const ids: number[] = [];
+  for (const line of out.split('\n')) {
+    if (line.trim() === '') continue;
+    const run = record(safeJson(line));
+    if (run === undefined) throw new ForgeError('gh returned a workflow run flow cannot read');
+    if (typeof run.id === 'number' && str(run.path) === workflow) ids.push(run.id);
+  }
+  return ids;
+}
+
+/**
+ * The job ids of one workflow run, every attempt (one `{id}` JSON object per
+ * line). An Actions job's id is the id of the check run it reports.
+ *
+ * @param out - The lines.
+ * @returns The job ids.
+ * @throws {ForgeError} On a line that is not such an object.
+ */
+export function parseJobIds(out: string): Set<number> {
+  const ids = new Set<number>();
+  for (const line of out.split('\n')) {
+    if (line.trim() === '') continue;
+    const job = record(safeJson(line));
+    if (job === undefined || typeof job.id !== 'number') {
+      throw new ForgeError('gh returned a workflow job flow cannot read');
+    }
+    ids.add(job.id);
+  }
+  return ids;
 }
 
 /**
@@ -1494,7 +1546,7 @@ export function createGithubForge(options: GithubForgeOptions): Forge {
       return Date.parse(seen) > Date.parse(pushed) ? seen : pushed;
     },
 
-    async checkRunAt(sha, checkName) {
+    async checkRunAt(sha, checkName, workflow) {
       if (!isFullSha(sha)) throw new ForgeError(`not a full commit: ${sha}`);
       const out = await gh(
         [
@@ -1508,20 +1560,52 @@ export function createGithubForge(options: GithubForgeOptions): Forge {
         `reading "${checkName}" on ${target.repo} ${sha.slice(0, 7)}`
       );
       const read = parseCheckRunAt(out, sha, checkName);
-      if (read.suites.size <= 1) return read.state;
-      // More than one suite: re-runs of one workflow, or a second source.
+      if (read.state === 'missing') return 'missing';
+      if (workflow === undefined && read.suites.size <= 1) return read.state;
+      // Which workflow file made each suite: re-runs of one workflow, or a second source.
       const runs = await gh(
         [
           'api',
           ...hostArgs,
           '--paginate',
           '--jq',
-          '.workflow_runs[] | {check_suite_id, path}',
+          '.workflow_runs[] | {id, check_suite_id, path}',
           `repos/${target.repo}/actions/runs?head_sha=${sha}&per_page=100`,
         ],
         `reading the workflow runs of ${target.repo} ${sha.slice(0, 7)}`
       );
-      return checkSources(read.suites, parseWorkflowSuites(runs)) > 1 ? 'ambiguous' : read.state;
+      const paths = parseWorkflowSuites(runs);
+      if (workflow !== undefined) {
+        // Hardening: only a job of a run of exactly the configured workflow
+        // file counts. Another workflow, another app, a suite with no known
+        // workflow, or a check run in that suite that is none of its jobs never
+        // does, so a second source cannot make the read green, and it no longer
+        // needs to refuse as ambiguous either.
+        const jobs = new Set<number>();
+        for (const id of parseWorkflowRunIds(runs, workflow)) {
+          const listed = await gh(
+            [
+              'api',
+              ...hostArgs,
+              '--paginate',
+              '--jq',
+              '.jobs[] | {id}',
+              `repos/${target.repo}/actions/runs/${id}/jobs?filter=all&per_page=100`,
+            ],
+            `reading the jobs of workflow run ${id} on ${target.repo}`
+          );
+          for (const job of parseJobIds(listed)) jobs.add(job);
+        }
+        const mine = parseCheckRunAt(
+          out,
+          sha,
+          checkName,
+          (suite, app, id) =>
+            app === 'github-actions' && paths.get(suite) === workflow && jobs.has(id)
+        );
+        return mine.state === 'missing' ? 'workflow-missing' : mine.state;
+      }
+      return checkSources(read.suites, paths) > 1 ? 'ambiguous' : read.state;
     },
 
     async mergeInfo(pr) {

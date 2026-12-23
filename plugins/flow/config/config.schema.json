@@ -1387,6 +1387,12 @@
           "maxLength": 200,
           "pattern": "^[^\\x00-\\x1f\\x7f]+$"
         },
+        "securityWorkflow": {
+          "default": ".github/workflows/pr-gates.yml",
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^\\.github\\/workflows\\/[A-Za-z0-9._-]+\\.ya?ml$"
+        },
         "reviewer": {
           "default": null,
           "anyOf": [

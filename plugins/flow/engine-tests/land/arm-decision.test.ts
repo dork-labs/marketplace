@@ -39,7 +39,12 @@ interface Case {
 
 interface Fixtures {
   green: Record<string, unknown>;
-  guardPolicy: { securityGlobs: string[]; securityPattern: string | null; securityCheck: string };
+  guardPolicy: {
+    securityGlobs: string[];
+    securityPattern: string | null;
+    securityCheck: string;
+    securityWorkflow: string;
+  };
   cases: Case[];
 }
 
@@ -71,6 +76,7 @@ const fixtures = (
           securityGlobs: [],
           securityPattern: null,
           securityCheck: 'pr-gates',
+          securityWorkflow: '.github/workflows/pr-gates.yml',
         },
         cases: [],
       }
@@ -80,6 +86,7 @@ const policy: ArmPolicy = {
   securityGlobs: fixtures.guardPolicy.securityGlobs,
   securityPattern: fixtures.guardPolicy.securityPattern,
   securityCheck: fixtures.guardPolicy.securityCheck,
+  securityWorkflow: fixtures.guardPolicy.securityWorkflow,
 };
 
 /** Whether `file` is a security path under `own` (the routing list; it no longer decides an arm). */
@@ -108,6 +115,7 @@ describe.skipIf(variants === null)('security path spellings (shared with dork-la
     securityGlobs: [],
     securityPattern: null,
     securityCheck: 'pr-gates',
+    securityWorkflow: '.github/workflows/pr-gates.yml',
   };
   it.each(variants?.match ?? [])('%s counts as a security path', (file) => {
     expect(isSecurityPath(file, builtin)).toBe(true);
@@ -425,9 +433,19 @@ describe("the refusals on Security's check", () => {
     requiredChecks: [],
     files: ['src/app.ts'],
     freeze: null,
-    securityCheck: { name: 'pr-gates', headSha: HEAD, state: 'success' },
+    securityCheck: {
+      name: 'pr-gates',
+      headSha: HEAD,
+      workflow: '.github/workflows/pr-gates.yml',
+      state: 'success',
+    },
   };
-  const policy: ArmPolicy = { securityGlobs: [], securityPattern: null, securityCheck: 'pr-gates' };
+  const policy: ArmPolicy = {
+    securityGlobs: [],
+    securityPattern: null,
+    securityCheck: 'pr-gates',
+    securityWorkflow: '.github/workflows/pr-gates.yml',
+  };
   const cases: [string, string, Record<string, unknown>][] = [
     ['not read', 'security-check-missing', { securityCheck: null }],
     [
@@ -450,6 +468,16 @@ describe("the refusals on Security's check", () => {
       'security-check-stale',
       { securityCheck: { ...green.securityCheck, headSha: 'b'.repeat(40) } },
     ],
+    [
+      'green from another workflow only',
+      'security-check-workflow-missing',
+      { securityCheck: { ...green.securityCheck, workflow: '.github/workflows/fake.yml' } },
+    ],
+    [
+      'the configured workflow has not reported it',
+      'security-check-workflow-missing',
+      { securityCheck: { ...green.securityCheck, state: 'workflow-missing' } },
+    ],
   ];
 
   it('arms on the check green at the head, with no label at all', () => {
@@ -464,6 +492,21 @@ describe("the refusals on Security's check", () => {
     expect(detail).not.toMatch(/\blabel\b/i);
     // No how-to: no command, nothing an agent could run.
     expect(detail).not.toMatch(/\bgh\b|--add-label|\brerun\b|\bcurl\b|\bAPI\b/i);
+  });
+
+  it.each([
+    ['names none', undefined],
+    ['names an empty one', ''],
+    ['names a blank one', '  '],
+  ])('refuses when the policy %s, even when the read says no workflow either', (_name, wf) => {
+    const loose = { ...policy, securityWorkflow: wf } as unknown as ArmPolicy;
+    const { workflow: _dropped, ...noWorkflow } = green.securityCheck as Record<string, unknown>;
+    for (const securityCheck of [noWorkflow, { ...noWorkflow, workflow: wf }]) {
+      expect(decideArm({ ...green, securityCheck }, loose)).toMatchObject({
+        verdict: 'REFUSE',
+        reason: 'security-check-workflow-missing',
+      });
+    }
   });
 
   it('keeps a refusal on one line, with no control or direction characters', () => {
