@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type ConfigRoots } from '../scripts/config-files.ts';
 import { loadConfig } from '../scripts/config-load.ts';
 import { ConfigError, EXIT } from '../scripts/errors.ts';
+import { unknownKeysRefusal } from '../scripts/unknown-keys.ts';
 
 let base: string;
 let project: string;
@@ -313,5 +314,33 @@ describe('files and pause', () => {
     });
     const { paused } = loadConfig(roots(), {});
     expect(paused?.pausedAt).toBe('2026-09-26T00:00:00.000Z');
+  });
+});
+
+describe('unknown keys where they guard an arm or an open', () => {
+  // A misspelt stricter setting (pr.maxOpn for pr.maxOpen) would fall back to
+  // a looser default, so the arm and the open refuse on one; nothing else does.
+  it.each(['land.preArn', 'pr.maxOpn', 'gates.review.requireCiGren', 'review.adversarialOnn'])(
+    'refuse on %s',
+    (key) => {
+      expect(unknownKeysRefusal([key])).toBe(
+        `this flow does not know ${key}; update flow, or correct the name if it is misspelt`
+      );
+    }
+  );
+
+  it.each(['dispatch.someFutureKey', 'gates.planApprovl', 'landing', 'reviewers'])(
+    'say nothing about %s',
+    (key) => {
+      expect(unknownKeysRefusal([key])).toBeNull();
+    }
+  );
+
+  it('refuse on the keys a load ignored under a safety block', () => {
+    writeLocal({ gates: { review: { mergeOnAprovl: false } }, dispatch: { x: 1 } });
+    writeCommitted({ tracker: 'linear' });
+    const { ignoredKeys } = loadConfig(roots(), {});
+    expect(unknownKeysRefusal(ignoredKeys)).toContain('gates.review.mergeOnAprovl');
+    expect(unknownKeysRefusal(ignoredKeys)).not.toContain('dispatch.x');
   });
 });

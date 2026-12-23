@@ -623,6 +623,34 @@ describe('the land config the guard obeys', () => {
     expect(!result.ok && result.detail).toMatch(/land\.securityWorkflow/);
   });
 
+  // A misspelt key (preArn for preArm) would otherwise fall back to no checks:
+  // a land key this flow does not know refuses the arm, at any depth.
+  it.each([
+    ['a misspelt key', { preArn: [{ paths: ['src/**'], run: 'npm test' }] }, 'land.preArn'],
+    [
+      'a key inside a preArm entry',
+      { preArm: [{ paths: ['src/**'], run: 'npm test', retries: 2 }] },
+      'land.preArm.0.retries',
+    ],
+    [
+      'a key in securityPaths',
+      { securityPaths: { globz: ['src/**'] } },
+      'land.securityPaths.globz',
+    ],
+  ])('a land key on main this flow does not know (%s) refuses', async (_name, land, key) => {
+    baseLand(land);
+    const result = await guard(fakeForge().forge);
+    expect(result).toMatchObject({ ok: false, reason: 'config-unreadable' });
+    expect(!result.ok && result.detail).toContain(`this flow does not know ${key}; update flow`);
+  });
+
+  it('an invalid land value on main still refuses beside an unknown key', async () => {
+    baseLand({ someFutureKey: true, securityCheck: '  ' });
+    const result = await guard(fakeForge().forge);
+    expect(result).toMatchObject({ ok: false, reason: 'config-unreadable' });
+    expect(!result.ok && result.detail).toMatch(/land\.securityCheck/);
+  });
+
   it('a config on main that is not JSON refuses', async () => {
     git(repo, 'checkout', '-q', 'main');
     commitFile('.agents/flow/config.json', '{ nope');

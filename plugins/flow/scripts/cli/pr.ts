@@ -55,6 +55,7 @@ import type { LandConfig } from '../config-schema.ts';
 import { securityPathsTouched } from '../land/arm-decision.ts';
 import { policyFor, refusalSticksToCommit } from '../land/arm-guard.ts';
 import { readBaseLand } from '../land/base-config.ts';
+import { unknownKeysRefusal } from '../unknown-keys.ts';
 import { openWithCommand } from '../land/open-command.ts';
 import { describeRoute, reviewRoute, type ReviewRoute } from '../land/review-route.ts';
 import { armRefusalFor, withArmRefusal } from '../flow-run.ts';
@@ -322,6 +323,14 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     throw new PreconditionError(
       `no new pull request for ${drainRun.identifier}: flow could not read its settings on ${base}, so it cannot tell how this repository opens pull requests (${baseLand.detail})`
     );
+  }
+  // This machine's settings decide the open-PR cap and the review a PR must
+  // pass; a key there this flow does not know may be a misspelt stricter
+  // setting, so nothing opens until it is known (`unknown-keys.ts`).
+  const { ignoredKeys } = loadConfig(findConfigRoots(ctx.projectDir, ctx.flowRoot), ctx.env);
+  const unknown = unknownKeysRefusal(ignoredKeys);
+  if (unknown !== null) {
+    throw new PreconditionError(`no new pull request for ${drainRun.identifier}: ${unknown}`);
   }
   const openCommand = baseLand.land.openCommand;
 
