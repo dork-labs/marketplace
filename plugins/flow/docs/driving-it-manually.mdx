@@ -258,15 +258,15 @@ flow autonomy                                       # how much flow does on its 
 
 Manual driving and the autonomous loop are not different engines. They are the same skills reached by different triggers, with a different amount of human throttle:
 
-|                   | Manual (this guide)  | Autonomous (Pulse)                         |
+|                   | Manual (this guide)  | Autonomous (DorkOS schedules)              |
 | ----------------- | -------------------- | ------------------------------------------ |
 | **Trigger**       | You type a command   | A scheduled tick claims an item            |
 | **Scope per run** | One stage, then stop | One item carried to its gate               |
 | **Questions**     | Arrive interactively | Posted as a comment, resumed on your reply |
-| **Server**        | Not required         | Required (hosts the watcher and scheduler) |
+| **DorkOS**        | Not required         | Required (DorkOS runs the schedule)        |
 | **Code path**     | The stage skills     | The same stage skills                      |
 
-The terminal drain `/flow auto` sits between the two: autonomous in spirit (it carries items to their gates with no per-stage prompting) but server-free, because you launched it and it runs in your terminal. The continuously running scheduler that does this unattended is the P5 server build.
+The terminal drain `/flow auto` sits between the two: autonomous in spirit (it carries items to their gates with no per-stage prompting) but server-free, because you launched it and it runs in your terminal. `/flow auto` keeps going through a Claude Code hook; elsewhere, and inside DorkOS, use the scheduled drain.
 
 <Callout type="info">
   When `/flow auto` empties the ready queue but shapeable work is sitting behind it (captured or
@@ -281,7 +281,7 @@ The terminal drain `/flow auto` sits between the two: autonomous in spirit (it c
     The stage spine, the projection model, and why one engine spans capture to done.
   </Card>
   <Card title="Turning on autonomy" href="/docs/guides/flow/turning-on-autonomy">
-    Seat the loop on Pulse so it claims and carries work unattended. Needs a running server.
+    Run the loop unattended as a DorkOS schedule. Needs DorkOS running.
   </Card>
   <Card title="The dials" href="/docs/guides/flow/the-dials">
     Every knob: gates, WIP caps, the calibration floor, and the per-loop config.

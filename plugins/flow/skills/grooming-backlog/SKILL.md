@@ -83,8 +83,8 @@ proposal file to the scratchpad. **Triage agents make no tracker writes.** Per i
    scoped work → `task`; programme tracker → `meta` (never ready).
 2. A MoSCoW bucket, by _The MoSCoW buckets_ in
    `<flow-root>/skills/triaging-work/SKILL.md` (a Won't is proposed for closing with a
-   reason). Each of the team's cycles a Should is promoted, kept or dropped to Could. Only a Must is
-   proposed `agent/ready`.
+   reason). Each of the team's cycles a Should is promoted, kept or dropped to Could. Readiness by
+   bucket: same section.
 3. A size, on the tracker's own estimate scale.
 4. `stage/execute` (one component, no new pattern) or `stage/ideate` (multi-layer, new
    pattern, architectural decision). In doubt: complex.
@@ -127,7 +127,7 @@ path, then is reported, never dropped.
 
 ## Guardrails
 
-- **Never remove `agent/from-outside`**, in any phase: only a person or the PM clears it.
+- **Never remove `agent/from-outside`**, in any phase: only a person (or whoever your repo names) clears it.
 - **Evidence before assertion.** Check the artifact, not the citation.
 - **Check the code, not the ticket.** "Shipped" needs a commit or PR and a read
   of the code or test. "Open" needs the same read: an item the code

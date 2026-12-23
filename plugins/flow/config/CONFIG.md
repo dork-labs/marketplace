@@ -453,12 +453,14 @@ paths the PR touches (`flow pr` reports it as `route`; `flow sweep` reads it):
 "review": {
   "designPaths": ["apps/client/**", "apps/site/**", "packages/ui/**", "docs/**"],
   "lightPaths": ["apps/client/src/locales/**"],
-  "qaLabel": "qa-go"
+  "qaLabel": null
 }
 ```
 
 - **Security** is on every route. Nothing takes it off.
-- **QA** is on unless the PR is `light`: every path it touches is a dependency
+- **QA** is on unless the PR is `light`. It holds an arm only when `qaLabel`
+  names the label your QA adds; with no label (the default), the sweep doesn't
+  wait for one. A PR is `light` when every path it touches is a dependency
   manifest or lockfile, docs (`*.md`, `*.mdx`, `docs/`), a test, CI (`.github/`),
   or one of `lightPaths` (copy: string tables, content). Agent prose (`SKILL.md`,
   `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `commands/`, `skills/`, `agents/`,
@@ -479,12 +481,12 @@ paths the PR touches (`flow pr` reports it as `route`; `flow sweep` reads it):
 | --- | --- | --- |
 | `designPaths` | globs, `[]` | The paths that send a PR to the design step. Empty: no design step. |
 | `lightPaths` | globs, `[]` | More copy paths that count as light, on top of the built-ins. |
-| `qaLabel` | label, `qa-go` | The label that says QA passed the PR's current head. Flow only reads it. |
+| `qaLabel` | label or `null`, `null` | The label that says QA passed the PR's current head, for a repo whose QA signs off with one (say `qa-go`). `null`: the sweep never waits for a QA label. Flow only reads it. |
 | `designLabel` | label | Deprecated since 0.107.0, ignored. The design read never holds an arm. |
 
 **The sweep** (`flow sweep`, and every drain pass) arms each open PR that is
 cleared but unarmed: every required check green and, only when its route has a
-QA step (not `light`), `qaLabel` added by a person **after** the PR's current
+QA step (not `light`) and `qaLabel` is set, that label added by a person **after** the PR's current
 head arrived: the PR's last force-push when it left that head, else the first
 check suite a push to the PR's branch made for it. These are server times a
 commit's own dates cannot move; a suite a workflow makes when a label is added

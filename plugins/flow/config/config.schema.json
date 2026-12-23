@@ -926,14 +926,28 @@
           }
         },
         "qaLabel": {
-          "default": "qa-go",
-          "type": "string",
-          "pattern": "^[^/\\s](?:[^/]*[^/\\s])?$"
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[^/\\s](?:[^/]*[^/\\s])?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "designLabel": {
-          "default": "design-ok",
-          "type": "string",
-          "pattern": "^[^/\\s](?:[^/]*[^/\\s])?$"
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[^/\\s](?:[^/]*[^/\\s])?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false

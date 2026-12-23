@@ -30,8 +30,8 @@ An urgent item is always exempt. If flow can't count the open PRs, it treats tha
 
 ## The review route
 
-Every PR gets Security's review. QA runs unless the PR is light: it only touches dependency manifests and lockfiles, docs, copy (`review.lightPaths`), tests or CI. Every arm needs Security's check green on the head, light or not. The design read runs only when the PR touches `review.designPaths`, at PR open and alongside Security. It is a note and never holds an arm. `flow pr` reports the route.
+Every PR gets Security's review, and every arm needs Security's check green on the head. QA runs unless the PR is light: it only touches dependency manifests and lockfiles, docs, copy (`review.lightPaths`), tests or CI. The design read runs only when the PR touches `review.designPaths`, at PR open, as a note that never holds an arm. `flow pr` reports the route.
 
 ## The sweep
 
-`flow sweep` arms every open PR that is cleared but unarmed: required checks green and, when the route has a QA step, `review.qaLabel` added by a person after the current head last arrived (a new push, or a force-push back to an older commit). A label from before a push covers an older commit, so the reviewer reads what changed and adds it back. Flow arms only through the arm guard ([Before flow arms a PR](/docs/guides/flow/landing)), and lists why each other PR isn't armed. It arms only with `drain.armAutoMerge` or `--arm`; otherwise it says what it would.
+`flow sweep` arms every open PR that is cleared but unarmed: required checks green and, when the route has a QA step and `review.qaLabel` names a label (by default none), that label added by a person after the head last arrived (a push, or a force-push back to an older commit). A label from before a push covers an older commit, so the reviewer reads what changed and adds it back. Flow arms only through the arm guard ([Before flow arms a PR](/docs/guides/flow/landing)), and lists why each other PR isn't armed. It arms only with `drain.armAutoMerge` or `--arm`; otherwise it says what it would.

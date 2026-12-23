@@ -2,7 +2,7 @@
 
 > One unified, PM-agnostic workflow system spanning **capture → done**. A single
 > identifiable installable unit: manual stages you drive from the terminal, and
-> an autonomous loop seated on DorkOS Pulse.
+> an autonomous loop that runs as a DorkOS schedule.
 
 This README is **the manual**. [`SPEC.md`](./docs/SPEC.md) is the contract,
 [`CHARTER.md`](./docs/CHARTER.md) the 15 goals flow is audited against,
@@ -10,10 +10,10 @@ This README is **the manual**. [`SPEC.md`](./docs/SPEC.md) is the contract,
 and the [guide series](./docs/) the user-facing reference. See [project hooks](./docs/project-hooks.mdx) for early stops and retrying Decline.
 
 > [!IMPORTANT]
-> **Autonomous mode depends on a running DorkOS server (Pulse). Manual mode does
-> not.** `/flow`, `/flow:<stage>`, and `/flow auto` (terminal draining) run
-> without the server. The autonomous Pulse-seated loop (`${CLAUDE_PLUGIN_ROOT}/skills/flow-drain/`)
-> requires the DorkOS server running to host the chokidar watcher + croner.
+> **Autonomous mode runs on DorkOS schedules, so DorkOS must be running. Manual
+> mode does not need it.** `/flow`, `/flow:<stage>`, and `/flow auto` (terminal
+> draining) run without DorkOS. The scheduled loop is
+> `${CLAUDE_PLUGIN_ROOT}/skills/flow-drain/`.
 
 ## Installing
 
@@ -207,12 +207,11 @@ reference adapter's [`SKILL.md`](./skills/linear-adapter/SKILL.md).
 
 ## Autonomous mode & the server dependency
 
-The autonomous loop is seated on **DorkOS Pulse** via a file-based schedule
-(`${CLAUDE_PLUGIN_ROOT}/skills/flow-drain/SKILL.md`). Pulse already provides a contextless
-code-loop (croner) that dispatches a fresh, isolated, resumable, runtime-agnostic
-agent session per run — so there is no scheduler to build.
+The autonomous loop runs as a **DorkOS schedule**, a file-based one
+(`${CLAUDE_PLUGIN_ROOT}/skills/flow-drain/SKILL.md`). DorkOS starts a fresh, isolated,
+resumable, runtime-agnostic agent session for each run, so there is no scheduler to build.
 
-- **One tick = one issue.** Each croner fire is a fresh run-session
+- **One firing carries one item.** Each firing is a fresh run-session
   (`sessionId = run.id`) that claims and works exactly one issue to its gate, then
   ends — preserving fresh-session-per-issue.
 - **Activation** is install, then approve per project. Flow's five schedules
@@ -238,7 +237,7 @@ agent session per run — so there is no scheduler to build.
   `onExhausted` blocks, asks or abandons it.
 
 A `claude -p`-per-issue **watcher** seat for non-DorkOS repos is designed but not
-built, so `autonomy.seat` accepts only `pulse` today.
+built, so `autonomy.seat` accepts only `pulse` (DorkOS schedules) today.
 
 ## Configuration
 
@@ -250,7 +249,7 @@ plugin folder may be shared with other projects) and leaves the old files alone.
 Zod-generated [`config.schema.json`](./config/config.schema.json) (authored as the
 `@dorkos/flow` `FlowConfigSchema`, bridged via `z.toJSONSchema`). The resolved
 defaults encode the key decisions: `planApproval: false`, `subIssueThreshold: "xl"`,
-`perIssue: "fresh-session"`, `seat: "pulse"`. See [`SPEC.md`](./docs/SPEC.md) →
+`perIssue: "fresh-session"`, `seat: "pulse"` (DorkOS schedules). See [`SPEC.md`](./docs/SPEC.md) →
 _Config schema reference_ for the full contract.
 
 How much flow does on its own, and which accounts a project may use, are not in

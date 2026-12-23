@@ -1286,13 +1286,17 @@ export const ReviewSchema = z
      * light paths skips the QA step. It never skips Security.
      */
     lightPaths: z.array(PathGlobSchema).default([]),
-    /** The label that says QA passed the PR's current head. Flow only reads it. */
-    qaLabel: BareLabelSchema.default('qa-go'),
+    /**
+     * The label that says QA passed the PR's current head, or `null` (the
+     * default): no QA label, so the sweep never waits for one. A repo whose QA
+     * signs off with a label names it here. Flow only reads it.
+     */
+    qaLabel: BareLabelSchema.nullable().default(null),
     /**
      * Deprecated since 0.107.0 and ignored: the design read is a note, never a
      * gate on arming. Still accepted, so an older config keeps loading.
      */
-    designLabel: BareLabelSchema.default('design-ok'),
+    designLabel: BareLabelSchema.nullable().default(null),
   })
   .prefault({});
 

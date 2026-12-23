@@ -52,6 +52,10 @@ rubric names confirms it or lowers it. Until then it counts as a Should: park it
 one question to that role rather than ready it. With no role named, the triager
 confirms it.
 
+**`dispatch.ladder` decides what is readied.** `v1` (the default): only a Must; a
+Should or Could waits for the groom. `v2`: any item that passes the six rules; the work
+order, not the bucket, decides what starts first.
+
 Most items are Should; if more than about one in five is a Must, the bar is too low. In
 doubt, the lower bucket. Urgent is only for something broken now (mainline red, an open
 security hole, data loss, a blocked user with no workaround). **Every triaged item has
@@ -77,9 +81,8 @@ a project**; a review finding below a Must is not an item at all.
    step 4 says (its `nearMatches` handling included), with the type, origin `human`,
    the bucket's priority, a size and the project. A dependency in the description
    becomes a typed blocking relation (dispatch reads relations, never prose). Then
-   route it by its bucket (above): a Must is readied with `flow triage --ready` at the
-   stage Path B step 4 picks. Anything but a Must stays unready; an Ambiguous input
-   is parked.
+   route it by its bucket (above): an item that may be readied gets `flow triage --ready`
+   at the stage Path B step 4 picks; an Ambiguous input is parked.
 4. **A Brief is a floor gate.** Have the proposed decomposition checked (`answeredBy`)
    before creating a project; only on approval create it, the children, and the links.
 5. Provenance comment and report (below).
@@ -99,9 +102,8 @@ a project**; a review finding below a Must is not an item at all.
    | **Needs research**   | feasibility or scope truly uncertain | a linked `research` item; the original stays in the backlog  |
    | **Needs refinement** | too vague to act on                  | `flow triage --park '<question>'`, assign to the human, stop |
 
-4. **Simple vs complex** picks the stage a Must is readied at (no `agent/ready`, no
-   dispatch). A Should or Could stays in the backlog, unreadied, until the groom
-   promotes it.
+4. **Simple vs complex** picks the stage an item is readied at (picking it readies
+   nothing). Whether it is readied: _The MoSCoW buckets_, above.
    - **Simple** (one session, one clear component, no new pattern) → a `task`:
      `--stage execute`.
    - **Complex** (3+ files across layers, a new pattern, an architectural decision,

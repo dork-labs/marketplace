@@ -63,8 +63,8 @@ export interface ClearanceFacts {
 
 /** The review labels the sweep reads. */
 export interface ReviewLabels {
-  /** `review.qaLabel`. */
-  qa: string;
+  /** `review.qaLabel`, or `null` when the repo names no QA label (nothing to wait for). */
+  qa: string | null;
 }
 
 /**
@@ -111,9 +111,9 @@ export function clearance(input: ClearanceFacts, labels: ReviewLabels): Clearanc
   const red = notGreen(input.facts, input.requiredChecks);
   if (red.length > 0)
     return no('checks-not-green', `required checks are not green: ${red.join(', ')}`);
-  if (!input.route.steps.qa) return { cleared: true };
-  const head = input.facts.headRefOid.slice(0, 7);
   const label = labels.qa;
+  if (!input.route.steps.qa || label === null) return { cleared: true };
+  const head = input.facts.headRefOid.slice(0, 7);
   const at = input.labelledAt[label.toLowerCase()] ?? null;
   if (at === null) {
     return no('qa-label-missing', `it has no "${label}" label a person added`);
