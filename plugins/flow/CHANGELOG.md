@@ -4,6 +4,22 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.110.0
+
+**Reinstall Flow to receive this change.**
+
+- Answering in DorkOS on a drain run that stopped without a question (for example, the worker reported it was blocked) now refuses and posts nothing. It used to post your words and say the work goes on, though the drain never picked them up, so the run stayed stopped. Reply on the item in your tracker, from an account other than the one flow posts as. If you and flow share one account, hand the item back with `flow release <id>` so the drain starts it over. The same goes for a run whose only question is from an earlier stop (DOR-3795).
+- The Flow panel no longer offers an answer box or "Fix it" on those runs, since flow would refuse what you sent. Their rows open the project page, which links to the item, and say to reply there. The row for a run that stopped without a question also says to run `flow release <id>` to start it over.
+- When the drain passes over a reply on such a run, its warning now says the same, instead of telling you to answer from DorkOS.
+- If your repo opens pull requests with its own script, name it in `land.openCommand` in the committed `config.json`, for example `["scripts/open-pr.sh", "--title", "{title}", "--body-file", "{bodyFile}"]`. Update flow on every machine first: an older flow opens PRs with `gh pr create`. `flow pr` then opens every PR through that script instead of `gh pr create`, and leaves the open-PR limit and auto-merge to it. Flow runs the script only when it is the same executable file as on your default branch, and stops with the script's output if it fails. `flow sweep` no longer arms that repo's PRs, the drain only turns auto-merge back on where the script had turned it on, and `flow review --approve --by person` with `mergeOnApproval` can still arm one. Unset, nothing changes.
+- Flow no longer waits for a QA label by default. `review.qaLabel` now defaults to none, so the sweep arms a cleared PR on its required checks and Security's check alone. If your QA signs off with a label, or you relied on the old `qa-go` default, set it: `"qaLabel": "qa-go"`. `review.designLabel`, already ignored, defaults to none too. (DOR-5204)
+- Flow no longer arms a PR that changes a workflow file or a local action (`.github/workflows/`, `.github/actions/`), or whose whole file list it can't read. Flow leaves it unarmed; arm it the way your repo says. (DOR-5204)
+- Under `dispatch.ladder: "v2"`, triage, the groom and DONE may ready a Should or Could that passes the six readiness rules: the work order decides what starts first. `v1` keeps the old rule, where only a Must is readied. (DOR-5208)
+- The docs say "DorkOS schedules" where they said Pulse, and leave out server internals. The `autonomy.seat` value stays `pulse`. They also say `/flow auto` keeps going through a Claude Code hook, and that other runtimes use the scheduled drain. (DOR-5208)
+- An agent's question on an item with 99 labels is no longer half-saved. The `agent/needs-input` label made it 100, more than flow can read back from Linear. Flow then stopped with the question and label on the item but not on the run. Now the question is saved on the run too, and flow says why it can't go on: remove some labels from the item (DOR-3809).
+- When flow can't read an item because it has 100 or more labels, the message now says so and tells you to remove some, instead of only saying Linear didn't give all its labels.
+- When `flow drain` skips a run because something went wrong with it, `flow status` now lists it under Drift with the reason, until a pass gets through it. It used to show only as a warning in that pass's output, so a run could be skipped on every pass without anyone noticing. `flow status <id>` shows it too, even for an item with too many labels to read. The Flow panel doesn't show these skips yet.
+
 ## 0.109.1
 
 **Reinstall Flow to receive this change.**
