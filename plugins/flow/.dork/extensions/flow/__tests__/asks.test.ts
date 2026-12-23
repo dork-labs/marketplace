@@ -331,8 +331,13 @@ describe("an agent's question", () => {
   it('reads a park with no question as "An agent needs an answer on <title>", pointing at the item', () => {
     const older = everyAsk()[3];
     expect(older.input.title).toBe('An agent needs an answer on Session loading');
-    expect(older.input.actions).toEqual({ kind: 'word', label: 'Open', href: '/x/flow/p/dorkos' });
+    expect(older.input.actions).toEqual({
+      kind: 'word',
+      label: 'Open project',
+      href: '/x/flow/p/dorkos',
+    });
     expect(older.input.why).toContain("from a tracker account other than flow's");
+    expect(older.input.why).toContain('Or run "flow release DOR-2401" to start over.');
   });
 
   it('keeps the why within 300 even when the agent wrote a long one', () => {
@@ -364,8 +369,14 @@ describe('the other asks', () => {
     expect(ideas.input.actions).toEqual({ kind: 'word', label: 'Sort them' });
     expect(retry.input.title).toBe('Try fixing the failing checks on Faster sidebar?');
     // DOR-3795: no "Fix it" while `flow answer` refuses the go-ahead here.
-    expect(retry.input.actions).toEqual({ kind: 'word', label: 'Open', href: '/x/flow/p/dorkos' });
-    expect(retry.input.why).toContain("reply on the item from a tracker account other than flow's");
+    expect(retry.input.actions).toEqual({
+      kind: 'word',
+      label: 'Open project',
+      href: '/x/flow/p/dorkos',
+    });
+    expect(retry.input.why).toBe(
+      "Checks failed on the last change. To have flow fix them, reply on the item from a tracker account other than flow's."
+    );
   });
 
   it('opens the project page where DorkOS cannot start work, keeping the outcome word', () => {

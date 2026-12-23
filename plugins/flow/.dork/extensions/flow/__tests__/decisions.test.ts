@@ -463,7 +463,7 @@ describe('what is raised', () => {
   // question of its own, so the panel must not offer a box whose answer is
   // refused. These rows point at the tracker instead.
   describe('drain parks flow answer refuses (DOR-3795)', () => {
-    const OPEN = { kind: 'word', label: 'Open', href: '/x/flow/p/dorkos' };
+    const OPEN = { kind: 'word', label: 'Open project', href: '/x/flow/p/dorkos' };
 
     it('offers no answer box for a park with no question, and points at the tracker', async () => {
       const run = { ...questionRun(), question: undefined };
@@ -471,7 +471,9 @@ describe('what is raised', () => {
       await coordinator.sync([plan({ a: run })]);
       expect(inbox?.raised).toHaveLength(1);
       expect(inbox?.raised[0].actions).toEqual(OPEN);
-      expect(inbox?.raised[0].why).toContain("from a tracker account other than flow's");
+      expect(inbox?.raised[0].why).toBe(
+        'It\'s waiting for a reply on the item from a tracker account other than flow\'s. Or run "flow release DOR-2401" to start over.'
+      );
       expect(
         await coordinator.handle(event('question:3f2a00000000:DOR-2401', { text: 'Use CSV.' }))
       ).toMatchObject({ keepOpen: true, message: REPLY_ON_TRACKER_TEXT });
@@ -488,12 +490,20 @@ describe('what is raised', () => {
       const { coordinator, inbox, cli } = setup({ stops: { retry: 'ask' } });
       await coordinator.sync([plan({ a: run })]);
       expect(inbox?.raised[0].actions).toEqual(OPEN);
-      expect(inbox?.raised[0].why).toContain("from a tracker account other than flow's");
+      expect(inbox?.raised[0].why).toBe(
+        "Checks failed on the last change. To have flow fix them, reply on the item from a tracker account other than flow's."
+      );
       expect(await coordinator.handle(event('retry:3f2a00000000:DOR-2410'))).toEqual({
         keepOpen: true,
         message: REPLY_ON_TRACKER_TEXT,
       });
       expect(cli.calls).toEqual([]);
+    });
+
+    it('says on an older row that flow cannot send it from here', () => {
+      expect(REPLY_ON_TRACKER_TEXT).toBe(
+        "Flow can't send this from here. Reply on the item from a tracker account other than flow's."
+      );
     });
 
     it('treats a question from an earlier park as no question', async () => {

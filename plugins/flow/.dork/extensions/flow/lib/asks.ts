@@ -337,10 +337,12 @@ export function questionAsk(project: AskProject, facts: QuestionFacts): Ask {
         key,
         title: named === null ? 'An agent needs an answer' : `An agent needs an answer on ${named}`,
         // With no question on the run, `flow answer` refuses a reply from here
-        // (DOR-3795): the drain resumes only on a reply on the item itself.
-        why: "It stopped to ask you something and won't go ahead until someone replies on the item, from a tracker account other than flow's.",
+        // (DOR-3795): the drain resumes only on a reply on the item itself. On a
+        // shared account there may be no other account, so it names the release.
+        // The row has no item URL (links are in-app paths), so it opens the project.
+        why: `It's waiting for a reply on the item from a tracker account other than flow's. Or run "flow release ${facts.identifier}" to start over.`,
         detail: facts.identifier,
-        actions: openAction(project, 'Open'),
+        actions: openAction(project, 'Open project'),
       }),
       marker: facts.parkedAt ?? 'unknown',
       answerIn: 'flow',
@@ -508,9 +510,9 @@ export function retryAsk(
           : `Try fixing the failing checks on ${named}?`,
       // `flow answer` refuses the go-ahead on this park, which has no question
       // (DOR-3795): a reply on the item is what sends the drain back to fixing.
-      why: "The checks failed after the last change. To have flow fix them, reply on the item from a tracker account other than flow's.",
+      why: "Checks failed on the last change. To have flow fix them, reply on the item from a tracker account other than flow's.",
       detail: facts.identifier,
-      actions: openAction(project, 'Open'),
+      actions: openAction(project, 'Open project'),
     }),
     marker: facts.parkedAt ?? 'unknown',
     answerIn: 'flow',

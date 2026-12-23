@@ -1760,7 +1760,7 @@ describe('review fixes (DOR-2528 FIX-FIRST)', () => {
     expect(result.code).toBe(EXIT.precondition);
     expect(result.json.error).not.toHaveProperty('kind');
     expect(result.stderr).toContain(
-      "nothing was posted. Stop; ask the person to reply on the item from a tracker account other than flow's, or to hand it back with `flow release ACME-12` so it starts over."
+      "nothing was posted. Stop. Ask the person to reply on the item from a tracker account other than flow's, or to hand it back with `flow release ACME-12` so it starts over."
     );
     expect(comments(tracker)).toEqual([]);
   });
@@ -1782,7 +1782,7 @@ describe('review fixes (DOR-2528 FIX-FIRST)', () => {
     expect(result.code).toBe(EXIT.precondition);
     expect(result.json.error).not.toHaveProperty('kind');
     expect(result.stderr).toContain(
-      "nothing was posted. Stop; ask the person to reply on the item from a tracker account other than flow's, or to hand it back with `flow release ACME-12` so it starts over."
+      "nothing was posted. Stop. Ask the person to reply on the item from a tracker account other than flow's, or to hand it back with `flow release ACME-12` so it starts over."
     );
     expect(comments(tracker)).toEqual([]);
     expect(stored().question).toBeUndefined();

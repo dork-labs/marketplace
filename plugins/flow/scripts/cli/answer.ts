@@ -172,7 +172,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     // item back to the queue, and a later pass starts it over.
     if (existing !== undefined && !open) {
       throw new PreconditionError(
-        `${identifier} has no open question on its run, so nothing was posted. Stop; ask the person to reply on the item from a tracker account other than flow's, or to hand it back with \`flow release ${identifier}\` so it starts over.`
+        `${identifier} has no open question on its run, so nothing was posted. Stop. Ask the person to reply on the item from a tracker account other than flow's, or to hand it back with \`flow release ${identifier}\` so it starts over.`
       );
     }
   }
