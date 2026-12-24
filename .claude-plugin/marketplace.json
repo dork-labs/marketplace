@@ -139,6 +139,36 @@
       "category": "dev-tools",
       "tags": ["kubernetes", "eks", "aws", "cost"],
       "keywords": ["eks", "kubernetes", "extended-support", "aws", "upgrade", "cost"]
+    },
+    {
+      "name": "m365-smtp-auth-fix",
+      "source": "./plugins/m365-smtp-auth-fix",
+      "description": "One skill that finds which devices and apps still send through Microsoft 365 SMTP AUTH with a password, and walks the fix for each as Basic auth is turned off",
+      "author": { "name": "144 Studio" },
+      "license": "MIT",
+      "category": "dev-tools",
+      "tags": ["email", "microsoft-365", "smtp", "ops"],
+      "keywords": ["microsoft-365", "exchange-online", "smtp-auth", "basic-auth", "oauth", "scan-to-email"]
+    },
+    {
+      "name": "rds-pg14-extended-support-cost",
+      "source": "./plugins/rds-pg14-extended-support-cost",
+      "description": "One skill that finds PostgreSQL 14 databases on Amazon RDS and Aurora, estimates the Extended Support bill that starts March 1, 2027, and lays out the upgrade path",
+      "author": { "name": "144 Studio" },
+      "license": "MIT",
+      "category": "dev-tools",
+      "tags": ["postgresql", "rds", "aws", "cost"],
+      "keywords": ["postgresql", "rds", "aurora", "extended-support", "upgrade", "cost"]
+    },
+    {
+      "name": "usps-2027-rate-check",
+      "source": "./plugins/usps-2027-rate-check",
+      "description": "One skill that reprices a shipping table for the USPS price change on January 17, 2027, and says what to charge buyers to keep the margin",
+      "author": { "name": "144 Studio" },
+      "license": "MIT",
+      "category": "productivity",
+      "tags": ["shipping", "usps", "ecommerce", "pricing"],
+      "keywords": ["usps", "shipping", "rate-increase", "ground-advantage", "priority-mail", "etsy"]
     }
   ]
 }

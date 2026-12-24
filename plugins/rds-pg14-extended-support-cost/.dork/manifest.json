@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "rds-pg14-extended-support-cost",
+  "version": "0.1.0",
+  "type": "skill-pack",
+  "description": "One skill that finds PostgreSQL 14 databases on Amazon RDS and Aurora, estimates the Extended Support bill that starts March 1, 2027, and lays out the upgrade path",
+  "author": "144 Studio",
+  "license": "MIT",
+  "tags": ["postgresql", "rds", "aurora", "aws", "cost", "ops"],
+  "category": "dev-tools",
+  "categories": ["dev-tools", "productivity"],
+  "icon": "🐘",
+  "layers": ["skills"]
+}

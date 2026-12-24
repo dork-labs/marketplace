@@ -1,0 +1,8 @@
+{
+  "name": "m365-smtp-auth-fix",
+  "version": "0.1.0",
+  "description": "One skill that finds which devices and apps still send through Microsoft 365 SMTP AUTH with a password, and walks the fix for each as Basic auth is turned off",
+  "author": {
+    "name": "144 Studio"
+  }
+}
