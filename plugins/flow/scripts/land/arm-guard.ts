@@ -153,7 +153,7 @@ export interface GuardInput {
   /**
    * When the default branch sets `land.openCommand`, the repository's opener
    * owns auto-merge (DOR-5203): `refuse` (default, `flow sweep`) refuses with
-   * `opener-owns-arm`; `allow` goes on, for a person's approval and the
+   * `opener-owns-arm`; `allow` goes on, for an approval (`--by person`) and the
    * drain restoring an arm the opener turned on.
    */
   openerArm?: 'refuse' | 'allow';

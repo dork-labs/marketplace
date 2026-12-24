@@ -221,6 +221,17 @@ export async function openWithCommand(
 ): Promise<ForgePr> {
   const [program] = input.template;
   if (program === undefined) throw openerError('land.openCommand is empty.');
+  // At the start of an argument, a title like `--draft` could be read as an
+  // option by an opener that parses loosely; inside `--title={title}` it stays
+  // the value.
+  if (
+    input.title.startsWith('-') &&
+    input.template.slice(1).some((arg) => arg.startsWith('{title}'))
+  ) {
+    throw new PreconditionError(
+      `The PR title starts with "-", so the repo's opener (land.openCommand) could read it as an option. Change the title and run "flow pr" again.`
+    );
+  }
   const executable = await checkProgram(runProcess, input, program);
   const dir = mkdtempSync(path.join(os.tmpdir(), 'flow-open-'));
   const bodyFile = path.join(dir, 'body.md');

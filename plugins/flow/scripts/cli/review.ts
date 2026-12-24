@@ -600,8 +600,9 @@ async function review(ctx: VerbContext): Promise<VerbResult> {
           // land.preArm checks are left to the drain (preArm: 'defer'): DorkOS
           // stops this command after a few minutes, long before a browser
           // suite or a dispatched workflow finishes.
-          // Only a person's approval may arm where the repo's own opener owns
-          // auto-merge (DOR-5203); the reviewer agent's ship asks as itself.
+          // Only an approval (`--by person`, whoever runs it) may arm where the
+          // repo's own opener owns auto-merge (DOR-5203); the reviewer agent's
+          // ship asks as itself.
           const guard = await ctx.armGuard({
             forge: target.forge,
             pr: pr.number,
