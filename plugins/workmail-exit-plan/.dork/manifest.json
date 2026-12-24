@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "workmail-exit-plan",
+  "version": "0.1.0",
+  "type": "skill-pack",
+  "description": "One skill that inventories an Amazon WorkMail organization with read-only AWS CLI calls, picks where to move, and writes a dated cutover plan before WorkMail ends on March 31, 2027",
+  "author": "144 Studio",
+  "license": "MIT",
+  "tags": ["email", "workmail", "aws", "migration", "dns", "ops"],
+  "category": "dev-tools",
+  "categories": ["dev-tools", "productivity"],
+  "icon": "📬",
+  "layers": ["skills"]
+}

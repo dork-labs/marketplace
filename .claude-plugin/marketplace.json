@@ -121,6 +121,16 @@
       "keywords": ["lets-encrypt", "acme", "certbot", "tls", "certificates", "renewal"]
     },
     {
+      "name": "workmail-exit-plan",
+      "source": "./plugins/workmail-exit-plan",
+      "description": "One skill that inventories an Amazon WorkMail organization with read-only AWS CLI calls, picks where to move, and writes a dated cutover plan before WorkMail ends on March 31, 2027",
+      "author": { "name": "144 Studio" },
+      "license": "MIT",
+      "category": "dev-tools",
+      "tags": ["email", "workmail", "aws", "migration"],
+      "keywords": ["workmail", "amazon-workmail", "email-migration", "mx", "end-of-support", "aws"]
+    },
+    {
       "name": "eks-version-cliff",
       "source": "./plugins/eks-version-cliff",
       "description": "One skill that finds which Amazon EKS clusters are on extended support, what that costs, and when AWS upgrades them for you",
