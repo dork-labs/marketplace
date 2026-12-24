@@ -220,16 +220,18 @@ config shape, edit the Zod schema and regenerate the JSON Schema artifact.
 The schema describes the file you write, not the config the loader resolves from
 it: any field with a default may be left out, and takes that default. A
 `config.json` written by an older flow therefore stays valid when a newer flow adds
-a field. An unknown key never makes the file invalid either. Flow ignores it at
-any depth and warns with its path, so a misspelled field isn't dropped silently.
-Editors still underline it, because the schema lists every key flow knows. The
-exceptions guard against a misspelled stricter setting falling back to a looser
-default. Flow doesn't arm or open a PR while the top level, `land`, `pr`,
-`gates.review` or `review` holds a key it doesn't know, and `flow intake` reads
-nothing while `intake` does. An unknown key beside `gates.planApproval`,
-`gates.circuitBreaker`, `involvement.calibration.proceedSilentlyWhen`,
-`autonomy`, `drain.permissionMode` or `selfImprovement.selftest.liveBudgetUsd`
-stops the load.
+a field. An unknown key doesn't make the file invalid either, except as below.
+Flow ignores it at any depth and warns with its path, so a misspelled field isn't
+dropped silently. Editors still underline it, because the schema lists every key
+flow knows. The exceptions guard against a misspelled stricter setting falling
+back to a looser default. An unknown key inside `gates.circuitBreaker`,
+`involvement.calibration`, `autonomy` or `selfImprovement.selftest` stops the
+load. Elsewhere, read commands keep working, and the action a block governs
+refuses. Flow doesn't arm or open a PR while one sits at the top level, directly
+in `gates` or `involvement`, or in `land`, `pr`, `gates.review` or `review`. The
+drain doesn't start while one sits directly in `drain`, a self-improve run doesn't
+start while one sits directly in `selfImprovement`, and `flow intake` reads
+nothing while `intake` or `connection.intake` holds one.
 
 `config.local.json` and its `.example` intentionally do not reference
 `config.schema.json`: the `secrets` block lives outside the strict policy schema,
@@ -376,7 +378,7 @@ may add labels, cap open PRs, sign the body or turn on auto-merge.
 `openCommand` names it, so flow uses it too. Update flow on every machine
 before you set it: a flow older than 0.110.0 can't load a config that sets
 `openCommand`, and stops. From this release, flow loads a config holding a land
-key it doesn't know, with a warning, but won't arm or open a PR until it's
+key it doesn't know, with a warning, but won't arm or open a PR until flow is
 updated.
 
 ```jsonc
