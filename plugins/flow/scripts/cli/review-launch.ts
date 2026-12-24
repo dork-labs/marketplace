@@ -66,10 +66,12 @@ export async function reviewLaunch(
   run: FlowRun,
   sha: string
 ): Promise<VerbResult> {
-  const { config, files } = loadConfig(findConfigRoots(ctx.projectDir, ctx.flowRoot), ctx.env, {
-    now: () => ctx.now(),
-  });
-  guardLaunch(ctx, files);
+  const { config, files, ignoredKeys } = loadConfig(
+    findConfigRoots(ctx.projectDir, ctx.flowRoot),
+    ctx.env,
+    { now: () => ctx.now() }
+  );
+  guardLaunch(ctx, files, ignoredKeys);
   const mainCheckout = resolveMainCheckout(ctx.projectDir);
   const dorkHome = resolveDorkHome({ ...ctx.env }, ctx.io.osHome);
   const origin = await ctx.runProcess('git', ['remote', 'get-url', 'origin'], {

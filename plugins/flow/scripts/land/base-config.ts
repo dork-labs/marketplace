@@ -9,13 +9,21 @@
  * remote's, not a stale local ref.
  * The commit it read is returned, so a refusal can name it.
  *
+ * A key in `land` this flow does not know refuses, at any depth, unlike the
+ * rest of the config, which loads with a warning (`unknown-keys.ts`). Dropping
+ * it would be safe for every value this flow knows, but a misspelt key
+ * (`preArn` for `preArm`) would leave its setting at the default, and the
+ * default may be looser than what the repository meant. These settings gate the
+ * arm and the open, so they fail closed.
+ *
  * @module @dorkos/flow/land/base-config
  */
 
-import { LandSchema, type LandConfig } from '../config-schema.ts';
+import { FlowConfigSchema, LandSchema, type LandConfig } from '../config-schema.ts';
 import { CONFIG_FILE, PROJECT_CONFIG_DIR } from '../config-names.ts';
 import type { ProcessRunner } from '../cli/context.ts';
 import { isBranchName, isFullSha } from './validate.ts';
+import { parseDroppingUnknownKeys, unknownKeysRefusal } from '../unknown-keys.ts';
 
 /** How long one git call may take. */
 const GIT_TIMEOUT_MS = 120_000;
@@ -109,18 +117,24 @@ export async function readBaseLand(
       ? (raw as Record<string, unknown>)
       : undefined;
   const block = config?.land;
-  const parsed = LandSchema.safeParse(block ?? {});
+  const where = `${COMMITTED_CONFIG_PATH} on ${base} (${baseSha.slice(0, 7)})`;
+  // Unknown keys are set aside only to tell them apart from invalid values;
+  // either refuses, and an invalid value is named first.
+  const { result: parsed, dropped } = parseDroppingUnknownKeys(LandSchema, block ?? {}, ['land']);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    // A key this flow does not know is most often a newer flow's setting.
-    const newer =
-      issue?.code === 'unrecognized_keys'
-        ? '; the config may be newer than this flow. Update flow.'
-        : '';
     return {
       ok: false,
-      detail: `land in ${COMMITTED_CONFIG_PATH} on ${base} (${baseSha.slice(0, 7)}) is invalid: ${issue ? `${['land', ...issue.path].join('.')}: ${issue.message}` : 'unknown error'}${newer}`,
+      detail: `land in ${where} is invalid: ${issue ? `${['land', ...issue.path].join('.')}: ${issue.message}` : 'unknown error'}`,
     };
   }
+  // A top-level key this flow does not know may be a misspelled block name
+  // (`lnad`), which would leave the whole block at its defaults. `secrets` is
+  // known to the loader, which splits it off before parsing.
+  const topLevel = Object.keys(config ?? {}).filter(
+    (key) => key !== 'secrets' && !Object.hasOwn(FlowConfigSchema.shape, key)
+  );
+  const unknown = unknownKeysRefusal([...topLevel, ...dropped]);
+  if (unknown !== null) return { ok: false, detail: `land in ${where}: ${unknown}` };
   return { ok: true, land: parsed.data, baseSha, committed: true };
 }

@@ -20,7 +20,7 @@
 
 import { findConfigRoots } from '../config-files.ts';
 import { loadConfig } from '../config-load.ts';
-import { UsageError } from '../errors.ts';
+import { PreconditionError, UsageError } from '../errors.ts';
 import { ensureIgnored } from '../git-exclude.ts';
 import {
   isTeamSource,
@@ -39,6 +39,7 @@ import {
   type IntakeSource,
 } from '../intake.ts';
 import { resolveMainCheckout } from '../main-checkout.ts';
+import { unknownIntakeRefusal } from '../unknown-keys.ts';
 import type { VerbContext, VerbResult } from './context.ts';
 
 /** How long one `gh` read may take. */
@@ -209,7 +210,12 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   if (action !== 'read' && action !== 'done') {
     throw new UsageError(`flow intake takes done or nothing, not "${action}"`);
   }
-  const { config } = loadConfig(findConfigRoots(ctx.projectDir, ctx.flowRoot), ctx.env);
+  const { config, ignoredKeys } = loadConfig(
+    findConfigRoots(ctx.projectDir, ctx.flowRoot),
+    ctx.env
+  );
+  const unknown = unknownIntakeRefusal(ignoredKeys);
+  if (unknown !== null) throw new PreconditionError(unknown);
   const main = resolveMainCheckout(ctx.projectDir);
   const sources = resolveIntakeSources(config);
   const githubKeys = new Set(sources.filter((s) => s.kind === 'github').map(sourceKey));

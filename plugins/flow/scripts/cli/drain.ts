@@ -60,6 +60,7 @@ import {
 } from '../drain/runner.ts';
 import { ingestStreamLog } from '../drain/stream-log.ts';
 import { ConfigError, FlowError, PausedError, PreconditionError, UsageError } from '../errors.ts';
+import { unknownDrainRefusal } from '../unknown-keys.ts';
 import { removeWorktree, workspacesDir } from '../drain/worktree.ts';
 import {
   loadAccounts,
@@ -293,7 +294,14 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
       `flow is paused${paused.until ? ` until ${paused.until}` : paused.pausedAt ? ` (since ${paused.pausedAt})` : ''}; /flow:resume lifts it${paused.until ? ' sooner' : ''}, or pass --manual when a person is driving`
     );
   }
-  guardLaunch(ctx, project.loaded.files);
+  // A key directly in `drain` this flow does not know may misspell a limit
+  // (`permisionMode`), which would leave the drain looser than meant.
+  const unknown = unknownDrainRefusal(project.loaded.ignoredKeys);
+  if (unknown !== null) {
+    project.flushWarnings();
+    throw new PreconditionError(unknown);
+  }
+  guardLaunch(ctx, project.loaded.files, project.loaded.ignoredKeys);
   const parallel = parallelOf(ctx, config.drain.parallel);
   const pref = hostPreference(flag(ctx, 'host'), config.drain.host);
   const modeFlag = flag(ctx, 'permission-mode');
@@ -815,7 +823,7 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
       if (pass > 0) {
         // A continuous drain checks again each pass: a revoked or lapsed
         // grant, or settings or adapter code changed since, take effect now.
-        guardLaunch(ctx, project.loaded.files);
+        guardLaunch(ctx, project.loaded.files, project.loaded.ignoredKeys);
         const now = launchPermissionMode(ctx, project.loaded.files, modeFlag ?? configured, {
           quiet: true,
         });

@@ -248,6 +248,28 @@ export interface VerbContext {
 }
 
 /**
+ * Why an arm must refuse on this machine's settings: a key this flow does not
+ * know in a block that guards the arm, or settings that do not load at all.
+ * `null` when neither.
+ */
+async function unknownSettingsRefusal(
+  projectDir: string,
+  flowRoot: string,
+  env: Readonly<Record<string, string | undefined>>
+): Promise<string | null> {
+  const [{ loadConfig }, { findConfigRoots }, { unknownKeysRefusal }] = await Promise.all([
+    import('../config-load.ts'),
+    import('../config-files.ts'),
+    import('../unknown-keys.ts'),
+  ]);
+  try {
+    return unknownKeysRefusal(loadConfig(findConfigRoots(projectDir, flowRoot), env).ignoredKeys);
+  } catch (error) {
+    return `flow could not read its settings here, so it does not arm: ${(error as Error).message}`;
+  }
+}
+
+/**
  * Build a verb's context from its parsed invocation and the injected deps.
  *
  * @param args - The parsed invocation.
@@ -287,6 +309,20 @@ export function createVerbContext(
   // changes the answer.
   const realArmGuard: ArmGuard = async (request) => {
     const { guardArm, reportIgnoredSecurityChecks } = await import('../land/arm-guard.ts');
+    // This machine's settings carry the merge-on-approval gate and the review
+    // policy; a key there this flow does not know may be a misspelt stricter
+    // setting, so the arm refuses until it is known (`unknown-keys.ts`). The
+    // land checks themselves are read from the default branch by the guard.
+    const unknown = await unknownSettingsRefusal(projectDir, flowRoot, deps.env);
+    if (unknown !== null) {
+      return {
+        ok: false,
+        reason: 'config-unreadable',
+        detail: unknown,
+        ranPreArm: false,
+        preArm: [],
+      };
+    }
     const result = await guardArm(
       { ...request, mainCheckout: resolveMainCheckout(request.worktree) },
       { runProcess: deps.runProcess, now: () => deps.now(), sleep: (ms) => io.sleep(ms) }

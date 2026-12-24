@@ -722,12 +722,34 @@ describe('flow pr without land.openCommand', () => {
     expect(stored().pr).toBeNull();
   });
 
-  it('a land setting this flow does not know says to update flow', async () => {
-    setUp({ someNewerSetting: true });
+  it('a land setting this flow does not know opens nothing and says to update flow', async () => {
+    // A misspelt key (preArn for preArm) must not fall back to no checks.
+    setUp({ preArn: [{ paths: ['src/**'], run: 'npm test' }] });
     writeRun(validOnBranch());
     const r = await flowPr(['--no-arm']);
     expect(r.code).toBe(EXIT.precondition);
-    expect(r.stderr).toContain('; the config may be newer than this flow. Update flow.');
+    expect(r.stderr).toContain(
+      "this flow does not know land.preArn, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled."
+    );
+    expect(r.stderr).not.toContain('may be newer than this flow');
+    expect(rawCreates()).toEqual([]);
+    expect(openerRan()).toBe(false);
+  });
+
+  it('an unknown key in a pr or review setting on this machine opens nothing', async () => {
+    // pr.maxOpen is the open-PR cap: a misspelt stricter cap must not fall
+    // back to the looser default.
+    const head = setUp({});
+    writeFileSync(
+      path.join(project.dir, '.agents', 'flow', 'config.local.json'),
+      JSON.stringify({ pr: { maxOpn: 1 } })
+    );
+    writeRun(head);
+    const r = await flowPr(['--no-arm']);
+    expect(r.code).toBe(EXIT.precondition);
+    expect(r.stderr).toContain(
+      "this flow does not know pr.maxOpn, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled."
+    );
     expect(rawCreates()).toEqual([]);
   });
 
