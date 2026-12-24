@@ -191,8 +191,10 @@ export function stopsTheLoad(key: KeyPath): boolean {
  * {@link FAIL_CLOSED_SETTINGS} entry, so a key there may misspell it or its name
  * (`gates.planAproval`, `drain.permisionMode`). `ownership.claimUnassigned`
  * defaults to `true`, so a misspelled `false` would let flow claim unassigned
- * work. `comments` holds `respondWhen` and `ambiguousBias`, which decide which
- * comments the inbox hands over to answer. A newer flow may also add a key, so
+ * work. `comments` decides which comments the inbox hands over to answer. Today
+ * code reads only `ambiguousBias`, whose default `quiet` is already the
+ * stricter value, and `respondWhen` only in skill prose, so its refusal guards
+ * mostly what a later flow wires up. A newer flow may also add a key, so
  * the load only warns, read commands keep working, and only the action the
  * block governs refuses.
  */
@@ -377,7 +379,10 @@ export function unknownClaimRefusal(dropped: readonly KeyPath[]): string | null 
  * @returns One sentence naming the keys, or `null`.
  */
 export function unknownCommentsRefusal(dropped: readonly KeyPath[]): string | null {
-  return refusal([...topLevel(dropped), ...directlyUnder(dropped, 'comments')], 'answer comments');
+  return refusal(
+    [...topLevel(dropped), ...directlyUnder(dropped, 'comments')],
+    'hand over comments to answer'
+  );
 }
 
 /**

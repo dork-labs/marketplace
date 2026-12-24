@@ -175,14 +175,20 @@ describe('flow inbox', () => {
     settings({ comments: { respondWen: 'never' } });
     const r = await runFlow(project, { user: { id: 'agent-1' }, items: [] }, ['inbox', '--json']);
     expect(r.code).toBe(EXIT.precondition);
-    expect(r.stderr).toContain(refusal('comments.respondWen', 'answer comments'));
+    expect(r.stderr).toContain(refusal('comments.respondWen', 'hand over comments to answer'));
   });
 
   it('does not hand over comments on a misspelled top-level block name', async () => {
     settings({ coments: { ambiguousBias: 'quiet' } });
     const r = await runFlow(project, { user: { id: 'agent-1' }, items: [] }, ['inbox', '--json']);
     expect(r.code).toBe(EXIT.precondition);
-    expect(r.stderr).toContain(refusal('coments', 'answer comments'));
+    expect(r.stderr).toContain(refusal('coments', 'hand over comments to answer'));
+  });
+
+  it('still runs beside a // note in comments', async () => {
+    settings({ comments: { '//': 'a note', ambiguousBias: 'quiet' } });
+    const r = await runFlow(project, { user: { id: 'agent-1' }, items: [] }, ['inbox', '--json']);
+    expect(r.code, r.stderr).toBe(0);
   });
 });
 

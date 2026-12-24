@@ -318,15 +318,16 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
   }
 
   const { loaded, stages, adapter, store } = await setupWrite(ctx, ['getItem', 'applyWorkState']);
-  // A misspelled `ownership.claimUnassigned: false` would fall back to `true`
-  // and let flow claim unassigned work, so refuse before any tracker write.
-  const unknown = unknownClaimRefusal(loaded.ignoredKeys);
-  if (unknown !== null) throw new PreconditionError(unknown);
   if (loaded.paused !== null && !ctx.manual) {
     throw new PausedError(
       `flow is paused on this machine (${loaded.paused.file}); run /flow:resume, or pass --manual if a person is driving`
     );
   }
+  // A misspelled `ownership.claimUnassigned: false` would fall back to `true`
+  // and let flow claim unassigned work, so refuse before any tracker write.
+  // After the pause, as in `flow drain`, so a paused machine still exits 7.
+  const unknown = unknownClaimRefusal(loaded.ignoredKeys);
+  if (unknown !== null) throw new PreconditionError(unknown);
   const { config } = loaded;
   if (config.identity.agent === 'auto') requireCapabilities(adapter, ['getCurrentUser']);
   const pid = await workerPid(ctx);
