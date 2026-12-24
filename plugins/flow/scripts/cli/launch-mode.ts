@@ -35,7 +35,7 @@ const ROOT_TIMEOUT_MS = 10_000;
 export function guardLaunch(
   ctx: VerbContext,
   files: LoadedConfig['files'],
-  ignoredKeys: readonly string[]
+  ignoredKeys: LoadedConfig['ignoredKeys']
 ): void {
   const unknown = unknownSessionRefusal(ignoredKeys);
   if (unknown !== null) throw new PreconditionError(unknown);

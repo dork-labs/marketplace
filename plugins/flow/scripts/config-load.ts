@@ -23,7 +23,8 @@
  * must not stop the CLI. One inside a setting that fails closed
  * (`unknown-keys.ts`, `FAIL_CLOSED_SETTINGS`) stops it instead. The dropped keys
  * are returned as `ignoredKeys`, so the commands that arm, open a PR, start the
- * drain, run self-improvement or read intake can refuse on one. Every other
+ * drain, run self-improvement, read intake, claim or hand over comments can
+ * refuse on one. Every other
  * schema failure is a {@link ConfigError} naming each path and value.
  *
  * Unlike `config-files.ts` this module needs `zod` (through the schema), so it
@@ -53,7 +54,13 @@ import {
 import { FlowConfigSchema, type FlowConfig } from './config-schema.ts';
 import { canonicalProjectRoot } from './main-checkout.ts';
 import { ConfigError } from './errors.ts';
-import { at, parseDroppingUnknownKeys, stopsTheLoad } from './unknown-keys.ts';
+import {
+  at,
+  keyName,
+  parseDroppingUnknownKeys,
+  stopsTheLoad,
+  type KeyPath,
+} from './unknown-keys.ts';
 
 /** The tracker credentials, kept out of the policy config. */
 export interface FlowSecrets {
@@ -81,10 +88,12 @@ export interface LoadedConfig {
   /** Plain sentences about settings that load but deserve attention. */
   warnings: string[];
   /**
-   * Every key flow does not know that it dropped, as a dotted path
-   * (`land.preArm.0.retries`). Each also has a warning.
+   * Every key flow does not know that it dropped, as its path
+   * (`['land', 'preArm', 0, 'retries']`), so a key whose own name holds a dot
+   * is not misread (`unknown-keys.ts`). Each also has a warning, which names
+   * it dotted.
    */
-  ignoredKeys: string[];
+  ignoredKeys: KeyPath[];
 }
 
 /** What {@link loadConfig} needs beyond the files and the environment. */
@@ -266,11 +275,13 @@ function deepMerge(
 function parsePolicy(
   policy: Record<string, unknown>,
   warnings: string[]
-): { config: FlowConfig; ignoredKeys: string[] } {
+): { config: FlowConfig; ignoredKeys: KeyPath[] } {
   const { result, dropped } = parseDroppingUnknownKeys(FlowConfigSchema, policy);
   const stops = dropped.filter(stopsTheLoad);
   if (result.success && stops.length === 0) {
-    for (const key of dropped) warnings.push(`flow does not know "${key}" and ignored it`);
+    for (const key of dropped) {
+      warnings.push(`flow does not know "${keyName(key)}" and ignored it`);
+    }
     return { config: result.data, ignoredKeys: dropped };
   }
   const lines = [
@@ -284,7 +295,7 @@ function parsePolicy(
     }),
     ...stops.map(
       (key) =>
-        `  ${key}: flow does not know this setting. If it's a misspelled limit, it would fall back to a looser default. Fix the name, or update flow`
+        `  ${keyName(key)}: flow does not know this setting. If it's a misspelled limit, it would fall back to a looser default. Fix the name, or update flow`
     ),
   ];
   throw new ConfigError(`flow's settings are not valid:\n${lines.join('\n')}`);

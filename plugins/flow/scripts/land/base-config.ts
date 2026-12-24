@@ -131,9 +131,9 @@ export async function readBaseLand(
   // A top-level key this flow does not know may be a misspelled block name
   // (`lnad`), which would leave the whole block at its defaults. `secrets` is
   // known to the loader, which splits it off before parsing.
-  const topLevel = Object.keys(config ?? {}).filter(
-    (key) => key !== 'secrets' && !Object.hasOwn(FlowConfigSchema.shape, key)
-  );
+  const topLevel = Object.keys(config ?? {})
+    .filter((key) => key !== 'secrets' && !Object.hasOwn(FlowConfigSchema.shape, key))
+    .map((key) => [key]);
   const unknown = unknownKeysRefusal([...topLevel, ...dropped]);
   if (unknown !== null) return { ok: false, detail: `land in ${where}: ${unknown}` };
   return { ok: true, land: parsed.data, baseSha, committed: true };

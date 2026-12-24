@@ -203,7 +203,7 @@ describe('unknown keys at any depth', () => {
     expect(config.land).not.toHaveProperty('someFutureKey');
     expect(config.land.securityCheck).toBe('gates');
     expect(warnings).toContain(said('land.someFutureKey'));
-    expect(ignoredKeys).toEqual(['land.someFutureKey']);
+    expect(ignoredKeys).toEqual([['land', 'someFutureKey']]);
   });
 
   it('drop an unknown key in a deeper object, strict or not', () => {
@@ -216,7 +216,7 @@ describe('unknown keys at any depth', () => {
     expect(config.gates.review).not.toHaveProperty('someFutureKey');
     expect(warnings).toContain(said('land.securityPaths.someFutureKey'));
     expect(warnings).toContain(said('gates.review.someFutureKey'));
-    expect([...ignoredKeys].sort()).toEqual([
+    expect(ignoredKeys.map((key) => key.join('.')).sort()).toEqual([
       'gates.review.someFutureKey',
       'land.securityPaths.someFutureKey',
     ]);
@@ -327,7 +327,7 @@ describe('unknown keys where they guard an arm or an open', () => {
   it.each(['land.preArn', 'pr.maxOpn', 'gates.review.requireCiGren', 'review.adversarialOnn'])(
     'refuse on %s',
     (key) => {
-      expect(unknownKeysRefusal([key])).toBe(
+      expect(unknownKeysRefusal([key.split('.')])).toBe(
         `this flow does not know ${key}, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled.`
       );
     }
@@ -339,7 +339,7 @@ describe('unknown keys where they guard an arm or an open', () => {
     'dispatch.landing',
     'order.reviewers',
   ])('say nothing about %s', (key) => {
-    expect(unknownKeysRefusal([key])).toBeNull();
+    expect(unknownKeysRefusal([key.split('.')])).toBeNull();
   });
 
   it('refuse on the keys a load ignored under a safety block', () => {
@@ -457,7 +457,7 @@ describe('an unknown key in a block that holds a setting that fails closed', () 
   });
 
   it('never refuse an arm on a top-level // note', () => {
-    expect(unknownKeysRefusal(['//'])).toBeNull();
+    expect(unknownKeysRefusal([['//']])).toBeNull();
   });
 });
 
