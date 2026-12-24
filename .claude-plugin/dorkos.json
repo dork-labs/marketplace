@@ -84,6 +84,14 @@
       "icon": "🔐",
       "pricing": { "model": "free" }
     },
+    "workmail-exit-plan": {
+      "type": "skill-pack",
+      "displayName": "WorkMail Exit Plan",
+      "categories": ["dev-tools", "productivity"],
+      "layers": ["skills"],
+      "icon": "📬",
+      "pricing": { "model": "free" }
+    },
     "eks-version-cliff": {
       "type": "skill-pack",
       "displayName": "EKS Version Cliff",
