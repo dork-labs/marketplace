@@ -178,6 +178,13 @@ describe('assertLaunchable', () => {
     );
   });
 
+  it('refuses on a misspelled top-level block name', () => {
+    const ctx = { projectDir: repo, flowRoot: plugin } as unknown as VerbContext;
+    expect(() =>
+      guardLaunch(ctx, { origin: 'legacy', committed: null, local: null } as never, ['autonmy'])
+    ).toThrow("this flow does not know autonmy, so it won't start an unattended session.");
+  });
+
   it('does not refuse on an unknown key elsewhere', () => {
     const ctx = { projectDir: repo, flowRoot: plugin } as unknown as VerbContext;
     expect(() =>

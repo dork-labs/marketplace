@@ -153,7 +153,7 @@ export const FAIL_CLOSED_SETTINGS = [
  * @returns `true` when the key may be a misspelled limit.
  */
 export function stopsTheLoad(key: string): boolean {
-  return FAIL_CLOSED_SETTINGS.some((setting) => key.startsWith(`${setting}.`));
+  return !isNote(key) && FAIL_CLOSED_SETTINGS.some((setting) => key.startsWith(`${setting}.`));
 }
 
 /**
@@ -220,14 +220,26 @@ export function unknownSafetyKeys(dropped: readonly string[]): string[] {
   const parents = new Set(directlyUnder(dropped, 'arm'));
   return dropped.filter(
     (key) =>
-      (!key.includes('.') && key !== '//') ||
-      parents.has(key) ||
-      unknownKeysUnder([key], SAFETY_BLOCKS).length > 0
+      !key.includes('.') || parents.has(key) || unknownKeysUnder([key], SAFETY_BLOCKS).length > 0
   );
 }
 
+/**
+ * The dropped top-level keys. A misspelled block name (`autonmy`, `drian`)
+ * drops the whole block, so every action refuses on one.
+ */
+function topLevel(dropped: readonly string[]): string[] {
+  return dropped.filter((key) => !key.includes('.'));
+}
+
+/** Whether a key is a `//` note, at any depth. Notes never refuse anything. */
+function isNote(key: string): boolean {
+  return key === '//' || key.endsWith('.//');
+}
+
 /** The sentence every refusal on an unknown key says. */
-function refusal(keys: readonly string[], doing: string): string | null {
+function refusal(found: readonly string[], doing: string): string | null {
+  const keys = [...new Set(found)].filter((key) => !isNote(key));
   if (keys.length === 0) return null;
   return `this flow does not know ${keys.join(', ')}, so it won't ${doing}. Update flow, or fix the name if it's misspelled.`;
 }
@@ -240,6 +252,12 @@ function refusal(keys: readonly string[], doing: string): string | null {
 export const INTAKE_BLOCKS = ['intake', 'connection.intake'] as const;
 
 /**
+ * The `selfImprovement` sub-blocks that hold limits on what a run files
+ * (`retro.maxItemsPerRun`). An unknown key anywhere under one refuses the run.
+ */
+export const SELF_IMPROVEMENT_LIMITS = ['selfImprovement.retro'] as const;
+
+/**
  * The refusal for `flow intake` when its blocks hold keys this flow does not
  * know, or `null` when they do not.
  *
@@ -247,7 +265,10 @@ export const INTAKE_BLOCKS = ['intake', 'connection.intake'] as const;
  * @returns One sentence naming the keys, or `null`.
  */
 export function unknownIntakeRefusal(dropped: readonly string[]): string | null {
-  return refusal(unknownKeysUnder(dropped, INTAKE_BLOCKS), 'read intake');
+  return refusal(
+    [...topLevel(dropped), ...unknownKeysUnder(dropped, INTAKE_BLOCKS)],
+    'read intake'
+  );
 }
 
 /**
@@ -269,7 +290,7 @@ export function unknownKeysRefusal(dropped: readonly string[]): string | null {
  * @returns One sentence naming the keys, or `null`.
  */
 export function unknownDrainRefusal(dropped: readonly string[]): string | null {
-  return refusal(directlyUnder(dropped, 'drain'), 'start the drain');
+  return refusal([...topLevel(dropped), ...directlyUnder(dropped, 'drain')], 'start the drain');
 }
 
 /**
@@ -280,7 +301,10 @@ export function unknownDrainRefusal(dropped: readonly string[]): string | null {
  * @returns One sentence naming the keys, or `null`.
  */
 export function unknownSessionRefusal(dropped: readonly string[]): string | null {
-  return refusal(directlyUnder(dropped, 'drain'), 'start an unattended session');
+  return refusal(
+    [...topLevel(dropped), ...directlyUnder(dropped, 'drain')],
+    'start an unattended session'
+  );
 }
 
 /**
@@ -292,5 +316,12 @@ export function unknownSessionRefusal(dropped: readonly string[]): string | null
  * @returns One sentence naming the keys, or `null`.
  */
 export function unknownSelfImprovementRefusal(dropped: readonly string[]): string | null {
-  return refusal(directlyUnder(dropped, 'self-improvement'), 'start a self-improve run');
+  return refusal(
+    [
+      ...topLevel(dropped),
+      ...directlyUnder(dropped, 'self-improvement'),
+      ...unknownKeysUnder(dropped, SELF_IMPROVEMENT_LIMITS),
+    ],
+    'start a self-improve run'
+  );
 }

@@ -227,12 +227,13 @@ flow knows. The exceptions guard against a misspelled stricter setting falling
 back to a looser default. An unknown key inside `gates.circuitBreaker`,
 `involvement.calibration`, `autonomy` or `selfImprovement.selftest` stops the
 load. Elsewhere, read commands keep working, and the action a block governs
-refuses. Flow doesn't arm or open a PR while one sits at the top level, directly
-in `gates` or `involvement`, or in `land`, `pr`, `gates.review` or `review`. The
-drain, its reviewer and a hand-off don't start a session while one sits directly in
-`drain`, a self-improve run doesn't
-start while one sits directly in `selfImprovement`, and `flow intake` reads
-nothing while `intake` or `connection.intake` holds one.
+refuses. Flow doesn't arm or open a PR while one sits directly in `gates` or
+`involvement`, or in `land`, `pr`, `gates.review` or `review`. The drain, its
+reviewer and a hand-off don't start a session while one sits directly in `drain`.
+A self-improve run doesn't start while one sits directly in `selfImprovement` or
+in `selfImprovement.retro`, and `flow intake` reads nothing while `intake` or
+`connection.intake` holds one. An unknown key at the top level, such as a
+misspelled block name, refuses all of these. A `//` note never does, at any depth.
 
 `config.local.json` and its `.example` intentionally do not reference
 `config.schema.json`: the `secrets` block lives outside the strict policy schema,

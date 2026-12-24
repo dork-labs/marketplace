@@ -10,6 +10,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { EXIT } from '../../scripts/errors.ts';
 import { liveBudget } from '../../scripts/selftest/live/run.ts';
+import {
+  stopsTheLoad,
+  unknownDrainRefusal,
+  unknownIntakeRefusal,
+  unknownKeysRefusal,
+  unknownSelfImprovementRefusal,
+  unknownSessionRefusal,
+} from '../../scripts/unknown-keys.ts';
 import { ACME_TEAM, makeProject, runFlow, type WriteProject } from './write-harness.ts';
 
 let project: WriteProject;
@@ -52,6 +60,28 @@ describe('the drain', () => {
     expect(r.code).toBe(EXIT.precondition);
     expect(r.stderr).toContain(refusal('drain.permisionMode', 'start the drain'));
   });
+
+  // A misspelled block name drops the whole block, so `autonomy.wipCap` would
+  // fall back to its looser default.
+  it('does not start on a misspelled top-level block name', async () => {
+    settings({ autonmy: { wipCap: { global: 1 } } });
+    const r = await runFlow(project, { team: ACME_TEAM, items: [] }, ['drain', '--json']);
+    expect(r.code).toBe(EXIT.precondition);
+    expect(r.stderr).toContain(refusal('autonmy', 'start the drain'));
+  });
+});
+
+describe('notes', () => {
+  it('a // note inside a block refuses nothing', () => {
+    const dropped = ['gates.//', 'drain.//', 'selfImprovement.retro.//', 'land.//'];
+    expect(unknownKeysRefusal(dropped)).toBeNull();
+    expect(unknownDrainRefusal(dropped)).toBeNull();
+    expect(unknownSessionRefusal(dropped)).toBeNull();
+    expect(unknownSelfImprovementRefusal(dropped)).toBeNull();
+    expect(unknownIntakeRefusal(['intake.0.//'])).toBeNull();
+    expect(stopsTheLoad('autonomy.//')).toBe(false);
+    expect(stopsTheLoad('autonomy.wipcap')).toBe(true);
+  });
 });
 
 describe('self-improvement', () => {
@@ -60,6 +90,22 @@ describe('self-improvement', () => {
     const r = await runFlow(project, { team: ACME_TEAM, items: [] }, ['retro', '--json']);
     expect(r.code).toBe(EXIT.precondition);
     expect(r.stderr).toContain(refusal('selfImprovement.retr', 'start a self-improve run'));
+  });
+
+  it('flow retro does not run on an unknown key inside selfImprovement.retro', async () => {
+    settings({ selfImprovement: { retro: { maxItemPerRun: 0 } } });
+    const r = await runFlow(project, { team: ACME_TEAM, items: [] }, ['retro', '--json']);
+    expect(r.code).toBe(EXIT.precondition);
+    expect(r.stderr).toContain(
+      refusal('selfImprovement.retro.maxItemPerRun', 'start a self-improve run')
+    );
+  });
+
+  it('flow retro does not run on a misspelled top-level block name', async () => {
+    settings({ selfImprovment: { retro: { maxItemsPerRun: 0 } } });
+    const r = await runFlow(project, { team: ACME_TEAM, items: [] }, ['retro', '--json']);
+    expect(r.code).toBe(EXIT.precondition);
+    expect(r.stderr).toContain(refusal('selfImprovment', 'start a self-improve run'));
   });
 
   it('the live self-test does not fall back to the default budget on a misspelled block', async () => {
