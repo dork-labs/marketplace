@@ -19,6 +19,10 @@
  * comment is listed by item, author and time, with no text, so a guest's
  * words never reach the model reading this.
  *
+ * A key this flow does not know at the top level or directly in `comments`
+ * exits 5 before the inbox is read (`unknown-keys.ts`). `--skip-to` reads no
+ * comment, so it still moves the saved place.
+ *
  * An adapter whose code cannot read the inbox (a prose-only adapter, or the
  * in-session `mcp` transport, which the CLI refuses) exits 3: nothing it
  * reads starts or resumes a turn.
@@ -32,6 +36,7 @@ import path from 'node:path';
 import { shouldRespondToComment, type CommentDecision } from '../comment-response.ts';
 import { withHeldLock } from '../atomic-json.ts';
 import { PreconditionError, UsageError } from '../errors.ts';
+import { unknownCommentsRefusal } from '../unknown-keys.ts';
 import { droppedAnswerWarning, recordedAnswerPointer, recordedAnswerStands } from '../question.ts';
 import { AGENT_NEEDS_INPUT } from '../work-state.ts';
 import {
@@ -343,6 +348,10 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       text: `${ctx.dryRun ? 'Would skip' : 'Skipped'} every comment up to ${skipTo}.`,
     };
   }
+  // `comments` decides which comments call for an answer; a misspelled
+  // setting there would fall back to its default, so hand nothing over.
+  const unknown = unknownCommentsRefusal(project.loaded.ignoredKeys);
+  if (unknown !== null) throw new PreconditionError(unknown);
   requireCapabilities(adapter, ['getItem']);
   const locked = await withHeldLock(`${watermarkFile}.lock`, async () => {
     const since = typeof sinceFlag === 'string' ? sinceFlag : readWatermark(watermarkFile);

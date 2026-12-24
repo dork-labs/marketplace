@@ -3,7 +3,9 @@
  * an item.
  *
  * Refuses (exit 5) unless the item is open, carries `agent/ready`, is not
- * `agent/claimed`, and its ownership class is claimable; refuses (exit 7) while
+ * `agent/claimed`, and its ownership class is claimable, or while the settings
+ * hold a key this flow does not know at the top level or directly in
+ * `ownership` (`unknown-keys.ts`); refuses (exit 7) while
  * flow is paused unless `--manual`. Then it writes the `claim` projection
  * (started, `agent/claimed`, no `stage/*` label), confirms it on read-back, and
  * records a `FlowRun`, with the item's title, whose `stage` is the one the removed
@@ -28,6 +30,7 @@
 import { classifyOwnership, type Identity } from '../identity.ts';
 import { isClaimable } from '../dispatch-policy.ts';
 import { PausedError, PreconditionError, UsageError } from '../errors.ts';
+import { unknownClaimRefusal } from '../unknown-keys.ts';
 import type { DrainState } from '../drain/state.ts';
 import type { FlowRun, FlowRunProvenance } from '../flow-run.ts';
 import type { FlowConfig } from '../config-schema.ts';
@@ -320,6 +323,11 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       `flow is paused on this machine (${loaded.paused.file}); run /flow:resume, or pass --manual if a person is driving`
     );
   }
+  // A misspelled `ownership.claimUnassigned: false` would fall back to `true`
+  // and let flow claim unassigned work, so refuse before any tracker write.
+  // After the pause, as in `flow drain`, so a paused machine still exits 7.
+  const unknown = unknownClaimRefusal(loaded.ignoredKeys);
+  if (unknown !== null) throw new PreconditionError(unknown);
   const { config } = loaded;
   if (config.identity.agent === 'auto') requireCapabilities(adapter, ['getCurrentUser']);
   const pid = await workerPid(ctx);

@@ -232,7 +232,9 @@ refuses. Flow doesn't arm or open a PR while one sits directly in `gates` or
 reviewer and a hand-off don't start a session while one sits directly in `drain`.
 A self-improve run doesn't start while one sits directly in `selfImprovement` or
 in `selfImprovement.retro`, and `flow intake` reads nothing while `intake` or
-`connection.intake` holds one. An unknown key at the top level, such as a
+`connection.intake` holds one. `flow claim` and the drain claim nothing while one
+sits directly in `ownership`, and `flow inbox` hands over no comments while one sits
+directly in `comments`. An unknown key at the top level, such as a
 misspelled block name, refuses all of these. A `//` note never does, at any depth.
 
 `config.local.json` and its `.example` intentionally do not reference
