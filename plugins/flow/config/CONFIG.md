@@ -229,7 +229,8 @@ back to a looser default. An unknown key inside `gates.circuitBreaker`,
 load. Elsewhere, read commands keep working, and the action a block governs
 refuses. Flow doesn't arm or open a PR while one sits at the top level, directly
 in `gates` or `involvement`, or in `land`, `pr`, `gates.review` or `review`. The
-drain doesn't start while one sits directly in `drain`, a self-improve run doesn't
+drain, its reviewer and a hand-off don't start a session while one sits directly in
+`drain`, a self-improve run doesn't
 start while one sits directly in `selfImprovement`, and `flow intake` reads
 nothing while `intake` or `connection.intake` holds one.
 

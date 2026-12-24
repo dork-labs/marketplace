@@ -88,7 +88,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
 
   const project = loadProjectConfig(ctx);
   const { config } = project.loaded;
-  guardLaunch(ctx, project.loaded.files);
+  guardLaunch(ctx, project.loaded.files, project.loaded.ignoredKeys);
   const mainCheckout = resolveMainCheckout(ctx.projectDir);
   const store = openFlowStateFile(mainCheckout, { now: ctx.now });
   const found = findRun(store.read(), identifier);

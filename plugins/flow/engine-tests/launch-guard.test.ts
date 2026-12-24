@@ -153,11 +153,38 @@ describe('assertLaunchable', () => {
   it('sends settings still inside the plugin to migrate, not to commit', () => {
     const ctx = { projectDir: repo, flowRoot: plugin } as unknown as VerbContext;
     expect(() =>
-      guardLaunch(ctx, {
-        origin: 'legacy',
-        committed: path.join(plugin, 'config', 'config.json'),
-        local: null,
-      } as never)
+      guardLaunch(
+        ctx,
+        {
+          origin: 'legacy',
+          committed: path.join(plugin, 'config', 'config.json'),
+          local: null,
+        } as never,
+        []
+      )
+    ).toThrow(/run config-files\.ts migrate/);
+  });
+
+  // The reviewer launch and a hand-off start sessions in drain.permissionMode
+  // without going through `flow drain`, so a misspelled one refuses here too.
+  it('refuses on an unknown key directly under drain, before anything else', () => {
+    const ctx = { projectDir: repo, flowRoot: plugin } as unknown as VerbContext;
+    expect(() =>
+      guardLaunch(ctx, { origin: 'legacy', committed: null, local: null } as never, [
+        'drain.permisionMode',
+      ])
+    ).toThrow(
+      "this flow does not know drain.permisionMode, so it won't start an unattended session. Update flow, or fix the name if it's misspelled."
+    );
+  });
+
+  it('does not refuse on an unknown key elsewhere', () => {
+    const ctx = { projectDir: repo, flowRoot: plugin } as unknown as VerbContext;
+    expect(() =>
+      guardLaunch(ctx, { origin: 'legacy', committed: null, local: null } as never, [
+        'models.tierz',
+        'drain.limits.extra',
+      ])
     ).toThrow(/run config-files\.ts migrate/);
   });
 });

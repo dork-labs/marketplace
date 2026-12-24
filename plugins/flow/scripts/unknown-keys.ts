@@ -273,6 +273,17 @@ export function unknownDrainRefusal(dropped: readonly string[]): string | null {
 }
 
 /**
+ * The same refusal for every other verb that starts a session in
+ * `drain.permissionMode` (the reviewer launch, a hand-off), or `null`.
+ *
+ * @param dropped - Dotted paths of every dropped key.
+ * @returns One sentence naming the keys, or `null`.
+ */
+export function unknownSessionRefusal(dropped: readonly string[]): string | null {
+  return refusal(directlyUnder(dropped, 'drain'), 'start an unattended session');
+}
+
+/**
  * The refusal for a self-improvement run (the retro, the live self-test, filing
  * what either found) when `selfImprovement` holds a key this flow does not know
  * directly in it, or `null`.

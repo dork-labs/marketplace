@@ -301,7 +301,7 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
     project.flushWarnings();
     throw new PreconditionError(unknown);
   }
-  guardLaunch(ctx, project.loaded.files);
+  guardLaunch(ctx, project.loaded.files, project.loaded.ignoredKeys);
   const parallel = parallelOf(ctx, config.drain.parallel);
   const pref = hostPreference(flag(ctx, 'host'), config.drain.host);
   const modeFlag = flag(ctx, 'permission-mode');
@@ -823,7 +823,7 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
       if (pass > 0) {
         // A continuous drain checks again each pass: a revoked or lapsed
         // grant, or settings or adapter code changed since, take effect now.
-        guardLaunch(ctx, project.loaded.files);
+        guardLaunch(ctx, project.loaded.files, project.loaded.ignoredKeys);
         const now = launchPermissionMode(ctx, project.loaded.files, modeFlag ?? configured, {
           quiet: true,
         });
