@@ -30,6 +30,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 
+import { PreconditionError } from '../../errors.ts';
 import type { FakeBacklog } from '../../tracker/fake.ts';
 import { fingerprint, type Check } from '../report.ts';
 import { LIVE_CASES, type LiveCase, type RunnableCase } from './cases.ts';
@@ -496,8 +497,10 @@ export async function runLive(options: LiveTierOptions): Promise<LiveTierResult>
 
 /**
  * The live tier's ceiling for a project: `selfImprovement.selftest.liveBudgetUsd`
- * from its config, or {@link DEFAULT_LIVE_BUDGET_USD} when the project has no
- * readable config.
+ * from its config, or {@link DEFAULT_LIVE_BUDGET_USD} when flow is not set up
+ * there. Settings that are there but do not load, or that hold a key this flow
+ * does not know directly in `selfImprovement`, throw: falling back would spend
+ * more than a misspelled, lower budget allows.
  *
  * @param projectDir - The project checkout.
  * @param flowRoot - The flow root.
@@ -509,12 +512,18 @@ export async function liveBudget(
   flowRoot: string,
   env: Readonly<Record<string, string | undefined>>
 ): Promise<number> {
+  const { findConfigRoots, resolveConfigFiles } = await import('../../config-files.ts');
+  const { loadConfig } = await import('../../config-load.ts');
+  const { unknownSelfImprovementRefusal } = await import('../../unknown-keys.ts');
+  let roots;
   try {
-    const { findConfigRoots } = await import('../../config-files.ts');
-    const { loadConfig } = await import('../../config-load.ts');
-    const { config } = loadConfig(findConfigRoots(projectDir, flowRoot), env as NodeJS.ProcessEnv);
-    return config.selfImprovement.selftest.liveBudgetUsd;
+    roots = findConfigRoots(projectDir, flowRoot);
+    if (resolveConfigFiles(roots).committed === null) return DEFAULT_LIVE_BUDGET_USD;
   } catch {
     return DEFAULT_LIVE_BUDGET_USD;
   }
+  const { config, ignoredKeys } = loadConfig(roots, env as NodeJS.ProcessEnv);
+  const unknown = unknownSelfImprovementRefusal(ignoredKeys);
+  if (unknown !== null) throw new PreconditionError(unknown);
+  return config.selfImprovement.selftest.liveBudgetUsd;
 }

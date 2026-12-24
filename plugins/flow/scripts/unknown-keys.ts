@@ -14,10 +14,10 @@
  * only by keys the schema has no field for, so every value this flow does know
  * is checked exactly as it would have been. Only one thing changes: a key that
  * is a misspelling (`land.preArn` for `land.preArm`) leaves its field at the
- * default, which may be looser than what the person meant. So a key that may
- * misspell a {@link FAIL_CLOSED_SETTINGS} entry stops the load, the commands that
- * arm a PR or open one refuse when any key under {@link SAFETY_BLOCKS} was
- * dropped ({@link unknownKeysRefusal}), and everything else loads with a warning.
+ * default, which may be looser than what the person meant. So a key inside a
+ * {@link FAIL_CLOSED_SETTINGS} entry stops the load. Everywhere else the load
+ * only warns, and the actions a block governs refuse on one: the arm and the
+ * open ({@link unknownKeysRefusal}), the drain, self-improvement and intake.
  *
  * @module @dorkos/flow/unknown-keys
  */
@@ -131,34 +131,57 @@ function dotted(path: readonly PropertyKey[]): string {
  * stricter than its default, read by commands that run work without a person
  * (plan approval, the circuit breaker, when to proceed without asking, how much
  * runs at once, the drain's permission mode, the self-test's spend). An unknown
- * key inside one, or in a block on the way to one (`gates.circuitBreakr`,
- * `autonomy.wipcap`), may be a misspelling of it, so it stops the load rather
- * than leave the setting at its default ({@link stopsTheLoad}). The top level is
- * not on the way: a `//` note or a newer flow's block there still only warns.
+ * key inside one (`autonomy.wipcap`, `gates.circuitBreaker.tokenBudgt`) may be a
+ * misspelling of a limit, so it stops the load ({@link stopsTheLoad}). Two are
+ * single values, which hold no key; a misspelling of one lands in its parent
+ * block, which {@link PARENT_BLOCKS} covers.
  */
 export const FAIL_CLOSED_SETTINGS = [
   'gates.planApproval',
   'gates.circuitBreaker',
-  'involvement.calibration.proceedSilentlyWhen',
+  'involvement.calibration',
   'autonomy',
   'drain.permissionMode',
-  'selfImprovement.selftest.liveBudgetUsd',
+  'selfImprovement.selftest',
 ] as const;
 
 /**
  * Whether a dropped key must stop the load: it sits inside a
- * {@link FAIL_CLOSED_SETTINGS} entry, or directly in a block (not the top level)
- * that holds one.
+ * {@link FAIL_CLOSED_SETTINGS} entry.
  *
  * @param key - A dotted path, as {@link parseDroppingUnknownKeys} names it.
- * @returns `true` when the key may be a misspelt fail-closed setting.
+ * @returns `true` when the key may be a misspelled limit.
  */
 export function stopsTheLoad(key: string): boolean {
-  const parent = key.includes('.') ? key.slice(0, key.lastIndexOf('.')) : '';
-  return FAIL_CLOSED_SETTINGS.some(
-    (setting) =>
-      key.startsWith(`${setting}.`) || (parent !== '' && setting.startsWith(`${parent}.`))
-  );
+  return FAIL_CLOSED_SETTINGS.some((setting) => key.startsWith(`${setting}.`));
+}
+
+/**
+ * The blocks that hold a {@link FAIL_CLOSED_SETTINGS} entry, and what refuses on
+ * an unknown key directly in each. A key there may misspell a fail-closed
+ * setting or a block's name (`gates.planAproval`, `drain.permisionMode`), but a
+ * newer flow may also add one, so the load only warns, read commands keep
+ * working, and only the action the block governs refuses.
+ */
+export const PARENT_BLOCKS = {
+  gates: 'arm',
+  involvement: 'arm',
+  drain: 'drain',
+  selfImprovement: 'self-improvement',
+} as const;
+
+/** The dropped keys directly in a {@link PARENT_BLOCKS} entry that governs `action`. */
+function directlyUnder(
+  dropped: readonly string[],
+  action: (typeof PARENT_BLOCKS)[keyof typeof PARENT_BLOCKS]
+): string[] {
+  return dropped.filter((key) => {
+    const parent = key.includes('.') ? key.slice(0, key.lastIndexOf('.')) : '';
+    return (
+      Object.hasOwn(PARENT_BLOCKS, parent) &&
+      PARENT_BLOCKS[parent as keyof typeof PARENT_BLOCKS] === action
+    );
+  });
 }
 
 /**
@@ -186,17 +209,27 @@ export function unknownKeysUnder(dropped: readonly string[], blocks: readonly st
 
 /**
  * The dropped keys that stop an arm or an open: those under
- * {@link SAFETY_BLOCKS}, and any top-level key but a `//` note, because a
- * misspelled block name (`lnad`, `reveiw`) drops the whole block.
+ * {@link SAFETY_BLOCKS}, those directly in `gates` or `involvement`, and any
+ * top-level key but a `//` note, because a misspelled block name (`lnad`,
+ * `reveiw`) drops the whole block.
  *
  * @param dropped - Dotted paths, as {@link parseDroppingUnknownKeys} names them.
  * @returns Those keys, in order.
  */
 export function unknownSafetyKeys(dropped: readonly string[]): string[] {
+  const parents = new Set(directlyUnder(dropped, 'arm'));
   return dropped.filter(
     (key) =>
-      (!key.includes('.') && key !== '//') || unknownKeysUnder([key], SAFETY_BLOCKS).length > 0
+      (!key.includes('.') && key !== '//') ||
+      parents.has(key) ||
+      unknownKeysUnder([key], SAFETY_BLOCKS).length > 0
   );
+}
+
+/** The sentence every refusal on an unknown key says. */
+function refusal(keys: readonly string[], doing: string): string | null {
+  if (keys.length === 0) return null;
+  return `this flow does not know ${keys.join(', ')}, so it won't ${doing}. Update flow, or fix the name if it's misspelled.`;
 }
 
 /**
@@ -214,20 +247,39 @@ export const INTAKE_BLOCKS = ['intake', 'connection.intake'] as const;
  * @returns One sentence naming the keys, or `null`.
  */
 export function unknownIntakeRefusal(dropped: readonly string[]): string | null {
-  const keys = unknownKeysUnder(dropped, INTAKE_BLOCKS);
-  if (keys.length === 0) return null;
-  return `this flow does not know ${keys.join(', ')}, so it won't read intake. Update flow, or fix the name if it's misspelled.`;
+  return refusal(unknownKeysUnder(dropped, INTAKE_BLOCKS), 'read intake');
 }
 
 /**
- * The refusal for an arm or an open when a safety block holds keys this flow
- * does not know, or `null` when none does.
+ * The refusal for an arm or an open when the settings hold a key this flow
+ * does not know where it guards them ({@link unknownSafetyKeys}), or `null`.
  *
  * @param dropped - Dotted paths of every dropped key.
  * @returns One sentence naming the keys, or `null`.
  */
 export function unknownKeysRefusal(dropped: readonly string[]): string | null {
-  const keys = unknownSafetyKeys(dropped);
-  if (keys.length === 0) return null;
-  return `this flow does not know ${keys.join(', ')}, so it won't arm or open a PR. Update flow, or fix the name if it's misspelled.`;
+  return refusal(unknownSafetyKeys(dropped), 'arm or open a PR');
+}
+
+/**
+ * The refusal for starting the drain when `drain` holds a key this flow does
+ * not know directly in it, or `null`.
+ *
+ * @param dropped - Dotted paths of every dropped key.
+ * @returns One sentence naming the keys, or `null`.
+ */
+export function unknownDrainRefusal(dropped: readonly string[]): string | null {
+  return refusal(directlyUnder(dropped, 'drain'), 'start the drain');
+}
+
+/**
+ * The refusal for a self-improvement run (the retro, the live self-test, filing
+ * what either found) when `selfImprovement` holds a key this flow does not know
+ * directly in it, or `null`.
+ *
+ * @param dropped - Dotted paths of every dropped key.
+ * @returns One sentence naming the keys, or `null`.
+ */
+export function unknownSelfImprovementRefusal(dropped: readonly string[]): string | null {
+  return refusal(directlyUnder(dropped, 'self-improvement'), 'start a self-improve run');
 }

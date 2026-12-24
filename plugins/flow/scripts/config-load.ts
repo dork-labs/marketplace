@@ -20,10 +20,11 @@
  * failing the parse, matching `validate-config.ts` and CONFIG.md ("flow's config
  * check reports them as warnings; it ignores them rather than rejecting the
  * file"): a `//` note, a setting a later flow removed, or one a newer flow added
- * must not stop the CLI. One that may misspell a setting that fails closed
- * (`unknown-keys.ts`, `FAIL_CLOSED_SETTINGS`) stops it instead. The dropped keys are returned as `ignoredKeys`, so the
- * commands that arm or open a PR can refuse on one (`unknown-keys.ts`). Every
- * other schema failure is a {@link ConfigError} naming each path.
+ * must not stop the CLI. One inside a setting that fails closed
+ * (`unknown-keys.ts`, `FAIL_CLOSED_SETTINGS`) stops it instead. The dropped keys
+ * are returned as `ignoredKeys`, so the commands that arm, open a PR, start the
+ * drain, run self-improvement or read intake can refuse on one. Every other
+ * schema failure is a {@link ConfigError} naming each path and value.
  *
  * Unlike `config-files.ts` this module needs `zod` (through the schema), so it
  * runs only after `npm install`.
@@ -258,7 +259,7 @@ function deepMerge(
 /**
  * Parse the merged policy, dropping every key it holds that flow does not know,
  * at any depth, with one warning each ({@link parseDroppingUnknownKeys}), except
- * one that may misspell a fail-closed setting ({@link stopsTheLoad}). That, and
+ * one inside a fail-closed setting ({@link stopsTheLoad}). That, and
  * any other failure, is a {@link ConfigError} naming each path and the value
  * found there.
  */
@@ -283,7 +284,7 @@ function parsePolicy(
     }),
     ...stops.map(
       (key) =>
-        `  ${key}: flow does not know this setting, and here a misspelled stricter value would fall back to a looser default. Fix the name, or update flow`
+        `  ${key}: flow does not know this setting. If it's a misspelled limit, it would fall back to a looser default. Fix the name, or update flow`
     ),
   ];
   throw new ConfigError(`flow's settings are not valid:\n${lines.join('\n')}`);

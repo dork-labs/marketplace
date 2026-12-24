@@ -39,6 +39,7 @@ import {
   unsignedBody,
 } from '../cli/provenance.ts';
 import { findConfigRoots } from '../config-files.ts';
+import { PreconditionError } from '../errors.ts';
 import { redact } from '../journal.ts';
 import type { CodeAdapter, WorkItem } from '../tracker/types.ts';
 import type { Check } from './report.ts';
@@ -575,7 +576,13 @@ export async function filingSetup(input: FilingSetupInput): Promise<{
 }> {
   const { loadConfig } = await import('../config-load.ts');
   const { requireCapabilities } = await import('../tracker/load.ts');
-  const { config } = loadConfig(findConfigRoots(input.projectDir, input.flowRoot), input.env);
+  const { unknownSelfImprovementRefusal } = await import('../unknown-keys.ts');
+  const { config, ignoredKeys } = loadConfig(
+    findConfigRoots(input.projectDir, input.flowRoot),
+    input.env
+  );
+  const unknown = unknownSelfImprovementRefusal(ignoredKeys);
+  if (unknown !== null) throw new PreconditionError(unknown);
   const { marker } = config.identity;
   const adapter = await input.adapter();
   requireCapabilities(adapter, ['getBacklogSnapshot', 'getItem', 'comment']);

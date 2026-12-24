@@ -15,7 +15,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type ConfigRoots } from '../scripts/config-files.ts';
 import { loadConfig } from '../scripts/config-load.ts';
 import { ConfigError, EXIT } from '../scripts/errors.ts';
-import { unknownKeysRefusal } from '../scripts/unknown-keys.ts';
+import {
+  unknownDrainRefusal,
+  unknownKeysRefusal,
+  unknownSelfImprovementRefusal,
+} from '../scripts/unknown-keys.ts';
 
 let base: string;
 let project: string;
@@ -329,12 +333,14 @@ describe('unknown keys where they guard an arm or an open', () => {
     }
   );
 
-  it.each(['dispatch.someFutureKey', 'gates.planApprovl', 'dispatch.landing', 'order.reviewers'])(
-    'say nothing about %s',
-    (key) => {
-      expect(unknownKeysRefusal([key])).toBeNull();
-    }
-  );
+  it.each([
+    'dispatch.someFutureKey',
+    'involvement.nudge.relayy',
+    'dispatch.landing',
+    'order.reviewers',
+  ])('say nothing about %s', (key) => {
+    expect(unknownKeysRefusal([key])).toBeNull();
+  });
 
   it('refuse on the keys a load ignored under a safety block', () => {
     writeLocal({ gates: { review: { mergeOnAprovl: false } }, dispatch: { x: 1 } });
@@ -345,33 +351,39 @@ describe('unknown keys where they guard an arm or an open', () => {
   });
 });
 
-describe('unknown keys beside a setting that fails closed', () => {
-  // A misspelled stricter value here must not fall back to a looser default,
-  // so an unknown key beside (or inside) one of these settings stops the load.
+describe('unknown keys inside a setting that fails closed', () => {
+  // A misspelled stricter value inside one of these settings must not fall
+  // back to a looser default, so an unknown key there stops the load.
   it.each([
-    ['gates.planApproval', { gates: { planAproval: true } }, 'gates.planAproval'],
     [
       'gates.circuitBreaker',
-      { gates: { circuitBreakr: { tokenBudget: 1000 } } },
-      'gates.circuitBreakr',
+      { gates: { circuitBreaker: { tokenBudgt: 1000 } } },
+      'gates.circuitBreaker.tokenBudgt',
     ],
     [
-      'involvement.calibration.proceedSilentlyWhen',
+      'involvement.calibration',
       { involvement: { calibration: { proceedSilentlyWen: ['reversible'] } } },
       'involvement.calibration.proceedSilentlyWen',
     ],
-    ['autonomy', { autonomy: { wipcap: { global: 1 } } }, 'autonomy.wipcap'],
-    ['drain.permissionMode', { drain: { permisionMode: 'default' } }, 'drain.permisionMode'],
     [
-      'selfImprovement.selftest.liveBudgetUsd',
+      'involvement.calibration, deeper',
+      { involvement: { calibration: { stageBias: { executon: 'ask' } } } },
+      'involvement.calibration.stageBias.executon',
+    ],
+    ['autonomy', { autonomy: { wipcap: { global: 1 } } }, 'autonomy.wipcap'],
+    ['autonomy, deeper', { autonomy: { wipCap: { globl: 1 } } }, 'autonomy.wipCap.globl'],
+    [
+      'selfImprovement.selftest',
       { selfImprovement: { selftest: { liveBudgetUSD: 0.5 } } },
       'selfImprovement.selftest.liveBudgetUSD',
     ],
-  ])('stop the load on an unknown key next to %s, naming it', (_setting, value, key) => {
+  ])('stop the load on an unknown key inside %s, naming it', (_setting, value, key) => {
     writeCommitted(value);
     const error = thrown(() => loadConfig(roots(), {}));
     expect(error).toBeInstanceOf(ConfigError);
-    expect((error as ConfigError).message).toContain(`  ${key}: flow does not know this setting`);
+    expect((error as ConfigError).message).toContain(
+      `  ${key}: flow does not know this setting. If it's a misspelled limit, it would fall back to a looser default. Fix the name, or update flow`
+    );
   });
 
   it('stop the load on an invalid known value, naming its path and value', () => {
@@ -396,24 +408,43 @@ describe('unknown keys beside a setting that fails closed', () => {
   });
 });
 
-describe('a misspelled block name on the way to a setting that fails closed', () => {
-  // A typo in a block's own name drops the whole block, and with it every
-  // stricter value inside, so the parent of each fail-closed setting stops too.
+describe('an unknown key in a block that holds a setting that fails closed', () => {
+  // The parent blocks, like the top level, only warn at load, so read commands
+  // keep working; the actions each block governs refuse, naming the key.
+  const refusal = (key: string, doing: string) =>
+    `this flow does not know ${key}, so it won't ${doing}. Update flow, or fix the name if it's misspelled.`;
+
   it.each([
+    ['gates.planAproval', { gates: { planAproval: true } }],
+    ['gates.circuitBreakr', { gates: { circuitBreakr: { tokenBudget: 1000 } } }],
     ['gates.revew', { gates: { revew: { mergeOnApproval: false } } }],
     ['involvement.calibraton', { involvement: { calibraton: { proceedSilentlyWhen: [] } } }],
-    ['autonomy.wipCap.globl', { autonomy: { wipCap: { globl: 1 } } }],
-    ['drain.someFutureKey', { drain: { someFutureKey: true } }],
-    ['selfImprovement.selftst', { selfImprovement: { selftst: { liveBudgetUsd: 0.5 } } }],
-    [
-      'selfImprovement.selftest.someFutureKey',
-      { selfImprovement: { selftest: { someFutureKey: 1 } } },
-    ],
-  ])('stop the load on %s', (key, value) => {
+  ])('warn on %s at load, and refuse the arm and the open', (key, value) => {
     writeCommitted(value);
-    const error = thrown(() => loadConfig(roots(), {}));
-    expect(error).toBeInstanceOf(ConfigError);
-    expect((error as ConfigError).message).toContain(`  ${key}: flow does not know this setting`);
+    const { warnings, ignoredKeys } = loadConfig(roots(), {});
+    expect(warnings).toContain(`flow does not know "${key}" and ignored it`);
+    expect(unknownKeysRefusal(ignoredKeys)).toBe(refusal(key, 'arm or open a PR'));
+    expect(unknownDrainRefusal(ignoredKeys)).toBeNull();
+  });
+
+  it('warn on drain.permisionMode at load, and refuse to start the drain', () => {
+    writeCommitted({ drain: { permisionMode: 'default' } });
+    const { warnings, ignoredKeys } = loadConfig(roots(), {});
+    expect(warnings).toContain('flow does not know "drain.permisionMode" and ignored it');
+    expect(unknownDrainRefusal(ignoredKeys)).toBe(
+      refusal('drain.permisionMode', 'start the drain')
+    );
+    expect(unknownKeysRefusal(ignoredKeys)).toBeNull();
+  });
+
+  it('warn on selfImprovement.selftst at load, and refuse to run self-improvement', () => {
+    writeCommitted({ selfImprovement: { selftst: { liveBudgetUsd: 0.5 } } });
+    const { warnings, ignoredKeys } = loadConfig(roots(), {});
+    expect(warnings).toContain('flow does not know "selfImprovement.selftst" and ignored it');
+    expect(unknownSelfImprovementRefusal(ignoredKeys)).toBe(
+      refusal('selfImprovement.selftst', 'start a self-improve run')
+    );
+    expect(unknownKeysRefusal(ignoredKeys)).toBeNull();
   });
 
   it.each(['lnad', 'prr', 'reveiw'])('only warn on a top-level %s at load', (key) => {

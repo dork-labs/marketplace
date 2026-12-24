@@ -60,6 +60,7 @@ import {
 } from '../drain/runner.ts';
 import { ingestStreamLog } from '../drain/stream-log.ts';
 import { ConfigError, FlowError, PausedError, PreconditionError, UsageError } from '../errors.ts';
+import { unknownDrainRefusal } from '../unknown-keys.ts';
 import { removeWorktree, workspacesDir } from '../drain/worktree.ts';
 import {
   loadAccounts,
@@ -292,6 +293,13 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
     throw new PausedError(
       `flow is paused${paused.until ? ` until ${paused.until}` : paused.pausedAt ? ` (since ${paused.pausedAt})` : ''}; /flow:resume lifts it${paused.until ? ' sooner' : ''}, or pass --manual when a person is driving`
     );
+  }
+  // A key directly in `drain` this flow does not know may misspell a limit
+  // (`permisionMode`), which would leave the drain looser than meant.
+  const unknown = unknownDrainRefusal(project.loaded.ignoredKeys);
+  if (unknown !== null) {
+    project.flushWarnings();
+    throw new PreconditionError(unknown);
   }
   guardLaunch(ctx, project.loaded.files);
   const parallel = parallelOf(ctx, config.drain.parallel);

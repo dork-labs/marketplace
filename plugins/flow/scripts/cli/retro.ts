@@ -28,7 +28,8 @@ import path from 'node:path';
 
 import { flowVersion } from '../_shared.ts';
 import { findConfigRoots } from '../config-files.ts';
-import { UsageError } from '../errors.ts';
+import { PreconditionError, UsageError } from '../errors.ts';
+import { unknownSelfImprovementRefusal } from '../unknown-keys.ts';
 import { ensureIgnored } from '../git-exclude.ts';
 import { append, journalFor, read, runtimeOf } from '../journal.ts';
 import {
@@ -283,6 +284,11 @@ export function renderRetro(report: RetroReport): string {
 export async function run(ctx: VerbContext): Promise<VerbResult> {
   const { flags } = ctx.args;
   const project = loadProjectConfig(ctx);
+  const unknown = unknownSelfImprovementRefusal(project.loaded.ignoredKeys);
+  if (unknown !== null) {
+    project.flushWarnings();
+    throw new PreconditionError(unknown);
+  }
   const settings = project.loaded.config.selfImprovement.retro;
   const label = typeof flags.since === 'string' ? flags.since : settings.window;
   const now = ctx.now();
