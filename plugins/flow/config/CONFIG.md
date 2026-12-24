@@ -404,7 +404,9 @@ updated.
   holding the PR body), `{base}` (the default branch) and `{head}` (the work
   branch), alone or inside a word (`--base={base}`). Each is filled in once:
   a value is never read again for placeholders and never split into more
-  arguments. Any other brace is refused.
+  arguments. Any other brace is refused. Where the opener takes it, prefer
+  `--title={title}`: with `{title}` as an argument of its own, `flow pr`
+  refuses a title that starts with `-`, which an opener could read as an option.
 - **The PR address.** Flow takes the first address of a pull request on this
   repository, on the forge's own host, in the command's output
   (`https://<host>/<owner>/<name>/pull/<n>`), then checks it against the

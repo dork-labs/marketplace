@@ -259,7 +259,11 @@ function stored(): DrainState {
 }
 
 /** Run `flow pr ACME-12 ... --json` in the project. */
-async function flowPr(extra: string[] = [], env: Record<string, string> = {}) {
+async function flowPr(
+  extra: string[] = [],
+  env: Record<string, string> = {},
+  title = 'Export CSV'
+) {
   const tracker = new FakeTracker({
     team: ACME_TEAM,
     items: [
@@ -275,7 +279,7 @@ async function flowPr(extra: string[] = [], env: Record<string, string> = {}) {
   let out = '';
   let err = '';
   const code = await main(
-    ['pr', 'ACME-12', '--title', 'Export CSV', '--body-file', 'body.md', ...extra, '--json'],
+    ['pr', 'ACME-12', `--title=${title}`, '--body-file', 'body.md', ...extra, '--json'],
     {
       env: {
         FLOW_SESSION_ID: 'session-abcdef123456',
@@ -424,6 +428,34 @@ describe('flow pr with land.openCommand', () => {
     expect(readFileSync(path.join(project.dir, 'opener-body.txt'), 'utf8')).toMatch(
       /^Adds CSV export\.\n\n<!-- agent:provenance \{"v":2,/
     );
+  });
+
+  // An opener that parses loosely could read a title like `--draft` as an
+  // option when `{title}` is an argument on its own.
+  it('refuses a title starting with "-" when {title} is its own argument, running nothing', async () => {
+    commitOpener();
+    const head = setUp({ openCommand: OPEN_COMMAND });
+    writeRun(head);
+    const r = await flowPr([], {}, '--draft');
+    expect(r.code).toBe(EXIT.precondition);
+    expect(r.stderr).toContain(
+      'The PR title starts with "-", so the repo\'s opener (land.openCommand) could read it as an option. Change the title and run "flow pr" again.'
+    );
+    expect(openerRan()).toBe(false);
+    expect(rawCreates()).toEqual([]);
+    expect(stored().pr).toBeNull();
+  });
+
+  it('passes a title starting with "-" inside --title={title}, where it stays the value', async () => {
+    commitOpener();
+    const head = setUp({
+      openCommand: ['scripts/open-pr.sh', '--title={title}', '--body-file', '{bodyFile}'],
+    });
+    writeRun(head);
+    const r = await flowPr([], {}, '--draft');
+    expect(r.code, r.stderr).toBe(0);
+    const argv = readFileSync(path.join(project.dir, 'opener-args.txt'), 'utf8').split('\n');
+    expect(argv[0]).toBe('--title=--draft');
   });
 
   it('skips flow’s own open-PR cap (the opener keeps its own)', async () => {

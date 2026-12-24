@@ -1237,7 +1237,7 @@ export const LandSchema = z
      * When set, `flow pr` runs it with no shell in the worktree instead of
      * `gh pr create`, skips its own open-PR cap and never arms the PR: the
      * opener owns labels, its cap and auto-merge. The arm guard then refuses
-     * every arm but a person's approval and the drain restoring an arm the
+     * every arm but an approval (`--by person`) and the drain restoring an arm the
      * opener turned on (`openerArm: 'allow'`). `null`: flow opens the PR itself.
      */
     openCommand: OpenCommandSchema.nullable().default(null),
