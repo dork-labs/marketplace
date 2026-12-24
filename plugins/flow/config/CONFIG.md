@@ -405,7 +405,7 @@ updated.
   branch), alone or inside a word (`--base={base}`). Each is filled in once:
   a value is never read again for placeholders and never split into more
   arguments. Any other brace is refused. Where the opener takes it, prefer
-  `--title={title}`: with `{title}` as an argument of its own, `flow pr`
+  `--title={title}`: when an argument starts with `{title}`, `flow pr`
   refuses a title that starts with `-`, which an opener could read as an option.
 - **The PR address.** Flow takes the first address of a pull request on this
   repository, on the forge's own host, in the command's output

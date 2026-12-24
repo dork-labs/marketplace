@@ -431,7 +431,7 @@ describe('flow pr with land.openCommand', () => {
   });
 
   // An opener that parses loosely could read a title like `--draft` as an
-  // option when `{title}` is an argument on its own.
+  // option when an argument starts with `{title}`.
   it('refuses a title starting with "-" when {title} is its own argument, running nothing', async () => {
     commitOpener();
     const head = setUp({ openCommand: OPEN_COMMAND });
@@ -444,6 +444,17 @@ describe('flow pr with land.openCommand', () => {
     expect(openerRan()).toBe(false);
     expect(rawCreates()).toEqual([]);
     expect(stored().pr).toBeNull();
+  });
+
+  it('refuses a title starting with "-" when an argument starts with {title}', async () => {
+    commitOpener();
+    const head = setUp({
+      openCommand: ['scripts/open-pr.sh', '{title} ({head})', '--body-file', '{bodyFile}'],
+    });
+    writeRun(head);
+    const r = await flowPr([], {}, '--draft');
+    expect(r.code).toBe(EXIT.precondition);
+    expect(openerRan()).toBe(false);
   });
 
   it('passes a title starting with "-" inside --title={title}, where it stays the value', async () => {
