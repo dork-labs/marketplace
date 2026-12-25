@@ -4,6 +4,13 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.110.2
+
+**Reinstall Flow to receive this change.**
+
+- Flow's engine now names its default tracker in one place, to make room for trackers other than Linear. Nothing changes for your project: Linear is still the default, and your settings work as they are.
+- Flow now matches pull requests by repository as well as branch.
+
 ## 0.110.1
 
 **Reinstall Flow to receive this change.**
