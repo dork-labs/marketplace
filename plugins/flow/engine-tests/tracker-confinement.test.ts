@@ -27,11 +27,17 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 
+import { SHIPPED_ADAPTERS } from '../scripts/config-files.ts';
+
 // engine-tests -> plugins/flow (the plugin bundle root)
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** The one skill dir permitted to contain tracker strings. */
-const ADAPTER_SKILL_DIR = path.join(pluginRoot, 'skills', 'linear-adapter');
+/** Where flow ships a tracker's adapter. */
+const shippedAdapterDir = (tracker: string) =>
+  path.join(pluginRoot, 'skills', `${tracker}-adapter`);
+
+/** The Linear adapter: the home of every pattern in {@link TRACKER_PATTERNS}. */
+const ADAPTER_SKILL_DIR = shippedAdapterDir('linear');
 
 /**
  * The reference adapter implementations (`linear-composio`, `linear-mcp`) live
@@ -349,10 +355,13 @@ const RESOLVED_ADAPTER = '`adapter.path`';
  * An adapter inside the plugin's `skills/` folder, the place flow used before
  * DOR-2285: the `<tracker>` placeholder or any concrete tracker. For a generated
  * adapter it names a folder a plugin update erases, so no command, skill or doc
- * may send the agent or a reader there. The shipped reference adapter,
- * `skills/linear-adapter/`, really does live there and is the one exception.
+ * may send the agent or a reader there. The adapters flow ships
+ * (`SHIPPED_ADAPTERS`) really do live there and are the exception.
  */
-const PLUGIN_ADAPTER_PATH = /skills\/(?:<tracker>|(?!linear-adapter\/)[a-z0-9-]+)-adapter\//g;
+const PLUGIN_ADAPTER_PATH = new RegExp(
+  `skills/(?:<tracker>|(?!(?:${SHIPPED_ADAPTERS.join('|')})-adapter/)[a-z0-9-]+)-adapter/`,
+  'g'
+);
 
 /** Every place the old plugin path is named, as `file: match`. */
 function pluginAdapterPaths(files: { file: string; content: string }[]): string[] {
@@ -505,36 +514,88 @@ describe('F1 — generic commands name no tracker and route through the resolved
 // sent to the project's override, or the override is silently bypassed.
 // ---------------------------------------------------------------------------
 
-describe('the shipped adapter defers to a project override', () => {
-  /** What the preface must say, before anything else in the skill. */
-  function prefaceGaps(content: string): string[] {
-    // Everything before the first section heading: the preface an agent reads first.
-    const head = content.slice(0, content.search(/^## /m));
-    const needs: [string, RegExp][] = [
-      ['has the preface', /\*\*Is this the adapter to use\?\*\*/],
-      ['runs the resolver', /scripts\/config-files\.ts/],
-      ['names adapter.path', /`adapter\.path`/],
-      ['reads the override instead', /is not this file, stop reading this one and read that file/],
-      ['fails closed', /cannot run or its output cannot be read, stop/],
-    ];
-    return needs.filter(([, re]) => !re.test(head)).map(([label]) => label);
+describe.each(SHIPPED_ADAPTERS)(
+  'the shipped %s adapter defers to a project override',
+  (tracker) => {
+    /** What the preface must say, before anything else in the skill. */
+    function prefaceGaps(content: string): string[] {
+      // Everything before the first section heading: the preface an agent reads first.
+      const head = content.slice(0, content.search(/^## /m));
+      const needs: [string, RegExp][] = [
+        ['has the preface', /\*\*Is this the adapter to use\?\*\*/],
+        ['runs the resolver', /scripts\/config-files\.ts/],
+        ['names adapter.path', /`adapter\.path`/],
+        [
+          'reads the override instead',
+          /is not this file, stop reading this one and read that file/,
+        ],
+        ['fails closed', /cannot run or its output cannot be read, stop/],
+      ];
+      return needs.filter(([, re]) => !re.test(head)).map(([label]) => label);
+    }
+
+    const skill = () => readFileSync(path.join(shippedAdapterDir(tracker), 'SKILL.md'), 'utf8');
+
+    it('opens with the override check', () => {
+      expect(prefaceGaps(skill())).toEqual([]);
+    });
+
+    it('the guard bites when the preface is removed or loses adapter.path', () => {
+      const withoutPreface = skill().replace(
+        /> \*\*Is this the adapter to use\?\*\*[\s\S]*?\n\n/,
+        ''
+      );
+      expect(prefaceGaps(withoutPreface)).toContain('has the preface');
+      expect(prefaceGaps(skill().replace('`adapter.path`', '`adapter`'))).toEqual([
+        'names adapter.path',
+      ]);
+    });
   }
+);
 
-  const skill = () => readFileSync(path.join(ADAPTER_SKILL_DIR, 'SKILL.md'), 'utf8');
+// ---------------------------------------------------------------------------
+// One default: the engine never branches on a tracker's name. A quoted slug in
+// it is a second default, or a special case only one tracker's users get.
+// ---------------------------------------------------------------------------
 
-  it('opens with the override check', () => {
-    expect(prefaceGaps(skill())).toEqual([]);
+/** The files that may quote a tracker's slug: the default, and the shipped list. */
+const TRACKER_NAME_FILES = new Set(
+  ['config-names.ts', 'config-files.ts'].map((name) => path.join(pluginRoot, 'scripts', name))
+);
+
+/** A shipped tracker's slug as a whole quoted string. */
+const QUOTED_TRACKER = new RegExp(`(['"\`])(?:${SHIPPED_ADAPTERS.join('|')})\\1`);
+
+/** Every line of code that quotes a tracker's slug. Comments may name one as an example. */
+function quotedTrackers(files: { file: string; content: string }[]): string[] {
+  return files
+    .filter(({ file }) => !TRACKER_NAME_FILES.has(file))
+    .flatMap(({ file, content }) =>
+      content
+        .split('\n')
+        .filter((line) => !/^\s*(?:\*|\/\/|\/\*)/.test(line) && QUOTED_TRACKER.test(line))
+        .map((line) => `${path.relative(pluginRoot, file)}: ${line.trim()}`)
+    );
+}
+
+describe('one default: the engine never quotes a tracker name', () => {
+  const sources = collectFiles(path.join(pluginRoot, 'scripts'))
+    .filter((file) => file.endsWith('.ts'))
+    .map((file) => ({ file, content: readFileSync(file, 'utf8') }));
+
+  it('only the default and the shipped list do', () => {
+    expect(quotedTrackers(sources)).toEqual([]);
+    for (const file of TRACKER_NAME_FILES) {
+      expect(sources.some((source) => source.file === file)).toBe(true);
+    }
   });
 
-  it('the guard bites when the preface is removed or loses adapter.path', () => {
-    const withoutPreface = skill().replace(
-      /> \*\*Is this the adapter to use\?\*\*[\s\S]*?\n\n/,
-      ''
-    );
-    expect(prefaceGaps(withoutPreface)).toContain('has the preface');
-    expect(prefaceGaps(skill().replace('`adapter.path`', '`adapter`'))).toEqual([
-      'names adapter.path',
-    ]);
+  it('catches a planted default and a planted special case, and spares a comment', () => {
+    const file = path.join(pluginRoot, 'scripts', 'cli', 'status.ts');
+    const at = (content: string) => quotedTrackers([{ file, content }]);
+    expect(at("const id = value ?? 'linear';")).toHaveLength(1);
+    expect(at('if (config.tracker === "linear") {')).toHaveLength(1);
+    expect(at(" * for example 'linear'")).toEqual([]);
   });
 });
 

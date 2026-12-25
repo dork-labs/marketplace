@@ -3,8 +3,7 @@
   The body the TRIAGE / IDEATE stages write into a tracker work item of
   `type: research` (a question to investigate before committing to a build).
   PM-agnostic: stages + the generic WorkItem model, never a tracker API or a
-  tracker-specific state name. Generalizes the legacy
-  Linear-loop research templates (retired in spec #257).
+  tracker-specific state name.
 
   Substitute the {placeholders}; keep `## Validation criteria` and
   `## On Completion` — the engine reads them. Findings live on the filesystem

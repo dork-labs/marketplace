@@ -1,6 +1,6 @@
 ---
 name: capturing-work
-description: The /flow engine's CAPTURE stage — quick intake of a new piece of work into the tracker as an idea, filed already triaged (a MoSCoW priority, a size, a project, proof and a done-when, checked for duplicates) but not routed or readied. Use when the goal is to get a thought captured cleanly so it survives, not to route, research, or plan it. Generalizes the legacy /linear:idea capture flow (retired in spec #257); PM-agnostic.
+description: The /flow engine's CAPTURE stage — quick intake of a new piece of work into the tracker as an idea, filed already triaged (a MoSCoW priority, a size, a project, proof and a done-when, checked for duplicates) but not routed or readied. Use when the goal is to get a thought captured cleanly so it survives, not to route, research, or plan it. PM-agnostic.
 ---
 
 # Capturing Work — the CAPTURE stage

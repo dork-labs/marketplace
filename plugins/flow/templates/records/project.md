@@ -4,8 +4,7 @@
   "home" for a large spec (spec §8 link cardinality: a small spec homes on one
   issue, a large spec homes on a project). PM-agnostic: the generic WorkItem
   project model (`{ id, name, stateCategory, lead }`), never a tracker API or a
-  tracker-specific status name. Generalizes the project-creation path from the
-  legacy Linear-loop intake templates (retired in spec #257).
+  tracker-specific status name.
 
   Creating a project is a FLOOR-level gate (spec §5): present the decomposition
   and ask before creating — never spin one up silently. Substitute the
