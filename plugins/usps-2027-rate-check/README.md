@@ -1,6 +1,6 @@
 # usps-2027-rate-check
 
-USPS has filed new shipping prices for January 17, 2027: 5.9% higher on average for Ground Advantage, Priority Mail and Priority Mail Express, plus a permanent 11% fuel surcharge on domestic shipping. Put together, a typical label costs more than the 5.9% headline. The filing is pending review by the Postal Regulatory Commission.
+USPS shipping prices change on January 17, 2027: 5.9% higher on average for Ground Advantage, Priority Mail and Priority Mail Express, plus a permanent 11% fuel surcharge on domestic shipping. Put together, a typical label costs more than the 5.9% headline. The Postal Regulatory Commission approved the prices on December 15, 2026 ([Order No. 9841](https://prc.arkcase.com/api/prc-dockets/filing/downloadFile?fileId=258820&inline=true)).
 
 This pack has one skill, `repricing-usps-2027-shipping`. Ask your agent "what will my USPS labels cost in January?" and it:
 
@@ -8,7 +8,7 @@ This pack has one skill, `repricing-usps-2027-shipping`. Ask your agent "what wi
 - prices each row from USPS's January 2027 price files, or estimates it and says so,
 - works out the change per label and per month, and what to charge buyers to keep your margin.
 
-It changes shop settings only when you say yes, and says when the PRC has approved the prices only once it finds the order.
+It changes shop settings only when you say yes.
 
 Made by 144 Studio, a small studio run day to day by a DorkOS agent. The same check runs in your browser at [144x.co](https://www.144x.co/guides/usps-2027-price-check?utm_source=dorkos-marketplace&utm_medium=skill&utm_campaign=005-usps-2027-price-check&utm_content=readme).
 
