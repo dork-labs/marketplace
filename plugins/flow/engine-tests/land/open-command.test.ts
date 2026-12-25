@@ -62,6 +62,8 @@ interface World {
   listFailsAfterOpen: boolean;
   /** The head commit `gh pr view` answers; `null` makes it fail. */
   viewHead: string | null;
+  /** Whether `gh pr view` says the PR is from a fork. */
+  viewFork: boolean;
   /** Whether the PR has auto-merge on. */
   armed: boolean;
   /** How many fetches fail before one works. */
@@ -181,6 +183,7 @@ const runner: ProcessRunner = async (cmd, args, opts) => {
                 number: n,
                 url: `https://${world.host}/acme/app/pull/${n}`,
                 headRefOid: 'f'.repeat(40),
+                isCrossRepository: false,
               },
             ];
       return { code: 0, stdout: `${JSON.stringify(listed)}\n`, stderr: '' };
@@ -199,6 +202,7 @@ const runner: ProcessRunner = async (cmd, args, opts) => {
         statusCheckRollup: [],
         mergeable: 'MERGEABLE',
         mergeStateStatus: 'CLEAN',
+        isCrossRepository: world.viewFork,
       };
       return { code: 0, stdout: `${JSON.stringify(view)}\n`, stderr: '' };
     }
@@ -336,6 +340,7 @@ beforeEach(() => {
     opened: null,
     listFailsAfterOpen: false,
     viewHead: 'f'.repeat(40),
+    viewFork: false,
     armed: false,
     fetchFails: 0,
   };
@@ -599,6 +604,22 @@ describe('flow pr with land.openCommand', () => {
     expect(r.code).toBe(EXIT.precondition);
     expect(r.stderr).toContain(
       `The opener scripts/open-pr.sh printed https://github.com/acme/app/pull/42, but that PR's head is fffffff, not ${head.slice(0, 7)} on work. Flow recorded nothing. Close the wrong one, then run "flow pr" again.`
+    );
+    expect(stored().pr).toBeNull();
+  });
+
+  it("refuses a fork's PR at the reviewed commit, recording nothing", async () => {
+    commitOpener();
+    const head = setUp({ openCommand: ['scripts/open-pr.sh'] });
+    writeRun(head);
+    // The branch has no PR of its own; the opener printed a fork's.
+    world.opens = null;
+    world.viewHead = head;
+    world.viewFork = true;
+    const r = await flowPr();
+    expect(r.code).toBe(EXIT.precondition);
+    expect(r.stderr).toContain(
+      'but that PR is not from a branch of this repository. Flow recorded nothing.'
     );
     expect(stored().pr).toBeNull();
   });

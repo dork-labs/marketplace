@@ -15,6 +15,8 @@ import {
 } from '../../scripts/forge/github.ts';
 import {
   capRefusal,
+  itemsWithOpenPrs,
+  OPEN_PR_LIST_LIMIT,
   openPrListArgs,
   parseOpenPrs,
   prCap,
@@ -36,6 +38,7 @@ const raw = (n: number, createdAt: string, extra: Record<string, unknown> = {}) 
   isDraft: false,
   labels: [{ name: 'hold' }],
   autoMergeRequest: null,
+  isCrossRepository: false,
   ...extra,
 });
 
@@ -49,9 +52,9 @@ describe('the read', () => {
       '--state',
       'open',
       '--limit',
-      '200',
+      '1000',
       '--json',
-      'number,title,url,createdAt,author,headRefName,headRefOid,baseRefName,isDraft,labels,autoMergeRequest',
+      'number,title,url,createdAt,author,headRefName,headRefOid,baseRefName,isDraft,labels,autoMergeRequest,isCrossRepository',
     ]);
   });
 
@@ -93,6 +96,33 @@ describe('the read', () => {
     expect(() => parseOpenPrs({})).toThrow(ForgeError);
     expect(() => parseOpenPrs([raw(1, '2026-09-01T00:00:00Z'), { number: 2 }])).toThrow(ForgeError);
     expect(() => parseOpenPrs([raw(1, 'not a date')])).toThrow(ForgeError);
+  });
+
+  it('leaves out a fork, whatever its branch and title say', () => {
+    const own = raw(1, '2026-09-01T00:00:00Z', { headRefName: 'dor-12-fix' });
+    const fork = raw(2, '2026-09-02T00:00:00Z', {
+      headRefName: 'dor-13-fix',
+      title: 'Fix it (DOR-13)',
+      isCrossRepository: true,
+    });
+    const prs = parseOpenPrs([fork, own]);
+    expect(prs.map((p) => p.number)).toEqual([1]);
+    expect(prCap(prs, 2)).toMatchObject({ open: 1, atCap: false, holding: [1] });
+    expect([...itemsWithOpenPrs(prs, ['DOR-12', 'DOR-13']).keys()]).toEqual(['DOR-12']);
+  });
+
+  it('an entry that does not say whether it is a fork makes the count unreadable', () => {
+    const unknown = raw(1, '2026-09-01T00:00:00Z', { isCrossRepository: undefined });
+    expect(() => parseOpenPrs([unknown])).toThrow(ForgeError);
+  });
+
+  it('a list as long as the limit is unreadable: it may have been cut short', () => {
+    const forks = (count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        raw(i + 1, '2026-09-01T00:00:00Z', { isCrossRepository: true })
+      );
+    expect(parseOpenPrs(forks(OPEN_PR_LIST_LIMIT - 1))).toEqual([]);
+    expect(() => parseOpenPrs(forks(OPEN_PR_LIST_LIMIT))).toThrow(/there may be more/);
   });
 });
 

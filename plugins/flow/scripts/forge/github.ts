@@ -27,7 +27,7 @@ import path from 'node:path';
 import type { ProcessRunner } from '../cli/context.ts';
 import type { MergeSettings } from '../land/arm-decision.ts';
 import { isBranchName, isFullSha, isNonce, isWorkflowName } from '../land/validate.ts';
-import { openPrListArgs, parseOpenPrs } from './open-prs.ts';
+import { OPEN_PR_LIST_LIMIT, openPrListArgs, parseOpenPrs } from './open-prs.ts';
 import {
   ForgeError,
   IGNORED_CHECKS_MAX,
@@ -316,7 +316,7 @@ export function combineQueueMethods(rules: string | null, graphql: string | null
 }
 
 /**
- * Parse `gh pr view --json state,autoMergeRequest,statusCheckRollup,headRefOid,baseRefName,mergeable,mergeStateStatus`.
+ * Parse `gh pr view --json state,autoMergeRequest,statusCheckRollup,headRefOid,baseRefName,mergeable,mergeStateStatus,isCrossRepository`.
  *
  * @param raw - The parsed JSON.
  * @param queued - Whether the PR is in the merge queue (a separate GraphQL read).
@@ -349,6 +349,7 @@ export function parsePrView(raw: unknown, queued: boolean, where: string): PrSta
     conflicting:
       str(view.mergeable)?.toUpperCase() === 'CONFLICTING' ||
       str(view.mergeStateStatus)?.toUpperCase() === 'DIRTY',
+    fromFork: view.isCrossRepository !== false,
   };
 }
 
@@ -1269,19 +1270,28 @@ export function createGithubForge(options: GithubForgeOptions): Forge {
           branch,
           '--state',
           'open',
+          '--limit',
+          String(OPEN_PR_LIST_LIMIT),
           '--json',
-          'number,url,headRefOid',
+          'number,url,headRefOid,isCrossRepository',
         ],
         `listing open PRs for ${target.repo} ${branch}`
       );
       if (!Array.isArray(raw))
         throw new ForgeError(`gh pr list returned something other than a list`);
-      const first = record(raw[0]);
-      if (first === undefined || typeof first.number !== 'number') return null;
+      // `--head` matches the branch name in every fork too. Only a PR GitHub
+      // says is from this repository is the branch's own.
+      const own = raw.map(record).find((pr) => pr?.isCrossRepository === false);
+      if (own === undefined && raw.length >= OPEN_PR_LIST_LIMIT) {
+        throw new ForgeError(
+          `gh pr list returned ${raw.length} open pull requests for ${branch}, and there may be more`
+        );
+      }
+      if (own === undefined || typeof own.number !== 'number') return null;
       return {
-        number: first.number,
-        url: str(first.url) ?? '',
-        headSha: str(first.headRefOid) ?? null,
+        number: own.number,
+        url: str(own.url) ?? '',
+        headSha: str(own.headRefOid) ?? null,
       };
     },
 
@@ -1327,7 +1337,7 @@ export function createGithubForge(options: GithubForgeOptions): Forge {
           '-R',
           repoArg,
           '--json',
-          'state,autoMergeRequest,statusCheckRollup,headRefOid,baseRefName,mergeable,mergeStateStatus',
+          'state,autoMergeRequest,statusCheckRollup,headRefOid,baseRefName,mergeable,mergeStateStatus,isCrossRepository',
         ],
         `reading ${where}`
       );

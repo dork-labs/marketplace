@@ -210,7 +210,7 @@ export const VERBS: readonly VerbDefinition[] = [
     name: 'prs',
     summary: 'Show the open pull requests: the open-PR cap, and the stuck ones.',
     description:
-      'Read-only. Lists the open pull requests with one fixed "gh pr list" call: how many are open against the cap (pr.maxOpen), each one\'s age, author and how far it is behind its base, and the stuck ones (older than pr.staleDays, or more than pr.maxBehind commits behind), each with a ship / split / close prompt naming its owner. --for <identifier> instead checks whether that item may open a new pull request: at the cap only an urgent (P0) item may, and a count that cannot be read refuses; a refusal exits 5 naming the PRs holding the slots. Exits 4 when the open PRs cannot be read.',
+      'Read-only. Lists the open pull requests from the repository\'s own branches (none from forks) with one fixed "gh pr list" call: how many are open against the cap (pr.maxOpen), each one\'s age, author and how far it is behind its base, and the stuck ones (older than pr.staleDays, or more than pr.maxBehind commits behind), each with a ship / split / close prompt naming its owner. --for <identifier> instead checks whether that item may open a new pull request: at the cap only an urgent (P0) item may, and a count that cannot be read refuses; a refusal exits 5 naming the PRs holding the slots. Exits 4 when the open PRs cannot be read.',
     common: ['project'],
     flags: [
       {

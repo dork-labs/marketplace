@@ -71,6 +71,11 @@ export interface PrStatus {
   /** The branch it merges into. */
   base: string;
   /**
+   * Whether the PR comes from a fork, when the forge says. Only `false` is this
+   * repository's own branch; absent is unknown.
+   */
+  fromFork?: boolean;
+  /**
    * Whether the PR conflicts with its base. A conflicting PR runs no checks and
    * never merges, so nothing else would ever wake its worker (live proof).
    */
@@ -238,7 +243,7 @@ export interface Forge {
   readonly repo: string;
   /** The branch's head commit on the forge, or `null` when the branch does not exist. */
   branchHead(branch: string): Promise<string | null>;
-  /** The open PR whose head is `branch`, or `null`. */
+  /** The open PR whose head is this repository's own `branch`, or `null`. A fork's PR never counts. */
   prForBranch(branch: string): Promise<ForgePr | null>;
   /** Open a PR. */
   createPr(input: CreatePrInput): Promise<ForgePr>;
@@ -286,8 +291,8 @@ export interface Forge {
   /** Everything the arm guard reads about a PR. */
   armFacts(pr: number): Promise<ArmFacts>;
   /**
-   * Every open PR of the repository, oldest first, from one fixed read-only
-   * call (`open-prs.ts`). Optional: a forge without it cannot count open PRs,
+   * Every open PR from the repository's own branches (none from forks), oldest
+   * first, from one fixed read-only call (`open-prs.ts`). Optional: a forge without it cannot count open PRs,
    * so the open-PR cap reads as unreadable there and refuses.
    */
   openPrs?(): Promise<OpenPr[]>;
