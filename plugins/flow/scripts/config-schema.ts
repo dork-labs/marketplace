@@ -20,7 +20,7 @@
 
 import { z } from 'zod';
 
-import { WARN_MARGIN_PCT } from './config-files.ts';
+import { DEFAULT_TRACKER, WARN_MARGIN_PCT } from './config-files.ts';
 import { WORKFLOW_NAME_PATTERN } from './land/validate.ts';
 
 /**
@@ -1461,7 +1461,7 @@ export const FlowConfigSchema = z
     /** JSON Schema reference (points at the generated `config.schema.json`). */
     $schema: z.string().optional(),
     /** Active project tracker. */
-    tracker: TrackerSchema.default('linear'),
+    tracker: TrackerSchema.default(DEFAULT_TRACKER),
     /** Tracker-connection coordinates (team, workspace) + transport preference. */
     connection: ConnectionSchema,
     /** Where new work comes from: tracker teams and GitHub issues. */
