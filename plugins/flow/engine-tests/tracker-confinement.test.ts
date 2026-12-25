@@ -558,24 +558,17 @@ describe.each(SHIPPED_ADAPTERS)(
 // it is a second default, or a special case only one tracker's users get.
 // ---------------------------------------------------------------------------
 
-/** The files that may quote a tracker's slug: the default, and the shipped list. */
-const TRACKER_NAME_FILES = new Set(
-  ['config-names.ts', 'config-files.ts'].map((name) => path.join(pluginRoot, 'scripts', name))
-);
-
 /** A shipped tracker's slug as a whole quoted string. */
 const QUOTED_TRACKER = new RegExp(`(['"\`])(?:${SHIPPED_ADAPTERS.join('|')})\\1`);
 
 /** Every line of code that quotes a tracker's slug. Comments may name one as an example. */
 function quotedTrackers(files: { file: string; content: string }[]): string[] {
-  return files
-    .filter(({ file }) => !TRACKER_NAME_FILES.has(file))
-    .flatMap(({ file, content }) =>
-      content
-        .split('\n')
-        .filter((line) => !/^\s*(?:\*|\/\/|\/\*)/.test(line) && QUOTED_TRACKER.test(line))
-        .map((line) => `${path.relative(pluginRoot, file)}: ${line.trim()}`)
-    );
+  return files.flatMap(({ file, content }) =>
+    content
+      .split('\n')
+      .filter((line) => !/^\s*(?:\*|\/\/|\/\*)/.test(line) && QUOTED_TRACKER.test(line))
+      .map((line) => `${path.relative(pluginRoot, file)}: ${line.trim()}`)
+  );
 }
 
 describe('one default: the engine never quotes a tracker name', () => {
@@ -584,10 +577,11 @@ describe('one default: the engine never quotes a tracker name', () => {
     .map((file) => ({ file, content: readFileSync(file, 'utf8') }));
 
   it('only the default and the shipped list do', () => {
-    expect(quotedTrackers(sources)).toEqual([]);
-    for (const file of TRACKER_NAME_FILES) {
-      expect(sources.some((source) => source.file === file)).toBe(true);
-    }
+    // Exactly these two lines, so a special case beside them fails too.
+    expect(quotedTrackers(sources)).toEqual([
+      expect.stringMatching(/^scripts\/config-files\.ts: export const SHIPPED_ADAPTERS\b/),
+      expect.stringMatching(/^scripts\/config-files\.ts: export const DEFAULT_TRACKER\b/),
+    ]);
   });
 
   it('catches a planted default and a planted special case, and spares a comment', () => {

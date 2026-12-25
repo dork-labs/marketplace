@@ -26,8 +26,3 @@ export const PAUSE_FILE = 'paused.json';
 export const RUN_FILES_DIR = '.dork/flow';
 /** The journal file in {@link RUN_FILES_DIR} (spec `flow-self-improvement` §2). */
 export const JOURNAL_FILE = 'journal.jsonl';
-/**
- * The tracker a config names when it names none. The one place the engine
- * spells a tracker's name as a default (`tracker-confinement.test.ts`).
- */
-export const DEFAULT_TRACKER = 'linear';

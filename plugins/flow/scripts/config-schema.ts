@@ -20,8 +20,7 @@
 
 import { z } from 'zod';
 
-import { WARN_MARGIN_PCT } from './config-files.ts';
-import { DEFAULT_TRACKER } from './config-names.ts';
+import { DEFAULT_TRACKER, WARN_MARGIN_PCT } from './config-files.ts';
 import { WORKFLOW_NAME_PATTERN } from './land/validate.ts';
 
 /**
