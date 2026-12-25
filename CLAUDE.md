@@ -203,8 +203,12 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   `pr-gates` (an organization ruleset pinned to main), it opens the PR without auto-merge,
   names the gate that isn't required yet, and prints the command to arm it by hand
   (`gh pr merge <n> -R dork-labs/marketplace --auto --squash --match-head-commit <head sha>`).
-  After that, it turns on auto-merge at open, pinned to the head, so the PR joins the queue
-  and merges by itself once the required checks pass.
+  **Arm it only once `pr-gates` is green at that head**, which means Security has signed off
+  on it. The required checks don't include `pr-gates` yet, so a PR armed earlier merges
+  unsigned. A review of your own is not a sign-off, and a new push needs a new one. To check:
+  `scripts/pr-gates-check.sh signoff <n> <head sha>`.
+  Once main requires both gates, the script turns on auto-merge at open, pinned to the head,
+  so the PR joins the queue and merges by itself once the required checks pass.
   `--draft` and `--hold "<reason>"` open it without auto-merge; `--hold` also posts the
   `hold:` comment. `scripts/open-pr.sh --help` has the rest (fixtures:
   `scripts/test-open-pr.sh`). A conflicting PR gets no CI at all, so merge `main` into the
@@ -217,7 +221,7 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   starting `hold:` saying why and who lifts it (the advisory `hold-reason` check flags one
   without). `gh pr merge <n> -R dork-labs/marketplace --auto --squash --match-head-commit <head sha>`
   is for a draft marked ready, a hold lifted, or a PR opened before the gates were required,
-  by whoever did it.
+  by whoever did it, and only once `pr-gates` is green at that head.
 - **A merged PR closes the Linear ticket it names** in its title or branch name, or after
   `Closes`, `Fixes` or `Resolves` anywhere in the body. Name a ticket that way only when
   the PR finishes it; for partial work, use a descriptive branch name and a bare id or
