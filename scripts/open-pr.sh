@@ -11,13 +11,15 @@
 #
 #   Auto-merge goes on at open only once main requires not-held and pr-gates;
 #   until then the PR opens without it and the command to arm it is printed.
+#   Run that command only once pr-gates is green at the head (Security has
+#   signed off): the required checks alone would merge the PR unsigned.
 #
 # WHY THIS IS CODE AND NOT PROSE
 #
 # Once main requires `not-held` and `pr-gates`, a PR here turns on auto-merge,
 # pinned to its head, the moment it opens, and after that nobody has to watch
 # it (CLAUDE.md "Landing changes"). Until then it opens without auto-merge and
-# prints the command to arm it by hand. A step that
+# prints the command to arm it by hand once `pr-gates` is green. A step that
 # lives in prose gets skipped, and a PR opened with a raw `gh pr create` sits
 # open with nobody watching it. So the rules live here, once, pinned by
 # scripts/test-open-pr.sh, and a raw `gh pr create` is refused in Claude Code
@@ -85,9 +87,9 @@ GATE_LABELS_RE='^(security-.*|design-ok|qa-.*|needs-qa-gate)$'
 
 usage() { # $1 exit code: 0 for --help (stdout), 2 for a usage error (stderr)
   if [ "$1" = 0 ]; then
-    sed -n '3,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   else
-    sed -n '3,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+    sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   fi
   exit "$1"
 }
@@ -335,7 +337,7 @@ if [ "$auto_merge" = 1 ]; then
   done
   if [ -n "$absent" ]; then
     auto_why="off: main does not require$absent yet, so a hold label or a failed gate would not stop a merge"
-    echo "open-pr: auto-merge is off: main does not require$absent yet. Arm it by hand once it should merge: gh pr merge ${url##*/} -R $REPO --auto --squash --match-head-commit $head_sha" >&2
+    echo "open-pr: auto-merge is off: main does not require$absent yet. Do not arm it until pr-gates is green at this head (Security has signed off); the required checks alone would merge it unsigned. Then arm it by hand: gh pr merge ${url##*/} -R $REPO --auto --squash --match-head-commit $head_sha" >&2
   else
     "$GH" pr merge "$url" --auto --squash --match-head-commit "$head_sha" >/dev/null ||
       die 3 "opened $url, but could not turn on auto-merge. Turn it on: gh pr merge $url --auto --squash --match-head-commit $head_sha (never merge it directly)"

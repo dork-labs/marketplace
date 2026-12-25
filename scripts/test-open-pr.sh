@@ -383,7 +383,7 @@ check 'and it says it is missing' yes "$(has "$out" 'origin/never-pushed is miss
 # --- does main require not-held and pr-gates? ----------------------------------------
 # Armed only when both are required; otherwise it opens unarmed (exit 0), names
 # what is missing, and prints the command to arm by hand.
-by_hand() { has "$out" "Arm it by hand once it should merge: gh pr merge 42 -R dork-labs/marketplace --auto --squash --match-head-commit $(head_of)"; }
+by_hand() { has "$out" "Do not arm it until pr-gates is green at this head (Security has signed off); the required checks alone would merge it unsigned. Then arm it by hand: gh pr merge 42 -R dork-labs/marketplace --auto --squash --match-head-commit $(head_of)"; }
 unarmed() { # name, the missing gates as the script names them
   check "$1: opens, not armed, says off" "0,no,0,yes" "$rc,$(merged),$(merge_calls),$(has "$out" "auto-merge: off: main does not require $2 yet")"
   check "$1: prints the command to arm by hand" yes "$(by_hand)"
