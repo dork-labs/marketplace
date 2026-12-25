@@ -1,6 +1,6 @@
 {
   "name": "usps-2027-rate-check",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "One skill that reprices a shipping table for the USPS price change on January 17, 2027, and says what to charge buyers to keep the margin",
   "author": {
     "name": "144 Studio"
