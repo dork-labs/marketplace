@@ -465,8 +465,9 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
 /**
  * The PR the opener printed, checked against the forge (DOR-5203): the open
  * PR for the branch must be the same number. When that can't be listed, the
- * printed PR's own head must be the reviewed commit. Anything else, or no
- * answer, is an error, and nothing is recorded.
+ * printed PR must come from this repository, not a fork, with the reviewed
+ * commit as its head. Anything else, or no answer, is an error, and nothing is
+ * recorded.
  */
 async function confirmed(
   forge: Forge,
@@ -492,14 +493,19 @@ async function confirmed(
     return { ...printed, headSha: found.headSha };
   }
   // The branch's PR can't be listed (or isn't yet): the printed PR's own head
-  // must be the reviewed commit. Anything else, or no answer, records nothing.
+  // must be the reviewed commit, on this repository's own branch: a fork can
+  // carry the same commit. Anything else, or no answer, records nothing.
   let prHead: string;
+  let fromFork: boolean | undefined;
   try {
-    prHead = (await forge.prStatus(printed.number)).headSha;
+    ({ headSha: prHead, fromFork } = await forge.prStatus(printed.number));
   } catch (error) {
     throw new PreconditionError(
       `Flow could not check ${printed.url} against the forge, so it recorded nothing. Run "flow pr" again; it finds and records the PR once the forge answers. The forge said: ${(error as Error).message}`
     );
+  }
+  if (fromFork !== false) {
+    throw wrong('that PR is not from a branch of this repository. Flow recorded nothing');
   }
   if (prHead.toLowerCase() !== reviewedSha.toLowerCase()) {
     throw wrong(

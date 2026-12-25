@@ -12,6 +12,10 @@
  * `dor-123` is not). Flow names every branch it makes after the identifier, so
  * its own PRs always match.
  *
+ * **Only this repository's own branches.** A PR from a fork is left out of the
+ * list, so it never counts to the cap and never ties to an item: anyone can
+ * name a fork's branch or title a PR as they like.
+ *
  * **Unreadable fails closed.** A list `gh` could not give, or gave in a shape
  * this file does not know, is never read as "no open PRs": the cap reports
  * itself unreadable, and everything that would open a PR refuses.
@@ -23,12 +27,15 @@
 
 import { ForgeError } from './types.ts';
 
-/** How many open PRs one read lists. A repo at the limit is far past any cap. */
-export const OPEN_PR_LIST_LIMIT = 200;
+/**
+ * How many open PRs one read lists, forks included. A list this long may be cut
+ * short, so it is unreadable rather than a smaller count.
+ */
+export const OPEN_PR_LIST_LIMIT = 1000;
 
 /** The fields the read asks for: fixed, so the command is always the same. */
 export const OPEN_PR_FIELDS =
-  'number,title,url,createdAt,author,headRefName,headRefOid,baseRefName,isDraft,labels,autoMergeRequest';
+  'number,title,url,createdAt,author,headRefName,headRefOid,baseRefName,isDraft,labels,autoMergeRequest,isCrossRepository';
 
 /**
  * The one read-only `gh` call that lists a repository's open PRs.
@@ -93,14 +100,20 @@ function str(value: unknown): string | undefined {
  * Parse the answer to {@link openPrListArgs}.
  *
  * @param raw - The parsed JSON.
- * @returns Every open PR, oldest first.
- * @throws {ForgeError} When the answer is not a list, or any entry lacks a
- *   number, a head or an opening date: one entry that cannot be read makes the
- *   count unreadable, never one smaller.
+ * @returns Every open PR from the repository's own branches, oldest first.
+ * @throws {ForgeError} When the answer is not a list, may have been cut short,
+ *   or any entry lacks a number, a head, an opening date or whether it is from
+ *   a fork: one entry that cannot be read makes the count unreadable, never one
+ *   smaller.
  */
 export function parseOpenPrs(raw: unknown): OpenPr[] {
   if (!Array.isArray(raw)) throw new ForgeError('gh pr list returned something other than a list');
-  const prs = raw.map((entry): OpenPr => {
+  if (raw.length >= OPEN_PR_LIST_LIMIT) {
+    throw new ForgeError(
+      `gh pr list returned ${raw.length} open pull requests, and there may be more`
+    );
+  }
+  const prs = raw.flatMap((entry): OpenPr[] => {
     const pr = record(entry);
     const createdAt = str(pr?.createdAt);
     const headSha = str(pr?.headRefOid);
@@ -109,26 +122,30 @@ export function parseOpenPrs(raw: unknown): OpenPr[] {
       typeof pr.number !== 'number' ||
       headSha === undefined ||
       createdAt === undefined ||
-      !Number.isFinite(Date.parse(createdAt))
+      !Number.isFinite(Date.parse(createdAt)) ||
+      typeof pr.isCrossRepository !== 'boolean'
     ) {
       throw new ForgeError('gh pr list returned an open pull request flow cannot read');
     }
-    return {
-      number: pr.number,
-      title: str(pr.title) ?? '',
-      url: str(pr.url) ?? '',
-      createdAt,
-      author: str(record(pr.author)?.login) ?? null,
-      headRefName: str(pr.headRefName) ?? '',
-      headSha,
-      baseRefName: str(pr.baseRefName) ?? '',
-      isDraft: pr.isDraft === true,
-      labels: (Array.isArray(pr.labels) ? pr.labels : []).flatMap((label) => {
-        const name = str(record(label)?.name);
-        return name === undefined ? [] : [name];
-      }),
-      armed: record(pr.autoMergeRequest) !== undefined,
-    };
+    if (pr.isCrossRepository) return [];
+    return [
+      {
+        number: pr.number,
+        title: str(pr.title) ?? '',
+        url: str(pr.url) ?? '',
+        createdAt,
+        author: str(record(pr.author)?.login) ?? null,
+        headRefName: str(pr.headRefName) ?? '',
+        headSha,
+        baseRefName: str(pr.baseRefName) ?? '',
+        isDraft: pr.isDraft === true,
+        labels: (Array.isArray(pr.labels) ? pr.labels : []).flatMap((label) => {
+          const name = str(record(label)?.name);
+          return name === undefined ? [] : [name];
+        }),
+        armed: record(pr.autoMergeRequest) !== undefined,
+      },
+    ];
   });
   return prs.sort(
     (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.number - b.number

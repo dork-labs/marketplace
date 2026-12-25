@@ -46,7 +46,7 @@ Each firing:
    - Its work lives in this repo. If it may live in another, skip it and report it.
    - Match its id in any case (a branch may be `proj-123-…` for `PROJ-123`).
    - No worktree carries its id: `git worktree list --porcelain`.
-   - No open pull request on this repo's host carries its id in a `prs` entry's
+   - No open pull request from this repo's own branches carries its id in a `prs` entry's
      `headRefName` or `title` (`node --experimental-strip-types "<flow-root>/scripts/flow.ts" prs --json --no-behind`; exit 4: release none). A branch pushed with no pull request isn't checked here.
    - Its links, attachments and comments name no pull
      request or branch in any repo.

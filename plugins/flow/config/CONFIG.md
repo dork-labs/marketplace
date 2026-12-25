@@ -509,12 +509,14 @@ Committed team policy. Every field has a default:
 
 | Field | Type, default | Meaning |
 | --- | --- | --- |
-| `maxOpen` | whole number, `8` | The most open pull requests the repository may have. At the cap, `flow pr` and `/flow:verify` open no new one unless the item is urgent (P0), and the refusal names the PRs holding the slots; `flow next` says `atPrCap` and picks only urgent work. With `land.openCommand` set, `flow pr` leaves the cap to that opener; the rest still count against `maxOpen`. |
+| `maxOpen` | whole number, `8` | The most open pull requests the repository may have from its own branches (forks don't count). At the cap, `flow pr` and `/flow:verify` open no new one unless the item is urgent (P0), and the refusal names the PRs holding the slots; `flow next` says `atPrCap` and picks only urgent work. With `land.openCommand` set, `flow pr` leaves the cap to that opener; the rest still count against `maxOpen`. |
 | `staleDays` | whole number, `3` | An open PR older than this many days is stuck: `flow prs`, groom and triage ask its owner to ship it, split it or close it. |
 | `maxBehind` | whole number, `20` | An open PR more than this many commits behind its base is stuck the same way. |
 
 **Where the count comes from.** Flow reads every open PR with one fixed, read-only
-call: `gh pr list -R <owner/name> --state open --limit 200 --json number,title,url,createdAt,author,headRefName,headRefOid,baseRefName,isDraft,labels,autoMergeRequest`.
+call: `gh pr list -R <owner/name> --state open --limit 1000 --json number,title,url,createdAt,author,headRefName,headRefOid,baseRefName,isDraft,labels,autoMergeRequest,isCrossRepository`.
+Only PRs from the repository's own branches count. A PR from a fork never counts
+toward `maxOpen`, never ties to an item, and isn't in `flow prs`.
 The tracker snapshot carries no PR links, so a PR belongs to an item when the
 item's identifier is a whole token of its branch name or title (`dor-12-fix` and
 `Fix it (DOR-12)` are DOR-12's; `dor-123` is not). Flow names every branch it

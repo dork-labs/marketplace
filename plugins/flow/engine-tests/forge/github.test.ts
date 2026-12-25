@@ -112,7 +112,7 @@ describe('prStatus parses recorded gh pr view output', () => {
         '-R',
         'dork-labs/marketplace',
         '--json',
-        'state,autoMergeRequest,statusCheckRollup,headRefOid,baseRefName,mergeable,mergeStateStatus',
+        'state,autoMergeRequest,statusCheckRollup,headRefOid,baseRefName,mergeable,mergeStateStatus,isCrossRepository',
       ],
     });
   });
@@ -121,6 +121,15 @@ describe('prStatus parses recorded gh pr view output', () => {
   it('closed', async () => {
     const { forge } = forgeWith({ 'pr view': ok(openView({ state: 'CLOSED' })) });
     expect((await forge.prStatus(69)).state).toBe('closed');
+  });
+
+  // Only GitHub's plain "no" makes a PR this repository's own.
+  it('says whether the PR is from a fork, and no answer counts as one', () => {
+    const from = (isCrossRepository?: boolean) =>
+      parsePrView({ ...(openView({}) as object), isCrossRepository }, false, 'r#1').fromFork;
+    expect(from(false)).toBe(false);
+    expect(from(true)).toBe(true);
+    expect(from(undefined)).toBe(true);
   });
 
   // An open, green, unarmed, unqueued PR is "neither armed nor queued".
@@ -203,7 +212,7 @@ describe('prStatus parses recorded gh pr view output', () => {
 });
 
 describe('the other gh calls', () => {
-  // prForBranch lists open PRs on the head branch and returns the first.
+  // prForBranch lists open PRs on the head branch and returns this repository's own.
   it('prForBranch', async () => {
     const { gh, forge } = forgeWith({ 'pr list': ok(fixture('pr-list.json')) });
     expect(await forge.prForBranch('DOR-2391-runtime-journal')).toEqual({
@@ -220,11 +229,32 @@ describe('the other gh calls', () => {
       'DOR-2391-runtime-journal',
       '--state',
       'open',
+      '--limit',
+      '1000',
       '--json',
-      'number,url,headRefOid',
+      'number,url,headRefOid,isCrossRepository',
     ]);
     const none = forgeWith({ 'pr list': ok([]) });
     expect(await none.forge.prForBranch('x')).toBeNull();
+  });
+
+  it("prForBranch never answers with a fork's PR on a branch of the same name", async () => {
+    const pr = (number: number, isCrossRepository?: boolean) => ({
+      number,
+      url: `u${number}`,
+      headRefOid: 'a'.repeat(40),
+      isCrossRepository,
+    });
+    const both = forgeWith({ 'pr list': ok([pr(9, true), pr(8), pr(7, false)]) });
+    expect(await both.forge.prForBranch('dor-12-fix')).toMatchObject({ number: 7 });
+    const forks = forgeWith({ 'pr list': ok([pr(9, true)]) });
+    expect(await forks.forge.prForBranch('dor-12-fix')).toBeNull();
+    const unknown = forgeWith({ 'pr list': ok([pr(8)]) });
+    expect(await unknown.forge.prForBranch('dor-12-fix')).toBeNull();
+    const full = forgeWith({
+      'pr list': ok(Array.from({ length: 1000 }, (_, i) => pr(i + 1, true))),
+    });
+    await expect(full.forge.prForBranch('dor-12-fix')).rejects.toThrow(/there may be more/);
   });
 
   // branchHead reads the ref; a 404 means no branch.
