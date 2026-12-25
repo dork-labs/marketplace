@@ -151,8 +151,8 @@ function releaseGaps(triage: string): string[] {
     ['checks worktrees by command', /git worktree list --porcelain/],
     ['never asks the remote about branches', /A branch pushed with no pull request isn't checked/],
     [
-      'checks open PRs on this host',
-      /No open pull request on this repo's host[\s\S]*scripts\/flow\.ts" prs --json/,
+      "checks open PRs from this repo's own branches",
+      /No open pull request from this repo's own branches[\s\S]*scripts\/flow\.ts" prs --json/,
     ],
     [
       'skips an item whose links name a PR or branch',
@@ -285,8 +285,8 @@ describe('both schedules ship and are documented', () => {
     ['checks worktrees by command', /git worktree list --porcelain/],
     ['never asks the remote about branches', /A branch pushed with no pull request isn't checked/],
     [
-      'checks open PRs on this host',
-      /No open pull request on this repo's host[\s\S]*scripts\/flow\.ts" prs --json/,
+      "checks open PRs from this repo's own branches",
+      /No open pull request from this repo's own branches[\s\S]*scripts\/flow\.ts" prs --json/,
     ],
     [
       'skips an item whose links name a PR or branch',
