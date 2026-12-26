@@ -192,7 +192,11 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
 - **One release PR a day, when any package has notes.** In a fresh worktree from
   `origin/main`, run `npm run release:packages` in `tools/schema-check` (`-- --dry-run` first),
   commit, push, and open it with `scripts/open-pr.sh`. It raises each version, writes each
-  `CHANGELOG.md` section and deletes the notes. Installs see a change only after its release.
+  `CHANGELOG.md` section and deletes the notes.
+- **Merge only what is ready for people to run.** DorkOS installs a package from the tip of
+  `main`, not from its last release. The release is what offers an update to an install that
+  is already on the current version; a fresh install, or an update from an older version, gets
+  everything merged so far, released or not. So holding a release does not hold back a change.
 - **Open a PR with `scripts/open-pr.sh`**, never a bare `gh pr create`
   (`.claude/hooks/pr-create-guard.mjs` refuses that, and the REST and GraphQL creates):
   `scripts/open-pr.sh -C <worktree> --title "<type>(<scope>): <summary>" --body-file <file>`.
