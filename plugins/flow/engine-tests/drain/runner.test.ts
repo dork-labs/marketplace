@@ -533,6 +533,12 @@ describe('flow drain: one item from pick to closing', () => {
     expect(world.forge.calls.at(-1)).toEqual({ method: 'disarm', arg: 7 });
     await tick();
     await reviewerSays('ACME-1', s3, 'clean');
+    // While the forge does not say the PR is ours, nothing arms it.
+    world.forge.status.fromFork = undefined;
+    const armsBefore = world.forge.calls.filter((c) => c.method === 'arm').length;
+    await tick();
+    expect(world.forge.calls.filter((c) => c.method === 'arm')).toHaveLength(armsBefore);
+    world.forge.status.fromFork = false;
     await tick();
     expect(world.forge.calls.filter((c) => c.method === 'arm')).toEqual([
       { method: 'arm', arg: [7, s2] },

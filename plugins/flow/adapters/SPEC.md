@@ -329,10 +329,10 @@ can comment reaches a model with tools otherwise.
   item's comments: an untrusted one keeps its author and time, its text
   withheld.
 - **The marker grants nothing.** Anyone can type the agent's marker or copy its
-  provenance line, so they only ever make flow ignore a comment or skip posting
-  a duplicate. Where a comment counts as the agent's own to show or decide
-  something (where a parked question starts, the question `flow status`
-  shows), the author must be the agent's account; on a shared account, whose
+  provenance line, so they only ever make flow ignore a comment. Where a
+  comment counts as the agent's own to show or decide something (where a parked
+  question starts, the question `flow status` shows, whether flow already posted
+  the same words), the author must be the agent's account; on a shared account, whose
   person posts as that account too, that account plus the agent's signature.
 - **A prose-only adapter is all-untrusted.** With no code that parses the
   tracker's response (no `adapter.ts`, no `getInbox` capability, or the
@@ -985,8 +985,8 @@ declaration.
   `authorIsTrusted` rule. The work order ignores a pin whose value is `false`,
   and GRM-17 flags it. `pin.reason` now comes only from a team member's comment.
   An adapter whose items people outside the team can open must always set the
-  field, `false` when it cannot tell. An adapter at 3.5 still loads: its pins
-  count as before.
+  field, `false` when it cannot tell. Without the field a pin counts, as before, so an
+  adapter at 3.5 still loads.
 - **3.5.0** - additive (MINOR, DOR-5047): the code adapter may declare
   `visibility`, `public` or `private`. Flow signs tracker text in full only for
   `private`; an older adapter, which declares nothing, still loads and its

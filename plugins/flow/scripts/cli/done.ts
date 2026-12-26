@@ -78,12 +78,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     sessionProvenance(ctx, existing?.host),
     trackerVisibility(adapter)
   );
-  const posted = await alreadyPosted(
-    adapter,
-    loaded.config.identity,
-    (item.comments ?? []).slice(-RECENT_COMMENTS),
-    body
-  );
+  const posted = await alreadyPosted(adapter, loaded.config.identity, item.comments, body, 'any');
   const change = projectionFor({ type: 'done' }, { stages });
   const completedAt = ctx.now().toISOString();
 

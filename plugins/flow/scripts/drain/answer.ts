@@ -143,7 +143,8 @@ export interface AnswerRead {
  * could otherwise push a team member's answer out of view.
  *
  * It stops at the first answer, at the park, at the thread's start, or after
- * the last {@link READ_BACK} step. Each reply left alone is reported once.
+ * the last {@link READ_BACK} step. Of the replies left alone, only those among
+ * the latest few are reported, once each, however far back it read.
  *
  * @param input - The item, its latest comments and how to read more.
  * @returns The answer or `null`, and whether every comment since the park was read.
@@ -160,8 +161,15 @@ export async function readAnswer(
     comments = await input.read(next);
     limit = next;
   }
+  const recent = new Set(input.latest.map((comment) => comment.id));
+  const loud: AnswerContext = {
+    ...ctx,
+    onUntrusted: (comment, decision) => {
+      if (recent.has(comment.id)) ctx.onUntrusted?.(comment, decision);
+    },
+  };
   return {
-    reply: findAnswer(item, comments, since, ctx),
+    reply: findAnswer(item, comments, since, loud),
     complete: reachesPark(comments, limit, since, ctx.identity),
   };
 }

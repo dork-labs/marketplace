@@ -163,8 +163,13 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       sessionProvenance(ctx),
       trackerVisibility(adapter)
     );
-    const last = (item.comments ?? []).at(-1);
-    commented = !(await alreadyPosted(adapter, loaded.config.identity, [last], body));
+    commented = !(await alreadyPosted(
+      adapter,
+      loaded.config.identity,
+      item.comments,
+      body,
+      'latest'
+    ));
     if (!ctx.dryRun && commented) await adapter.comment(item, body);
   }
   if (!ctx.dryRun) {

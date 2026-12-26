@@ -241,9 +241,8 @@ export interface PinInfo {
   /**
    * Whether that account is a team member acting for themselves, by the rule
    * `authorIsTrusted` uses (contract 3.6.0). `false` means the label does not
-   * count as a pin ({@link isPinned}). Absent when the tracker does not say who
-   * added it; an adapter whose items people outside the team can open must
-   * always set it.
+   * count as a pin ({@link isPinned}). Absent when who added it was not read; an
+   * adapter whose items people outside the team can open must always set it.
    */
   actorIsTrusted?: boolean;
 }

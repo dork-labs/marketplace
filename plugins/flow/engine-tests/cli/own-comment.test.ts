@@ -38,28 +38,45 @@ describe('alreadyPosted', () => {
   it("counts the agent's own comment and never someone else's copy", async () => {
     for (const identity of [AUTO, { ...AUTO, agent: 'bot' }, { ...AUTO, reviewer: null }]) {
       const { fake } = adapter();
-      expect(await alreadyPosted(fake, identity, [by('bot')], BODY)).toBe(true);
-      expect(await alreadyPosted(fake, identity, [by('guest')], BODY)).toBe(false);
-      expect(await alreadyPosted(fake, identity, [by('')], BODY)).toBe(false);
+      expect(await alreadyPosted(fake, identity, [by('bot')], BODY, 'latest')).toBe(true);
+      expect(await alreadyPosted(fake, identity, [by('guest')], BODY, 'latest')).toBe(false);
+      expect(await alreadyPosted(fake, identity, [by('')], BODY, 'latest')).toBe(false);
     }
   });
 
   it('on a shared account, does not count the same words with no signature', async () => {
     const { fake } = adapter();
     const shared = { ...AUTO, reviewer: null };
-    expect(await alreadyPosted(fake, shared, [by('bot', 'Which one?')], BODY)).toBe(false);
+    expect(await alreadyPosted(fake, shared, [by('bot', 'Which one?')], BODY, 'latest')).toBe(
+      false
+    );
   });
 
   it('looks up the account only when the words match', async () => {
     const { fake, asked } = adapter();
-    expect(await alreadyPosted(fake, AUTO, [undefined], BODY)).toBe(false);
-    expect(await alreadyPosted(fake, AUTO, [by('bot', 'Other words')], BODY)).toBe(false);
+    expect(await alreadyPosted(fake, AUTO, undefined, BODY, 'latest')).toBe(false);
+    expect(await alreadyPosted(fake, AUTO, [by('bot', 'Other words')], BODY, 'latest')).toBe(false);
     expect(asked.times).toBe(0);
   });
 
   it('posts again when the adapter cannot say who it is', async () => {
     const { fake, asked } = adapter([]);
-    expect(await alreadyPosted(fake, AUTO, [by('bot')], BODY)).toBe(false);
+    expect(await alreadyPosted(fake, AUTO, [by('bot')], BODY, 'latest')).toBe(false);
     expect(asked.times).toBe(0);
+  });
+
+  // Purpose: a stranger's comment after a failed attempt is no reply, so the
+  // retry must not post twice; a team member's is, so asking again posts anew.
+  it('passes over comments from outside the team when it looks for the latest', async () => {
+    const { fake } = adapter();
+    const guest = { ...by('guest', 'Hi'), authorIsTrusted: false };
+    expect(await alreadyPosted(fake, AUTO, [by('bot'), guest], BODY, 'latest')).toBe(true);
+    expect(await alreadyPosted(fake, AUTO, [by('bot'), by('mira', 'B')], BODY, 'latest')).toBe(
+      false
+    );
+    expect(await alreadyPosted(fake, AUTO, [by('bot'), by('mira', 'B')], BODY, 'any')).toBe(true);
+    // Flow's own later comment still counts as the latest when it posts as an app.
+    const app = { ...by('bot', 'Later'), authorIsTrusted: false };
+    expect(await alreadyPosted(fake, AUTO, [by('bot'), app], BODY, 'latest')).toBe(false);
   });
 });

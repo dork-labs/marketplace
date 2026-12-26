@@ -290,8 +290,13 @@ async function blocked(ctx: VerbContext, run: DrainRun): Promise<VerbResult> {
   );
   // Skip only a retry of this same question (still the item's latest comment):
   // after anyone replies, asking again posts anew, which the drain anchors on.
-  const last = (item.comments ?? []).at(-1);
-  const repeat = await alreadyPosted(adapter, loaded.config.identity, [last], body);
+  const repeat = await alreadyPosted(
+    adapter,
+    loaded.config.identity,
+    item.comments,
+    body,
+    'latest'
+  );
   if (!repeat) await adapter.comment(item, body);
   await applyAndVerify(adapter, item, projectionFor({ type: 'needs-input' }, { stages }));
 

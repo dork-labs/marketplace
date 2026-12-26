@@ -554,7 +554,11 @@ describe('flow report blocked', () => {
   it('re-asks the same question after a reply, and skips only an exact retry', async () => {
     writeRun(drain());
     writeFileSync(path.join(project.dir, 'q.md'), 'Which export format?\n');
-    const tracker = new FakeTracker({ team: ACME_TEAM, items: [claimedItem()] });
+    const tracker = new FakeTracker({
+      team: ACME_TEAM,
+      members: ['mira'],
+      items: [claimedItem()],
+    });
     const first = await flow(
       ['report', 'ACME-12', 'blocked', '--question-file', 'q.md'],
       undefined,
@@ -566,7 +570,7 @@ describe('flow report blocked', () => {
     writeRun(drain());
     await flow(['report', 'ACME-12', 'blocked', '--question-file', 'q.md'], undefined, tracker);
     expect(tracker.backlog.comments?.['ACME-12']).toHaveLength(asked);
-    // After a person replies, the same question is posted again.
+    // After a team member replies, the same question is posted again.
     tracker.backlog.comments!['ACME-12']!.push({
       id: 'reply',
       author: 'mira',

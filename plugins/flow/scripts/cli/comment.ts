@@ -19,7 +19,7 @@ import { signBody, trackerVisibility } from './provenance.ts';
 import { flagText, removeScratch } from './scratch-file.ts';
 import { runFor, sessionProvenance, setupWrite } from './work-write.ts';
 
-/** How many latest comments to read: only the last is compared, for a retry. */
+/** How many latest comments to read, to spot a retry. */
 const RECENT_COMMENTS = 10;
 
 /**
@@ -45,8 +45,13 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     sessionProvenance(ctx, runFor(store, item)?.host),
     trackerVisibility(adapter)
   );
-  const last = (item.comments ?? []).at(-1);
-  const posted = !(await alreadyPosted(adapter, loaded.config.identity, [last], body));
+  const posted = !(await alreadyPosted(
+    adapter,
+    loaded.config.identity,
+    item.comments,
+    body,
+    'latest'
+  ));
   if (!ctx.dryRun) {
     if (posted) await adapter.comment(item, body);
     removeScratch(ctx, given?.scratch);

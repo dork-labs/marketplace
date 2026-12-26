@@ -119,7 +119,7 @@ const NODE = 'node --experimental-strip-types';
  * writes a file or picks a remote (`prs` takes only `--for` and `--no-behind`).
  * Never `snapshot`: its `--out` writes to any path it is given.
  */
-const READ_VERBS = ['audit', 'next', 'prs', 'autonomy'];
+const READ_VERBS = ['audit', 'next', 'prs', 'show', 'autonomy'];
 
 /**
  * `flow` invocations allowed only exactly: their other flags write (`retro --file`,

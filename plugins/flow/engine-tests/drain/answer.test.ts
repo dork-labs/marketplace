@@ -231,12 +231,12 @@ describe('readAnswer', () => {
     });
   });
 
-  // Purpose: past the last step it says it did not read everything, and each
-  // reply left alone is reported once, not once per read.
+  // Purpose: past the last step it says it did not read everything, and it
+  // reports only the latest few replies left alone, once each.
   it('says when it could not read back to the park, reporting each reply once', async () => {
     const out = await reading(thread(120, false), PARKED);
     expect(out).toMatchObject({ reply: null, complete: false, reads: [50, 100] });
     expect(new Set(out.left).size).toBe(out.left.length);
-    expect(out.left).toHaveLength(100);
+    expect(out.left).toHaveLength(10);
   });
 });

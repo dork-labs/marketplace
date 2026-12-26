@@ -99,8 +99,10 @@ const PROJECT_RELATION_PAGE = 10;
 
 /** How many labels one project read asks for. A full page may not be all of them. */
 const PROJECT_LABEL_PAGE = 20;
-/** How many history events and comments the pin read looks through. */
+/** How many comments the pin read looks through, and how many history events one page holds. */
 const PIN_READ_DEPTH = 50;
+/** How many history pages the pin read looks through for who added the label. */
+export const PIN_HISTORY_MAX_PAGES = 5;
 /** A backstop against a cursor that never ends. */
 const MAX_PAGES = 200;
 
@@ -219,18 +221,29 @@ const USER_TRUST_FIELDS =
  */
 export const COMMENT_TRUST_FIELDS = `user { ${USER_TRUST_FIELDS} } botActor { type }`;
 
+/** One page of an issue's history, newest first, for who added the `pin` label. */
+const PIN_HISTORY = `pageInfo { hasNextPage endCursor }
+      nodes { createdAt actor { name ${USER_TRUST_FIELDS} } botActor { type } addedLabels { name parent { name } } }`;
+
 /**
  * Who pinned an item and why (contract 3.2.0): its history, for the event
- * that added the `pin` label, and its comments, for the latest one starting
- * `pin:`, each with what its author's trust is read from (contract 3.6.0).
- * Read only for items that carry the label.
+ * that added the `pin` label; its creator, for a label it was created with; and
+ * its comments, for the latest one starting `pin:`. Each comes with what that
+ * person's trust is read from (contract 3.6.0). Read only for items that carry
+ * the label.
  */
 export const PIN_QUERY = `query FlowPin($id: String!, $teamId: ID!) {
   issue(id: $id) {
     identifier
-    history(first: ${PIN_READ_DEPTH}) { nodes { createdAt actor { name ${USER_TRUST_FIELDS} } botActor { type } addedLabels { name parent { name } } } }
+    createdAt creator { name ${USER_TRUST_FIELDS} } botActor { type }
+    history(first: ${PIN_READ_DEPTH}) { ${PIN_HISTORY} }
     comments(first: ${PIN_READ_DEPTH}) { nodes { id body createdAt ${COMMENT_TRUST_FIELDS} } }
   }
+}`;
+
+/** The next page of {@link PIN_QUERY}'s history, when the newest events don't add the label. */
+export const PIN_HISTORY_QUERY = `query FlowPinHistory($id: String!, $teamId: ID!, $after: String!) {
+  issue(id: $id) { history(first: ${PIN_READ_DEPTH}, after: $after) { ${PIN_HISTORY} } }
 }`;
 
 /** One issue, fully normalized, with its team for the scope check. */
@@ -542,18 +555,23 @@ interface RawNestedPage {
 /** What {@link PIN_QUERY} returns for one issue. */
 export interface RawPinRead {
   identifier?: string | null;
-  history?: {
-    nodes?:
-      | {
-          createdAt?: string | null;
-          actor?: (RawUser & { name?: string | null }) | null;
-          botActor?: { type?: string | null } | null;
-          addedLabels?: RawLabel[] | null;
-        }[]
-      | null;
-  } | null;
+  createdAt?: string | null;
+  creator?: RawNamedUser | null;
+  botActor?: { type?: string | null } | null;
+  history?: RawPage<RawPinEvent> | null;
   comments?: { nodes?: RawComment[] | null } | null;
 }
+
+/** One history event of {@link PIN_QUERY}. */
+interface RawPinEvent {
+  createdAt?: string | null;
+  actor?: RawNamedUser | null;
+  botActor?: { type?: string | null } | null;
+  addedLabels?: RawLabel[] | null;
+}
+
+/** A user with their display name. */
+type RawNamedUser = RawUser & { name?: string | null };
 
 /** A user, with what their trust is read from ({@link USER_TRUST_FIELDS}). */
 interface RawUser {
@@ -931,13 +949,21 @@ export function projectPinReason(description: string | null | undefined): string
 /** The bare label the work order reads as a pin. */
 const PIN_LABEL = 'pin';
 
+/** Whether a history event added the bare `pin` label. */
+function addsPin(event: RawPinEvent | null | undefined): boolean {
+  return (event?.addedLabels ?? []).some((label) => namespacedLabel(label) === PIN_LABEL);
+}
+
 /**
  * Read who pinned an item and why: the latest history event that added the
  * bare `pin` label (its actor and time, and whether that was a team member
  * acting for themselves), and the latest team member's comment whose text
  * starts with `pin:` (the rest of its first line is the reason). Both are
- * trusted by {@link isTrustedComment}'s rule. Each field is left out when
- * Linear does not say.
+ * trusted by {@link isTrustedComment}'s rule.
+ *
+ * With no such event in the whole history, the item was created with the
+ * label, so its creator set it. With more history than was read, nobody is
+ * known to have set it, so the pin is not trusted.
  *
  * @param read - The issue as {@link PIN_QUERY} returns it.
  * @param teamId - The configured team's Linear id.
@@ -946,9 +972,7 @@ const PIN_LABEL = 'pin';
 export function pinInfoOf(read: RawPinRead | null | undefined, teamId: string): PinInfo {
   const pin: PinInfo = {};
   const added = (read?.history?.nodes ?? [])
-    .filter((event) =>
-      (event?.addedLabels ?? []).some((label) => namespacedLabel(label) === PIN_LABEL)
-    )
+    .filter(addsPin)
     .filter((event) => typeof event.createdAt === 'string')
     .sort((a, b) => (b.createdAt as string).localeCompare(a.createdAt as string))[0];
   if (added !== undefined) {
@@ -956,6 +980,13 @@ export function pinInfoOf(read: RawPinRead | null | undefined, teamId: string): 
     if (added.actor?.name) pin.actorName = added.actor.name;
     pin.at = added.createdAt as string;
     pin.actorIsTrusted = isTrustedComment({ user: added.actor, botActor: added.botActor }, teamId);
+  } else if (read?.history?.pageInfo?.hasNextPage === true) {
+    pin.actorIsTrusted = false;
+  } else if (read?.creator !== undefined) {
+    if (read.creator?.id) pin.actor = read.creator.id;
+    if (read.creator?.name) pin.actorName = read.creator.name;
+    if (read.createdAt) pin.at = read.createdAt;
+    pin.actorIsTrusted = isTrustedComment({ user: read.creator, botActor: read.botActor }, teamId);
   }
   const comment = (read?.comments?.nodes ?? [])
     .filter(
@@ -1081,6 +1112,7 @@ export function readDocument(query: string): string {
     PROJECTS_QUERY,
     PROJECT_INFO_QUERY,
     PIN_QUERY,
+    PIN_HISTORY_QUERY,
     ITEM_QUERY,
     ITEM_WITH_COMMENTS_QUERY,
     INBOX_QUERY,
@@ -1515,6 +1547,29 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
     return ownIssue(data.issue, identifier, { id: teamId, key });
   }
 
+  /**
+   * One pinned issue's {@link PIN_QUERY} read, with its history read back until
+   * an event adds the label, it ends, or {@link PIN_HISTORY_MAX_PAGES} is reached.
+   */
+  async function readPin(id: string, teamId: string): Promise<RawPinRead | null | undefined> {
+    const { issue } = await graphql<{ issue?: RawPinRead | null }>(PIN_QUERY, { id, teamId });
+    if (!issue) return issue;
+    let history = issue.history;
+    const nodes = [...(history?.nodes ?? [])];
+    for (let page = 1; page < PIN_HISTORY_MAX_PAGES; page += 1) {
+      const after = history?.pageInfo?.hasNextPage === true ? history.pageInfo.endCursor : null;
+      if (nodes.some(addsPin) || !after) break;
+      const more = await graphql<{ issue?: Pick<RawPinRead, 'history'> | null }>(
+        PIN_HISTORY_QUERY,
+        { id, teamId, after }
+      );
+      history = more.issue?.history;
+      if (!history) throw new TrackerError('Linear did not give the rest of its history');
+      nodes.push(...(history.nodes ?? []));
+    }
+    return { ...issue, history: { ...history, nodes } };
+  }
+
   async function backlogSnapshot(
     opts: { includeClosed?: boolean } = {},
     maxPages = MAX_PAGES
@@ -1576,11 +1631,7 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       for (const item of items) {
         if (!item.labels.includes(PIN_LABEL)) continue;
         try {
-          const data = await graphql<{ issue?: RawPinRead | null }>(PIN_QUERY, {
-            id: item.id,
-            teamId,
-          });
-          item.pin = pinInfoOf(data.issue, teamId);
+          item.pin = pinInfoOf(await readPin(item.id, teamId), teamId);
         } catch (error) {
           warn(
             `who pinned ${item.identifier} could not be read (${error instanceof Error ? error.message : String(error)}); its pin shows no reason`

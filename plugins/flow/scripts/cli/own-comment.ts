@@ -1,7 +1,7 @@
 /**
  * Whether flow already posted a comment, for the verbs that must not post the
  * same words twice on a retry (`flow ask`, `comment`, `done`, `triage`,
- * `report blocked` and the drain's parks and notices).
+ * `report blocked`, `self-test --file`, and the drain's parks and notices).
  *
  * The words alone prove nothing: anyone who can comment can copy them. So a
  * match counts only when the comment is the agent's own by its account
@@ -15,11 +15,18 @@
 
 import { authoredByAgent, type CommentIdentity } from '../comment-response.ts';
 import type { CodeAdapter, ItemComment } from '../tracker/types.ts';
+import { isTrustedAuthor } from '../work-item.ts';
 import { unsignedBody } from './provenance.ts';
 
 /**
- * Whether one of `candidates` is the agent's own comment with the same words
- * as `body`, signatures aside.
+ * Which comments a repeat is looked for in: `any` of those given, or only the
+ * `latest`. For `latest`, comments from outside the team are passed over, so
+ * they neither count as a reply nor cause a second post.
+ */
+export type RepeatScope = 'any' | 'latest';
+
+/**
+ * Whether posting `body` would repeat the agent's own comment, signatures aside.
  *
  * The agent's account is looked up only when some comment has the same words,
  * so an ordinary post costs no extra tracker read. An account that cannot be
@@ -29,22 +36,22 @@ import { unsignedBody } from './provenance.ts';
  *
  * @param adapter - The tracker adapter.
  * @param identity - Config `identity`, `agent` as written (`"auto"` or an id).
- * @param candidates - The comments that count: only the latest, for most verbs.
+ * @param comments - The item's recent comments, oldest first.
  * @param body - The comment about to be posted.
- * @returns `true` when posting it would repeat the agent's own comment.
+ * @param scope - Which of them count.
+ * @returns `true` when the agent already posted it.
  */
 export async function alreadyPosted(
   adapter: CodeAdapter,
   identity: CommentIdentity,
-  candidates: readonly (ItemComment | undefined)[],
-  body: string
+  comments: readonly ItemComment[] | undefined,
+  body: string,
+  scope: RepeatScope
 ): Promise<boolean> {
   const words = unsignedBody(body);
-  const same = candidates.filter(
-    (comment): comment is ItemComment =>
-      comment !== undefined && unsignedBody(comment.body) === words
-  );
-  if (same.length === 0) return false;
+  const same = (comment: ItemComment) => unsignedBody(comment.body) === words;
+  const given = comments ?? [];
+  if (!given.some(same)) return false;
   let agent = identity.agent;
   if (agent === 'auto') {
     if (!adapter.capabilities.includes('getCurrentUser')) return false;
@@ -55,5 +62,15 @@ export async function alreadyPosted(
     reviewer: identity.reviewer,
     marker: identity.marker,
   };
-  return same.some((comment) => authoredByAgent({ ...comment, mentions: [] }, resolved));
+  const own = (comment: ItemComment) =>
+    same(comment) && authoredByAgent({ ...comment, mentions: [] }, resolved);
+  if (scope === 'any') return given.some(own);
+  const latest = [...given]
+    .reverse()
+    .find(
+      (comment) =>
+        isTrustedAuthor({ ...comment, mentions: [] }) ||
+        (comment.author !== '' && comment.author === agent)
+    );
+  return latest !== undefined && own(latest);
 }

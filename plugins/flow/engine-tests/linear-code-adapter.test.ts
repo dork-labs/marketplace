@@ -2120,6 +2120,68 @@ describe('the work order reads (contract 3.2.0)', () => {
     expect(linear.pinInfoOf(null, TEAM.id)).toEqual({});
   });
 
+  it('trusts a pin set at creation by its creator, and none when the history was cut off', () => {
+    const member = { ...PIN_MEMBER, id: 'user-lead', name: 'Lee Example' };
+    const read = (over: Partial<linear.RawPinRead>): linear.RawPinRead => ({
+      createdAt: '2026-11-20T00:00:00.000Z',
+      creator: member,
+      botActor: null,
+      history: { pageInfo: { hasNextPage: false }, nodes: [] },
+      ...over,
+    });
+    expect(linear.pinInfoOf(read({}), TEAM.id)).toEqual({
+      actor: 'user-lead',
+      actorName: 'Lee Example',
+      at: '2026-11-20T00:00:00.000Z',
+      actorIsTrusted: true,
+    });
+    for (const over of [
+      { creator: null },
+      { creator: { ...member, guest: true } },
+      { botActor: { type: 'integration' } },
+      { history: { pageInfo: { hasNextPage: true }, nodes: [] } },
+    ]) {
+      expect(linear.pinInfoOf(read(over), TEAM.id).actorIsTrusted).toBe(false);
+    }
+  });
+
+  it('reads history back to the event that added the label, up to a limit', async () => {
+    const pinnedCore = structuredClone(CORE_PAGE_1) as typeof CORE_PAGE_1;
+    (pinnedCore.team.issues.nodes[0].labels as { nodes: unknown[] }).nodes.push({
+      id: 'lbl-pin',
+      name: 'pin',
+      parent: null,
+    });
+    const page = (nodes: unknown[], more: boolean) => ({
+      pageInfo: { hasNextPage: more, endCursor: more ? 'next' : null },
+      nodes,
+    });
+    for (const found of [true, false]) {
+      const { adapter, calls } = build((call) => {
+        if (call.operation === 'FlowPin') {
+          return okEnvelope({ issue: { ...PIN_READ.issue, history: page([], true) } });
+        }
+        if (call.operation === 'FlowPinHistory') {
+          const nodes = found ? PIN_READ.issue.history.nodes : [];
+          return okEnvelope({ issue: { history: page(nodes, true) } });
+        }
+        return call.operation === 'FlowSnapshotCore' && call.variables.after === null
+          ? okEnvelope(pinnedCore)
+          : snapshotRoute(call);
+      });
+      const snapshot = await adapter.getBacklogSnapshot();
+      const pin = snapshot.items.find((item) => item.identifier === 'DOR-101')?.pin;
+      expect(pin?.actorIsTrusted).toBe(found);
+      const reads = calls.filter((call) => call.operation === 'FlowPinHistory');
+      expect(reads).toHaveLength(found ? 1 : linear.PIN_HISTORY_MAX_PAGES - 1);
+      expect(reads[0].variables).toEqual({
+        id: 'uuid-DOR-101',
+        teamId: TEAM.id,
+        after: 'next',
+      });
+    }
+  });
+
   it('trusts a pin and its reason only from a team member acting for themselves (contract 3.6.0)', () => {
     const outsiders = [
       { user: { ...PIN_MEMBER, id: 'u', guest: true }, botActor: null },

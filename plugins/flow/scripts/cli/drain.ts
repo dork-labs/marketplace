@@ -215,8 +215,7 @@ export function parker(
     // Skip only a retry of this same park: the identical comment is still the
     // item's latest. After anyone has replied, a new park posts a new comment,
     // which is what findAnswer anchors the next answer on.
-    const last = (item.comments ?? []).at(-1);
-    const posted = await alreadyPosted(adapter, config.identity, [last], body);
+    const posted = await alreadyPosted(adapter, config.identity, item.comments, body, 'latest');
     if (!posted) await adapter.comment(item, body);
     await applyAndVerify(adapter, item, projectionFor({ type: 'needs-input' }, { stages }));
   };
@@ -432,8 +431,7 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
     async comment(identifier, body) {
       const item = await adapter.getItem(identifier, { comments: RECENT_COMMENTS });
       // A retry of the same notice (the same words are the latest comment) posts nothing.
-      const last = (item.comments ?? []).at(-1);
-      if (await alreadyPosted(adapter, config.identity, [last], body)) return;
+      if (await alreadyPosted(adapter, config.identity, item.comments, body, 'latest')) return;
       await adapter.comment(item, body);
     },
   });

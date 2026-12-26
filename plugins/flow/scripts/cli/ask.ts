@@ -250,8 +250,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     trackerVisibility(adapter)
   );
   // Skip only a retry of this same question (still the item's latest comment).
-  const last = (item.comments ?? []).at(-1);
-  const repeat = await alreadyPosted(adapter, config.identity, [last], body);
+  const repeat = await alreadyPosted(adapter, config.identity, item.comments, body, 'latest');
   if (!ctx.dryRun) {
     if (!repeat) await adapter.comment(item, body);
     // The label landed even when the re-read can't show it (DOR-3809): record
