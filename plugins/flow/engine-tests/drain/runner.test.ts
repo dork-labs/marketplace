@@ -2533,6 +2533,30 @@ describe('flow drain: handoff on a limit (§5)', () => {
     expect(comments()).toHaveLength(1);
   });
 
+  it('ask: a comment that posted before its call failed is not posted again', async () => {
+    // Purpose: the tracker took the notice but the reply was lost, so the next
+    // pass retries. It must find its own comment and only record the time.
+    const { from } = await started({ handoff: 'ask' });
+    rejected(from);
+    const adapter = world.tracker.adapter;
+    const real = adapter.comment.bind(adapter);
+    let calls = 0;
+    adapter.comment = async (...args: Parameters<typeof real>) => {
+      calls += 1;
+      await real(...args);
+      if (calls === 1) throw new Error('the reply was lost');
+    };
+    clock += 60_000;
+    await tick();
+    expect(comments()).toHaveLength(1);
+    expect(runOf('ACME-1').limit).toMatchObject({ state: 'pending-approval', notifiedAt: null });
+    clock += 60_000;
+    await tick();
+    expect(calls).toBe(1);
+    expect(comments()).toHaveLength(1);
+    expect(runOf('ACME-1').limit?.notifiedAt).toBe(new Date(clock).toISOString());
+  });
+
   it("ask: the account's reset resumes the same session, with no approval", async () => {
     // Purpose: Decision D5; the warm session goes on after its own reset.
     const { from, old } = await started({ handoff: 'ask' });
