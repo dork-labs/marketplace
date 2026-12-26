@@ -4,6 +4,18 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.111.0
+
+**Reinstall Flow to receive this change.**
+
+- A `pin` label no longer moves an item to the top when someone outside the team added it, and the reason shown comes only from a team member's `pin:` comment. The groom reports a pin added by anyone else.
+- When Flow checks whether it already posted a comment, it looks only at its own comments, and comments from outside the team no longer lead to a second post.
+- A parked item's answer is found even when many other comments came after it. `flow show` also reads further back when comments from outside the team fill the latest ones.
+- An unattended run whose recorded pull request isn't from your repository's own branches now stops and asks.
+- Adapter contract 3.6.0 adds the optional `pin.actorIsTrusted`. Existing adapters keep working.
+- The adapter contract now says plainly what a trusted pin or comment is: one from a team member's account, by them or by an app or agent working for them. Neither is trusted when the tracker records that an app made it. What counts hasn't changed.
+- `flow ask --json` reports `commented` correctly: `true` when this run posted the question, `false` on a retry that found it already there.
+
 ## 0.110.2
 
 **Reinstall Flow to receive this change.**
