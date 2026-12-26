@@ -2182,7 +2182,7 @@ describe('the work order reads (contract 3.2.0)', () => {
     }
   });
 
-  it("trusts a pin and its reason only when added from a team member's account, by them or by an app or agent working for them (contract 3.6.0)", () => {
+  it("trusts a pin and its reason only when added from a team member's account, with no app recorded as adding it (contract 3.6.0)", () => {
     const outsiders = [
       { user: { ...PIN_MEMBER, id: 'u', guest: true }, botActor: null },
       { user: { ...PIN_MEMBER, id: 'u', app: true }, botActor: null },

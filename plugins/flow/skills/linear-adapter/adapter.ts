@@ -957,9 +957,10 @@ function addsPin(event: RawPinEvent | null | undefined): boolean {
 /**
  * Read who pinned an item and why: the latest history event that added the
  * bare `pin` label (its actor and time, and whether it was added from a team
- * member's account, by them or by an app or agent working for them), and the
- * latest team member's comment whose text starts with `pin:` (the rest of its
- * first line is the reason). Both are trusted by {@link isTrustedComment}'s rule.
+ * member's account, by them or by an app or agent working for them, with no app
+ * recorded as adding it), and the latest team member's comment whose text
+ * starts with `pin:` (the rest of its first line is the reason). Both are
+ * trusted by {@link isTrustedComment}'s rule.
  *
  * With no such event in the whole history, the item was created with the
  * label, so its creator set it. With more history than was read, nobody is
