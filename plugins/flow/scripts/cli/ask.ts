@@ -314,7 +314,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       question,
       answeredBy: who.answeredBy,
       answeredByAtDeadline: who.answeredByAtDeadline,
-      commented: !alreadyPosted && !ctx.dryRun,
+      commented: !repeat && !ctx.dryRun,
       recorded: existing !== undefined && !ctx.dryRun,
     },
     text: `${ctx.dryRun ? 'Would ask' : 'Asked'} on ${identifier}: ${question.text.split('\n')[0]}.${when}`,

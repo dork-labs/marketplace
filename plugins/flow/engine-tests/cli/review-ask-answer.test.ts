@@ -1011,6 +1011,31 @@ describe('flow ask', () => {
     expect(tracker.backlog.items[0].labels).toContain('agent/needs-input');
   });
 
+  // Purpose: a retry after the question went through must not ask twice, and
+  // `commented` says which run posted it. A copy by someone else is not ours.
+  it('posts the question once across a retry, and says which run posted it', async () => {
+    writeRun({ stage: 'execute', status: 'running' });
+    const tracker = new FakeTracker({
+      team: ACME_TEAM,
+      members: ['someone-else'],
+      items: [started()],
+    });
+    const dry = await flow([...ASK, '--dry-run'], { tracker });
+    expect(dry.json).toMatchObject({ commented: false });
+    expect(comments(tracker)).toHaveLength(0);
+    const first = await flow(ASK, { tracker });
+    expect(first.json).toMatchObject({ commented: true });
+    const retry = await flow(ASK, { tracker });
+    expect(retry.code).toBe(EXIT.ok);
+    expect(retry.json).toMatchObject({ commented: false });
+    expect(comments(tracker)).toHaveLength(1);
+
+    tracker.backlog.comments!['ACME-12']![0].author = 'someone-else';
+    const copied = await flow(ASK, { tracker });
+    expect(copied.json).toMatchObject({ commented: true });
+    expect(comments(tracker)).toHaveLength(2);
+  });
+
   // Purpose: at Tell me after a question off the floor gets the project's wait
   // (4 hours unless the dial says otherwise); silence then means the pick.
   it('sets the deadline from the dial at Tell me after', async () => {
