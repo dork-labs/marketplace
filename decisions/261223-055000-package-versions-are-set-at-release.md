@@ -33,8 +33,8 @@ We will never let an author choose a package version on a branch. A change to a 
 
 ### Negative
 
-- `main` carries unreleased changes until the day's release pull request merges. Installs see a change only after its release, up to a day later.
-- Releasing is a hand run (a person or agent runs the script and opens the pull request with `scripts/open-pr.sh`) until a release app has its own identity; then a scheduled workflow does it. A day nobody runs it is a day nothing ships.
+- `main` carries unreleased changes until the day's release pull request merges. An install already on the current version is offered a change only after its release, up to a day later. (Corrected 2026-12-26: a fresh install, or an update from an older version, takes the tip of `main`, so it gets merged changes before their release. Holding a release does not hold them back.)
+- Releasing is a hand run (a person or agent runs the script and opens the pull request with `scripts/open-pr.sh`) until a release app has its own identity; then a scheduled workflow does it. A day nobody runs it is a day no up-to-date install is offered anything.
 - A note the release leaves behind (in the queue, one that landed after the release was built) cannot be told apart from one the release missed, so it is printed rather than failed. It ships in the next release.
 - Authors must learn a new file and stop a habit; agent instructions that said "bump the version" had to change everywhere at once.
 
