@@ -239,10 +239,11 @@ export interface PinInfo {
   /** When the `pin` label was added, ISO-8601. */
   at?: string;
   /**
-   * Whether that account is a team member acting for themselves, by the rule
-   * `authorIsTrusted` uses (contract 3.6.0). `false` means the label does not
-   * count as a pin ({@link isPinned}). Absent when who added it was not read; an
-   * adapter whose items people outside the team can open must always set it.
+   * Whether the label was added from a team member's account, by them or by an
+   * app or agent working for them, and the tracker doesn't record that an app
+   * added it: the rule `authorIsTrusted` uses (contract 3.6.0). `false` means the label does not count as a pin ({@link isPinned}).
+   * Absent when who added it was not read; an adapter whose items people
+   * outside the team can open must always set it.
    */
   actorIsTrusted?: boolean;
 }
