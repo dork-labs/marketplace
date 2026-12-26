@@ -301,10 +301,10 @@ can comment reaches a model with tools otherwise.
   bot or app account, and not deactivated. Workspace membership alone is not
   enough where the tracker has teams: a member of another team is untrusted.
 - **A comment an app wrote for a member is untrusted** when the tracker records
-  the app (an OAuth integration posting in the member's name). A member's own
-  API key leaves no such record, so its comments read as the member's: anyone
-  holding a member's key or grant can start a turn, which makes those as
-  sensitive as the member's login.
+  the app (an OAuth integration posting in the member's name). An app or agent
+  using a member's login or API key may leave no such record, and its comments
+  then read as the member's: anyone holding a member's key or grant can start a
+  turn, which makes those as sensitive as the member's login.
 - **Never from anything the commenter controls**: not the comment's text, not a
   display name, not an email address or its domain, not a mention.
 - **When the adapter cannot tell, it is `false`.** A transport that returns no
@@ -981,8 +981,9 @@ declaration.
 ### What each version added
 
 - **3.6.0** - additive (MINOR): who may pin. `pin` gains optional
-  `actorIsTrusted`: whether the account that added the label passes the
-  `authorIsTrusted` rule. The work order ignores a pin whose value is `false`,
+  `actorIsTrusted`: whether the label was added from a team member's account, by
+  them or by an app or agent working for them (the `authorIsTrusted` rule). The
+  work order ignores a pin whose value is `false`,
   and GRM-17 flags it. `pin.reason` now comes only from a team member's comment.
   An adapter whose items people outside the team can open must always set the
   field, `false` when it cannot tell. Without the field a pin counts, as before, so an

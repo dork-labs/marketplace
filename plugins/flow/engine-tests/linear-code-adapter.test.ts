@@ -752,7 +752,7 @@ describe('getCurrentUser and getItem', () => {
     // comment with no user, and a user Linear sent without the flags are each
     // untrusted; only an active, non-guest, non-app user is a member. A member
     // of the workspace but not of the configured team is untrusted (Security's
-    // S3), and so is a member's comment an app wrote for them (botActor, S4).
+    // S3), and so is a comment Linear records an app wrote (botActor, S4).
     // Fails if any field flow can't confirm defaults to trusted.
     const member = {
       id: 'u-m',
@@ -2182,7 +2182,7 @@ describe('the work order reads (contract 3.2.0)', () => {
     }
   });
 
-  it('trusts a pin and its reason only from a team member acting for themselves (contract 3.6.0)', () => {
+  it("trusts a pin and its reason only when added from a team member's account, by them or by an app or agent working for them (contract 3.6.0)", () => {
     const outsiders = [
       { user: { ...PIN_MEMBER, id: 'u', guest: true }, botActor: null },
       { user: { ...PIN_MEMBER, id: 'u', app: true }, botActor: null },

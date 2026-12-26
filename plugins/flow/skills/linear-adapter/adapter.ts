@@ -216,8 +216,8 @@ const USER_TRUST_FIELDS =
 
 /**
  * The fields a comment's trust is read from (contract 3.0.0): its author's
- * {@link USER_TRUST_FIELDS}, and whether an app wrote the comment for them
- * (`botActor`). Needs `$teamId`.
+ * {@link USER_TRUST_FIELDS}, and whether Linear records that an app wrote
+ * the comment (`botActor`). Needs `$teamId`.
  */
 export const COMMENT_TRUST_FIELDS = `user { ${USER_TRUST_FIELDS} } botActor { type }`;
 
@@ -612,15 +612,15 @@ export function isMemberUser(user: RawComment['user']): boolean {
 
 /**
  * Whether a comment's author is trusted (contract 3.0.0): a workspace member
- * by {@link isMemberUser} who is also on the configured team (DOR-3677), and
- * who wrote it themselves. A comment an app posted for a member carries a
- * `botActor`, so it is not trusted; a member's own API key leaves no such
- * mark and reads as the member (see `adapters/SPEC.md`). A `botActor` field
- * Linear left out reads as not trusted.
+ * by {@link isMemberUser} who is also on the configured team (DOR-3677), with
+ * no app recorded as its writer. When Linear records an app, the comment
+ * carries a `botActor` and is not trusted. An app or agent using a member's
+ * login or API key may leave no such record, and then reads as the member (see
+ * `adapters/SPEC.md`). A `botActor` field Linear left out reads as not trusted.
  *
  * @param node - The comment node, read with {@link COMMENT_TRUST_FIELDS}.
  * @param teamId - The configured team's Linear id.
- * @returns `true` only for a team member's own comment.
+ * @returns `true` only for a comment from a team member's account with no app recorded.
  */
 export function isTrustedComment(
   node: Pick<RawComment, 'user' | 'botActor'>,
@@ -956,10 +956,10 @@ function addsPin(event: RawPinEvent | null | undefined): boolean {
 
 /**
  * Read who pinned an item and why: the latest history event that added the
- * bare `pin` label (its actor and time, and whether that was a team member
- * acting for themselves), and the latest team member's comment whose text
- * starts with `pin:` (the rest of its first line is the reason). Both are
- * trusted by {@link isTrustedComment}'s rule.
+ * bare `pin` label (its actor and time, and whether it was added from a team
+ * member's account, by them or by an app or agent working for them), and the
+ * latest team member's comment whose text starts with `pin:` (the rest of its
+ * first line is the reason). Both are trusted by {@link isTrustedComment}'s rule.
  *
  * With no such event in the whole history, the item was created with the
  * label, so its creator set it. With more history than was read, nobody is
