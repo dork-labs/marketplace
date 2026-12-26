@@ -230,7 +230,7 @@ export interface WorkItem {
  * `order.pinSetters`.
  */
 export interface PinInfo {
-  /** The text after `pin:` in the latest comment that starts with it. */
+  /** The text after `pin:` in the latest team member's comment that starts with it. */
   reason?: string;
   /** Account id of whoever added the `pin` label. */
   actor?: string;
@@ -238,6 +238,14 @@ export interface PinInfo {
   actorName?: string;
   /** When the `pin` label was added, ISO-8601. */
   at?: string;
+  /**
+   * Whether that account is a team member acting for themselves, by the rule
+   * `authorIsTrusted` uses (contract 3.6.0). `false` means the label does not
+   * count as a pin ({@link isPinned}). Absent when the tracker does not say who
+   * added it; an adapter whose items people outside the team can open must
+   * always set it.
+   */
+  actorIsTrusted?: boolean;
 }
 
 /**
@@ -429,4 +437,18 @@ export function authorOf(comment: InboxComment | null | undefined): string {
  */
 export function isTrustedAuthor(comment: InboxComment | null | undefined): boolean {
   return authorOf(comment).length > 0 && comment?.authorIsTrusted === true;
+}
+
+/** The bare label that pins an item to the top of the work order. */
+export const PIN_LABEL = 'pin';
+
+/**
+ * Whether an item is pinned: it carries the `pin` label, and the tracker does
+ * not say that someone outside the team added it (`PinInfo.actorIsTrusted`).
+ *
+ * @param item - The item.
+ * @returns `true` when the pin counts.
+ */
+export function isPinned(item: WorkItem): boolean {
+  return hasLabel(item, PIN_LABEL) && item.pin?.actorIsTrusted !== false;
 }

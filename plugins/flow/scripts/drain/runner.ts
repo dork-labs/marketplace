@@ -55,7 +55,7 @@ import { FlowError } from '../errors.ts';
 import { armRefusalFor, withArmRefusal, type FlowRun, type RunQuestion } from '../flow-run.ts';
 import { holdsPendingLaunch, type FlowStateFile } from '../flow-state-file.ts';
 import { judgeEjection } from '../forge/ejection.ts';
-import type { Forge } from '../forge/types.ts';
+import type { Forge, PrStatus } from '../forge/types.ts';
 import type { ArmGuard } from '../cli/context.ts';
 import { isSecurityCheck, type ArmMerge } from '../land/arm-decision.ts';
 import { refusalSticksToCommit } from '../land/arm-guard.ts';
@@ -383,6 +383,37 @@ export interface PassReport {
   usageSampled: string[];
   /** Runs this pass skipped because something threw, with why (DOR-3809). */
   skipped: SkippedRun[];
+}
+
+/**
+ * What one pass reads from the forge's answer about the run's recorded PR.
+ * Only a PR the forge says is from this repo's own branches is ours; for any
+ * other, no state, check or arm of it may move the run, so it reads as closed
+ * and `notOurs`.
+ *
+ * @param status - The forge's answer.
+ * @returns The fact the reducer judges.
+ */
+export function prStatusFact(status: PrStatus): PrStatusFact {
+  if (status.fromFork !== false) {
+    return {
+      state: 'closed',
+      failing: [],
+      armed: false,
+      queued: false,
+      headSha: status.headSha,
+      notOurs: true,
+    };
+  }
+  return {
+    state: status.state,
+    failing: status.failing.map((check) => ({ name: check.name, url: check.url ?? '' })),
+    armed: status.armed,
+    queued: status.queued,
+    headSha: status.headSha,
+    base: status.base,
+    ...(status.conflicting === true ? { conflicting: true } : {}),
+  };
 }
 
 /** The SHA-256 of a reviewer token, hex: the only form the run store keeps. */
@@ -753,16 +784,8 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     let prForBranch: DrainFacts['prForBranch'] = null;
     if (drain.pr !== null) {
       const status = await deps.forge.prStatus(drain.pr.number);
-      pr = {
-        state: status.state,
-        failing: status.failing.map((check) => ({ name: check.name, url: check.url ?? '' })),
-        armed: status.armed,
-        queued: status.queued,
-        headSha: status.headSha,
-        base: status.base,
-        ...(status.conflicting === true ? { conflicting: true } : {}),
-      };
-      if (status.state === 'open' && drain.pr.armed && !status.armed && !status.queued) {
+      pr = prStatusFact(status);
+      if (pr.state === 'open' && drain.pr.armed && !status.armed && !status.queued) {
         const groups = await deps.forge.recentGroupFailures(
           status.base,
           [],
@@ -783,7 +806,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       // rerun clears them, and no commit does, so the worker isn't told.
       // The arm below still waits for them. A PR the queue dropped keeps every
       // red check, for the worker to read.
-      if (ejection === null) {
+      if (pr.notOurs !== true && ejection === null) {
         pr.failing = status.failing
           .filter((check) => !isSecurityCheck(check, deps.settings.securityCheck))
           .map((check) => ({ name: check.name, url: check.url ?? '' }));
@@ -1248,9 +1271,11 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         // too once the head is any other commit (--match-head-commit).
         const n = action.pr.number;
         const status = await deps.forge.prStatus(n);
+        const armable =
+          status.fromFork === false && status.state === 'open' && status.headSha === action.sha;
         // The merge route the guard checked (DOR-3256); nothing arms without one.
         let merge: ArmMerge | null = null;
-        if (status.state === 'open' && status.headSha === action.sha) {
+        if (armable) {
           // The arm guard (DOR-3262), with its land.preArm checks: the drain is
           // the one place that runs them (flow pr and flow review leave them
           // here). Any refusal records the PR unarmed and waiting to re-arm, so
@@ -1325,7 +1350,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
           merge = guard.merge;
         }
         let reserved = false;
-        if (status.state === 'open' && status.headSha === action.sha) {
+        if (armable) {
           reserved = await supervisorWrite(run.issueId, (r) =>
             r.drain.pr?.number === n &&
             r.drain.verdict === 'clean' &&

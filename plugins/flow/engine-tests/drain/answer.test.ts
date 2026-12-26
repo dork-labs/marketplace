@@ -6,7 +6,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { SENT_BACK_PREFIX, SHIPPED_RECORD } from '../../scripts/comment-response.ts';
-import { answerPointer, findAnswer, type AnswerContext } from '../../scripts/drain/answer.ts';
+import {
+  answerPointer,
+  findAnswer,
+  readAnswer,
+  type AnswerContext,
+} from '../../scripts/drain/answer.ts';
 import type { ItemComment, WorkItem } from '../../scripts/tracker/types.ts';
 
 const ITEM = {
@@ -179,5 +184,59 @@ describe('findAnswer', () => {
     const sentBack = c('sent', 'bot', 12, `${SENT_BACK_PREFIX}use sqlite`);
     expect(findAnswer(ITEM, [park, shipped, sentBack], null, shared)).toBeNull();
     expect(findAnswer(ITEM, [park, shipped, sentBack], sentBack.createdAt, shared)).toBeNull();
+  });
+});
+
+describe('readAnswer', () => {
+  const thread = (outsiders: number, reply = true) => [
+    c('park', 'bot', 10),
+    ...(reply ? [c('reply', 'mira', 11)] : []),
+    ...Array.from({ length: outsiders }, (_, i) => c(`g${i}`, 'guest', 12 + i)),
+  ];
+  const reading = async (all: ItemComment[], since: string | null) => {
+    const reads: number[] = [];
+    const left: string[] = [];
+    const out = await readAnswer({
+      item: ITEM,
+      latest: all.slice(-10),
+      limit: 10,
+      read: async (limit) => {
+        reads.push(limit);
+        return all.slice(-limit);
+      },
+      since,
+      ctx: { ...CTX, onUntrusted: (comment) => left.push(comment.id) },
+    });
+    return { reply: out.reply?.id ?? null, complete: out.complete, reads, left };
+  };
+  const PARKED = c('x', 'x', 10).createdAt;
+
+  // Purpose: comments that never count must not hide a team member's answer.
+  // Fails if only the latest ten are read.
+  it('reads back past comments that do not count to find the answer', async () => {
+    for (const since of [PARKED, null]) {
+      expect(await reading(thread(12), since)).toMatchObject({ reply: 'reply', reads: [50] });
+      expect(await reading(thread(70), since)).toMatchObject({ reply: 'reply', reads: [50, 100] });
+    }
+  });
+
+  // Purpose: an ordinary thread costs no extra read.
+  it('reads no further when the latest comments already hold the answer or reach the park', async () => {
+    expect(await reading(thread(3), PARKED)).toMatchObject({ reply: 'reply', reads: [] });
+    const old = Array.from({ length: 12 }, (_, i) => c(`old${i}`, 'kai', i - 30));
+    expect(await reading([...old, c('park', 'bot', 10)], PARKED)).toMatchObject({
+      reply: null,
+      complete: true,
+      reads: [],
+    });
+  });
+
+  // Purpose: past the last step it says it did not read everything, and each
+  // reply left alone is reported once, not once per read.
+  it('says when it could not read back to the park, reporting each reply once', async () => {
+    const out = await reading(thread(120, false), PARKED);
+    expect(out).toMatchObject({ reply: null, complete: false, reads: [50, 100] });
+    expect(new Set(out.left).size).toBe(out.left.length);
+    expect(out.left).toHaveLength(100);
   });
 });

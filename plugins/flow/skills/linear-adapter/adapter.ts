@@ -74,7 +74,7 @@ import { FLOW_TYPES } from '../../scripts/type-labels.ts';
 import { labelsAfterChange } from '../../scripts/work-state.ts';
 
 /** The adapter contract version this code targets. */
-export const CONTRACT_VERSION = '3.5.0';
+export const CONTRACT_VERSION = '3.6.0';
 
 /** The Composio slug every read and write goes through. */
 export const GRAPHQL_SLUG = 'LINEAR_RUN_QUERY_OR_MUTATION';
@@ -204,15 +204,32 @@ export const PROJECT_INFO_QUERY = `query FlowProjectInfo($teamId: String!, $firs
 }`;
 
 /**
+ * What a Linear user's trust is read from: whether they are active, a guest or
+ * an app, and whether they belong to the configured team, not only the
+ * workspace (DOR-3677). One team by id, so a page of one keeps the query cheap.
+ * Needs `$teamId`.
+ */
+const USER_TRUST_FIELDS =
+  'id active guest app teams(first: 1, filter: { id: { eq: $teamId } }) { nodes { id } }';
+
+/**
+ * The fields a comment's trust is read from (contract 3.0.0): its author's
+ * {@link USER_TRUST_FIELDS}, and whether an app wrote the comment for them
+ * (`botActor`). Needs `$teamId`.
+ */
+export const COMMENT_TRUST_FIELDS = `user { ${USER_TRUST_FIELDS} } botActor { type }`;
+
+/**
  * Who pinned an item and why (contract 3.2.0): its history, for the event
  * that added the `pin` label, and its comments, for the latest one starting
- * `pin:`. Read only for items that carry the label.
+ * `pin:`, each with what its author's trust is read from (contract 3.6.0).
+ * Read only for items that carry the label.
  */
-export const PIN_QUERY = `query FlowPin($id: String!) {
+export const PIN_QUERY = `query FlowPin($id: String!, $teamId: ID!) {
   issue(id: $id) {
     identifier
-    history(first: ${PIN_READ_DEPTH}) { nodes { createdAt actor { id name } addedLabels { name parent { name } } } }
-    comments(first: ${PIN_READ_DEPTH}) { nodes { body createdAt } }
+    history(first: ${PIN_READ_DEPTH}) { nodes { createdAt actor { name ${USER_TRUST_FIELDS} } botActor { type } addedLabels { name parent { name } } } }
+    comments(first: ${PIN_READ_DEPTH}) { nodes { id body createdAt ${COMMENT_TRUST_FIELDS} } }
   }
 }`;
 
@@ -225,15 +242,6 @@ const ITEM_FIELDS = `${ISSUE_FIELDS} ${RELATION_FIELDS}
 export const ITEM_QUERY = `query FlowItem($id: String!) {
   issue(id: $id) { ${ITEM_FIELDS} }
 }`;
-
-/**
- * The fields a comment's trust is read from (contract 3.0.0): Linear's own
- * record of whether the author is active, a guest, or an app; whether they
- * belong to the configured team, not only the workspace (DOR-3677); and
- * whether an app wrote the comment for them (`botActor`). Needs `$teamId`.
- */
-export const COMMENT_TRUST_FIELDS =
-  'user { id active guest app teams(filter: { id: { eq: $teamId } }) { nodes { id } } } botActor { type }';
 
 /** One issue with its latest comments (Linear returns them newest first). */
 export const ITEM_WITH_COMMENTS_QUERY = `query FlowItemComments($id: String!, $comments: Int!, $teamId: ID!) {
@@ -538,12 +546,22 @@ export interface RawPinRead {
     nodes?:
       | {
           createdAt?: string | null;
-          actor?: { id?: string | null; name?: string | null } | null;
+          actor?: (RawUser & { name?: string | null }) | null;
+          botActor?: { type?: string | null } | null;
           addedLabels?: RawLabel[] | null;
         }[]
       | null;
   } | null;
-  comments?: { nodes?: { body?: string | null; createdAt?: string | null }[] | null } | null;
+  comments?: { nodes?: RawComment[] | null } | null;
+}
+
+/** A user, with what their trust is read from ({@link USER_TRUST_FIELDS}). */
+interface RawUser {
+  id?: string | null;
+  active?: boolean | null;
+  guest?: boolean | null;
+  app?: boolean | null;
+  teams?: { nodes?: ({ id?: string | null } | null)[] | null } | null;
 }
 
 /** A comment node. */
@@ -551,13 +569,7 @@ interface RawComment {
   id: string;
   body?: string | null;
   createdAt?: string | null;
-  user?: {
-    id?: string | null;
-    active?: boolean | null;
-    guest?: boolean | null;
-    app?: boolean | null;
-    teams?: { nodes?: ({ id?: string | null } | null)[] | null } | null;
-  } | null;
+  user?: RawUser | null;
   botActor?: { type?: string | null } | null;
 }
 
@@ -592,7 +604,10 @@ export function isMemberUser(user: RawComment['user']): boolean {
  * @param teamId - The configured team's Linear id.
  * @returns `true` only for a team member's own comment.
  */
-export function isTrustedComment(node: RawComment, teamId: string): boolean {
+export function isTrustedComment(
+  node: Pick<RawComment, 'user' | 'botActor'>,
+  teamId: string
+): boolean {
   return (
     isMemberUser(node.user) &&
     (node.user?.teams?.nodes ?? []).some((team) => team?.id === teamId) &&
@@ -918,14 +933,17 @@ const PIN_LABEL = 'pin';
 
 /**
  * Read who pinned an item and why: the latest history event that added the
- * bare `pin` label (its actor and time), and the latest comment whose text
- * starts with `pin:` (the rest of its first line is the reason). Each field is
- * left out when Linear does not say.
+ * bare `pin` label (its actor and time, and whether that was a team member
+ * acting for themselves), and the latest team member's comment whose text
+ * starts with `pin:` (the rest of its first line is the reason). Both are
+ * trusted by {@link isTrustedComment}'s rule. Each field is left out when
+ * Linear does not say.
  *
  * @param read - The issue as {@link PIN_QUERY} returns it.
+ * @param teamId - The configured team's Linear id.
  * @returns The pin record.
  */
-export function pinInfoOf(read: RawPinRead | null | undefined): PinInfo {
+export function pinInfoOf(read: RawPinRead | null | undefined, teamId: string): PinInfo {
   const pin: PinInfo = {};
   const added = (read?.history?.nodes ?? [])
     .filter((event) =>
@@ -937,9 +955,15 @@ export function pinInfoOf(read: RawPinRead | null | undefined): PinInfo {
     if (added.actor?.id) pin.actor = added.actor.id;
     if (added.actor?.name) pin.actorName = added.actor.name;
     pin.at = added.createdAt as string;
+    pin.actorIsTrusted = isTrustedComment({ user: added.actor, botActor: added.botActor }, teamId);
   }
   const comment = (read?.comments?.nodes ?? [])
-    .filter((node) => typeof node?.body === 'string' && /^\s*pin:/i.test(node.body))
+    .filter(
+      (node) =>
+        typeof node?.body === 'string' &&
+        /^\s*pin:/i.test(node.body) &&
+        isTrustedComment(node, teamId)
+    )
     .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0];
   if (comment !== undefined) {
     const reason = (comment.body as string)
@@ -1552,8 +1576,11 @@ export function createAdapter(ctx: AdapterContext): CodeAdapter {
       for (const item of items) {
         if (!item.labels.includes(PIN_LABEL)) continue;
         try {
-          const data = await graphql<{ issue?: RawPinRead | null }>(PIN_QUERY, { id: item.id });
-          item.pin = pinInfoOf(data.issue);
+          const data = await graphql<{ issue?: RawPinRead | null }>(PIN_QUERY, {
+            id: item.id,
+            teamId,
+          });
+          item.pin = pinInfoOf(data.issue, teamId);
         } catch (error) {
           warn(
             `who pinned ${item.identifier} could not be read (${error instanceof Error ? error.message : String(error)}); its pin shows no reason`

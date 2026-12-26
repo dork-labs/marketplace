@@ -9,7 +9,7 @@ description: The /flow engine's tracker adapter — the single skill that owns E
 
 > **Flow root:** the folder two levels above this skill's real path (`realpath` a `.claude/skills/flow__*` or `.agents/skills/flow__*` link first). `<flow-root>/...` paths start there. `flow <verb>` means `node --experimental-strip-types "<flow-root>/scripts/flow.ts" <verb>`.
 
-Contract: [`../../adapters/SPEC.md`](../../adapters/SPEC.md) 3.5.0. `adapter.ts` beside this file is the code `flow` runs.
+Contract: [`../../adapters/SPEC.md`](../../adapters/SPEC.md) 3.6.0. `adapter.ts` beside this file is the code `flow` runs.
 
 ## The one rule
 
@@ -54,7 +54,7 @@ SPEC section 3's 16 required verbs, the groom-only `getBacklogSnapshot`, and the
 - `searchIssues(term:, includeArchived: false)` is cross-team too: post-filter by identifier prefix.
 - Relations: read `relations` and `inverseRelations` through the team node. Any other path's answer (the get slug returns `null`) means unknown, never "no blockers". Read cross-team edges; never write their far end.
 - A large answer spills to `outputFilePath`: read it with `jq`. Paginate with `first`/`after` only.
-- Read one issue's comments as `issue(id:){comments{nodes{id,body,user{id}}}}`.
+- Read one issue's comments with `flow show <id> --json`, never by hand.
 - "Entity not found" on a comment to an id that reads fine: the issue is archived; check `archivedAt`.
 
 **Bulk writes** (the groom):

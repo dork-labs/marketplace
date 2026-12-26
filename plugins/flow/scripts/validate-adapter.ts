@@ -296,11 +296,12 @@ function checkInv2(items: readonly unknown[]): string[] {
           isPlainObject(value) &&
           ['reason', 'actor', 'actorName', 'at'].every(
             (key) => value[key] === undefined || isNonEmptyString(value[key])
-          )
+          ) &&
+          (value.actorIsTrusted === undefined || typeof value.actorIsTrusted === 'boolean')
         )
       )
         details.push(
-          `${label} optional "pin" must be an object of non-empty strings (reason, actor, actorName, at)`
+          `${label} optional "pin" must be an object of non-empty strings (reason, actor, actorName, at) and a boolean actorIsTrusted`
         );
       if (
         field === 'agentDisposition' &&

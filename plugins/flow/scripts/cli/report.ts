@@ -56,7 +56,8 @@ import {
 } from './drain-run.ts';
 import { requireOtherSession } from './caller.ts';
 import { reviewLaunch } from './review-launch.ts';
-import { signBody, trackerVisibility, unsignedBody } from './provenance.ts';
+import { alreadyPosted } from './own-comment.ts';
+import { signBody, trackerVisibility } from './provenance.ts';
 import { applyAndVerify, sessionProvenance, setupWrite } from './work-write.ts';
 
 /** The report kinds, in help order. */
@@ -287,12 +288,11 @@ async function blocked(ctx: VerbContext, run: DrainRun): Promise<VerbResult> {
     sessionProvenance(ctx, run.host),
     trackerVisibility(adapter)
   );
-  const unsigned = unsignedBody(body);
   // Skip only a retry of this same question (still the item's latest comment):
   // after anyone replies, asking again posts anew, which the drain anchors on.
   const last = (item.comments ?? []).at(-1);
-  const alreadyPosted = last !== undefined && unsignedBody(last.body) === unsigned;
-  if (!alreadyPosted) await adapter.comment(item, body);
+  const repeat = await alreadyPosted(adapter, loaded.config.identity, [last], body);
+  if (!repeat) await adapter.comment(item, body);
   await applyAndVerify(adapter, item, projectionFor({ type: 'needs-input' }, { stages }));
 
   const reason = `the worker asked a question: ${firstLine(question)}`;
@@ -315,7 +315,7 @@ async function blocked(ctx: VerbContext, run: DrainRun): Promise<VerbResult> {
       ok: true,
       identifier: run.identifier,
       report: 'blocked',
-      commented: !alreadyPosted,
+      commented: !repeat,
       parkedReason: reason,
     },
     text: `Posted the question on ${run.identifier} and parked the run until a person answers.`,

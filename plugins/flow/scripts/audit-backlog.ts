@@ -158,7 +158,8 @@ Invariants ("ready" = carries the literal agent/ready label):
           family's leaf) never expires.
   GRM-17  every open item with the pin label has a reason (a comment starting
           "pin:", read into pin.reason), and, when opts.pinSetters is set, was
-          pinned by one of those accounts (pin.actor)
+          pinned by one of those accounts (pin.actor); a pin added from outside
+          the team (pin.actorIsTrusted false) always fails
   GRM-18  the projects in opts.projects are within opts.startedCap (default 6)
           Started at once, and every Started one has a priority and waits on
           no open project. A project with opts.personLabel is not counted. A target date is never required. A report for a
@@ -528,6 +529,11 @@ function checkGrm17(items: readonly unknown[], opts: AuditOpts): string[] {
     if (!isNonEmptyString(pin.reason)) {
       problems.push(
         `${label} is pinned with no reason: add a comment starting "pin:" that says why`
+      );
+    }
+    if (pin.actorIsTrusted === false) {
+      problems.push(
+        `${label} was pinned by an account outside the team, so the pin does not count: remove the label, or have a team member add it again`
       );
     }
     if (setters.length > 0 && !(isNonEmptyString(pin.actor) && setters.includes(pin.actor))) {

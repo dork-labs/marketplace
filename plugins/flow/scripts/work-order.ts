@@ -56,7 +56,7 @@ import { sizeOrdinal } from './dispatch-policy.ts';
 import { compareIdentifiers, issueNumber } from './identifiers.ts';
 import { plainDate, rankProjects } from './project-order.ts';
 import { readinessOf } from './readiness.ts';
-import { labelsOf } from './work-item.ts';
+import { isPinned, labelsOf } from './work-item.ts';
 import type { ProjectInfo, WorkItem } from './work-item.ts';
 import type { z } from 'zod';
 
@@ -256,8 +256,6 @@ const ANY_PROJECT_BANDS = new Set<Band>(['pin', 'urgent', 'releaseGate']);
 /** State categories of an open item. */
 const OPEN_CATEGORIES = new Set(['backlog', 'unstarted', 'started']);
 
-/** The labels the work order reads, matched by group and name. */
-const PIN_LABEL = 'pin';
 const RELEASE_GATE_LABEL = 'release-gate';
 
 /** A neutral key: sorts after every real value. */
@@ -352,7 +350,7 @@ function priorityOf(item: WorkItem): number | undefined {
  * @returns Its band.
  */
 function bandOf(item: WorkItem): Band | null {
-  if (has(item, PIN_LABEL)) return 'pin';
+  if (isPinned(item)) return 'pin';
   const priority = priorityOf(item);
   if (priority === 1) return 'urgent';
   if (has(item, RELEASE_GATE_LABEL)) return 'releaseGate';

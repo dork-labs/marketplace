@@ -7,7 +7,7 @@ description: Reference tracker adapter for /flow - Linear reached over an in-ses
 
 > **What this is.** A **reference tracker adapter** for the `/flow` engine: a
 > concrete realization of the neutral contract in [`../../SPEC.md`](../../SPEC.md)
-> (contract version `3.5.0`) over **one transport - the in-session Linear MCP
+> (contract version `3.6.0`) over **one transport - the in-session Linear MCP
 > server**. It owns every Linear call and normalizes Linear into the generic
 > `WorkItem` shape so the dispatch policy and the stage skills run unchanged.
 >
@@ -156,10 +156,12 @@ still loads, and the work order treats the field as unset.
   `stateCategory` stays `backlog`, as above). Absent otherwise. The work order
   lists the item under "needs triage" instead of ranking it.
 - **`pin`** <- read only for an issue with the bare `pin` label:
-  `{ reason?, actor?, actorName?, at? }`. `reason` is the rest of the first line
-  of the latest comment that starts with `pin:`; `actor`, `actorName` and `at`
+  `{ reason?, actor?, actorName?, at?, actorIsTrusted? }`. `reason` is the rest of
+  the first line of the latest team member's comment that starts with `pin:`; `actor`, `actorName` and `at`
   are who added the `pin` label and when, from the issue's history. The groom's
   GRM-17 flags a pin with no reason or one added outside `order.pinSetters`.
+  `actorIsTrusted` says whether that account passes the `authorIsTrusted` rule;
+  `false` means the pin does not count.
 - **`projectInfo`** on the backlog snapshot <- every open project of the team
   (status type not `completed` or `canceled`), each with `id`, `name`,
   `slugId`, `statusType`, `labels` and `blockedBy`, plus `priority`,
@@ -561,7 +563,7 @@ provably closed), **INV-4** (labels re-namespaced into the generic families),
 these reads never trust anyone, the trusted example INV-6's fixture needs comes
 from a `cli` read), and **INV-5** (the readiness gate is the literal `agent/ready` label, and
 `getEligibleWork` / `getProjectWork` return the broader candidate set, never
-pre-filtered). It targets contract version `3.5.0`, and **declares
+pre-filtered). It targets contract version `3.6.0`, and **declares
 `completeProject` supported with its binding unverified** (SPEC section 3,
 _Optional verbs_) — confirm the project-write tool on first use, per that verb's
 entry.

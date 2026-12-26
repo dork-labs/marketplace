@@ -54,7 +54,8 @@ import { readinessOf } from '../readiness.ts';
 import { FLOW_TYPES, typeChange } from '../type-labels.ts';
 import { recordEvent } from './auto-journal.ts';
 import type { VerbContext, VerbResult } from './context.ts';
-import { signBody, trackerVisibility, unsignedBody } from './provenance.ts';
+import { alreadyPosted } from './own-comment.ts';
+import { signBody, trackerVisibility } from './provenance.ts';
 import { flagText, removeScratch } from './scratch-file.ts';
 import {
   applyAndVerify,
@@ -163,7 +164,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       trackerVisibility(adapter)
     );
     const last = (item.comments ?? []).at(-1);
-    commented = last === undefined || unsignedBody(last.body) !== unsignedBody(body);
+    commented = !(await alreadyPosted(adapter, loaded.config.identity, [last], body));
     if (!ctx.dryRun && commented) await adapter.comment(item, body);
   }
   if (!ctx.dryRun) {

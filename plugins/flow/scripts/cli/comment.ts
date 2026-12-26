@@ -5,7 +5,8 @@
  * for flow's own, so flow stays quiet on it. A bare one reads as nobody's for
  * sure, so flow never acts on it either, but warns about it.
  *
- * A retry of the same words as the item's latest comment posts nothing. A file
+ * A retry of the same words as the item's latest comment, when that comment is
+ * flow's own, posts nothing. A file
  * under `.dork/flow/tmp/` is removed once posted (`scratch-file.ts`).
  *
  * @module @dorkos/flow/cli/comment
@@ -13,7 +14,8 @@
 
 import { UsageError } from '../errors.ts';
 import type { VerbContext, VerbResult } from './context.ts';
-import { signBody, trackerVisibility, unsignedBody } from './provenance.ts';
+import { alreadyPosted } from './own-comment.ts';
+import { signBody, trackerVisibility } from './provenance.ts';
 import { flagText, removeScratch } from './scratch-file.ts';
 import { runFor, sessionProvenance, setupWrite } from './work-write.ts';
 
@@ -44,7 +46,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     trackerVisibility(adapter)
   );
   const last = (item.comments ?? []).at(-1);
-  const posted = last === undefined || unsignedBody(last.body) !== unsignedBody(body);
+  const posted = !(await alreadyPosted(adapter, loaded.config.identity, [last], body));
   if (!ctx.dryRun) {
     if (posted) await adapter.comment(item, body);
     removeScratch(ctx, given?.scratch);

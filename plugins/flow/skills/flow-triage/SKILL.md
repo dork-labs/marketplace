@@ -37,7 +37,7 @@ Each firing:
    `<flow-root>/skills/flow-drain/SKILL.md`. Stop whenever it says to stop. Tracker
    I/O uses the adapter at `adapter.path`.
 1. Take a backlog snapshot: `flow snapshot --json`.
-2. **Release stale claims:** items with `agent/claimed` that have been
+2. **Release stale claims:** items with `agent/claimed`
    untouched for 7 or more days. Release one
    only when ALL of these hold; else report it:
    - No run for it in `.dork/flow/flow-state.json`, whatever its worker's state.
@@ -47,9 +47,9 @@ Each firing:
    - Match its id in any case (a branch may be `proj-123-…` for `PROJ-123`).
    - No worktree carries its id: `git worktree list --porcelain`.
    - No open pull request from this repo's own branches carries its id in a `prs` entry's
-     `headRefName` or `title` (`node --experimental-strip-types "<flow-root>/scripts/flow.ts" prs --json --no-behind`; exit 4: release none). A branch pushed with no pull request isn't checked here.
-   - Its links, attachments and comments name no pull
-     request or branch in any repo.
+     `headRefName` or `title` (`node --experimental-strip-types "<flow-root>/scripts/flow.ts" prs --json --no-behind`; exit 4: release none). A branch pushed with no pull request isn't checked.
+   - Its links, attachments and comments
+     (`flow show <id> --json`) name no pull request or branch in any repo.
 
    Remove `agent/claimed`, move the item to an `unstarted`-category state, and
    comment why. Do not restore `agent/ready`: step 3 takes up a released Must again;
