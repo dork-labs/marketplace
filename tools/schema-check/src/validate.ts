@@ -59,6 +59,7 @@ import {
   parseFrontmatter,
 } from '@dorkos/skills/frontmatter';
 import { SCHEDULED_SKILLS } from './scheduled-skills.ts';
+import { entrySource, localDir } from './sources.ts';
 import { checkAllowedTools } from './allowed-tools.ts';
 import { checkPackagePrograms } from './package-programs.ts';
 import { PLUGINS_DIR, checkVersionAgreement, pluginDirs } from './versions.ts';
@@ -502,9 +503,10 @@ export function validateManifests(repoRoot: string): Finding[] {
 }
 
 /**
- * Check that every local `source` in `marketplace.json` points at a directory
- * that exists. Remote sources (a `{ source: 'github', ... }` object) are the
- * other repo's problem and are left alone.
+ * Check that every `source` in `marketplace.json` that is this repository is
+ * written the one allowed way (`sources.ts`) and points at a directory that
+ * exists. Remote sources (a `{ source: 'github', ... }` object for any other
+ * repo) are the other repo's problem and are left alone.
  *
  * @param repoRoot - Absolute path to the repository root.
  * @param file - Repo-relative path of `marketplace.json`, for the findings.
@@ -522,11 +524,17 @@ function checkSourcePaths(repoRoot: string, file: string, value: unknown): Findi
     if (typeof entry !== 'object' || entry === null) continue;
     const source = (entry as { source?: unknown }).source;
     const name = (entry as { name?: unknown }).name;
-    if (typeof source !== 'string' || !source.startsWith('.')) continue;
-    if (existsSync(path.join(repoRoot, source))) continue;
+    // The schema above already refuses a string that doesn't start with "./".
+    if (typeof source === 'string' && !source.startsWith('.')) continue;
+    const read = entrySource(source);
+    if (read.kind === 'invalid') {
+      findings.push({ file, message: `The entry "${String(name)}": ${read.message}` });
+    }
+    const dir = localDir(source);
+    if (dir === undefined || existsSync(path.join(repoRoot, dir))) continue;
     findings.push({
       file,
-      message: `The entry "${String(name)}" points at ${source}, which does not exist.`,
+      message: `The entry "${String(name)}" points at ${typeof source === 'string' ? source : dir}, which does not exist.`,
     });
   }
   return findings;

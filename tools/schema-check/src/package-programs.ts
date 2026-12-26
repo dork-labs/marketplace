@@ -43,9 +43,9 @@ import {
   readJson,
   serverDeclarations,
   serverMap,
-  sourceDir,
   type Declaration,
 } from './declarations.ts';
+import { sourceDir } from './sources.ts';
 import { PLUGINS_DIR, pluginDirs } from './versions.ts';
 import type { Finding } from './validate.ts';
 import { execFileSync } from 'node:child_process';
@@ -651,8 +651,8 @@ function unreviewedPrograms(repoRoot: string, pkgDir: string): Finding[] {
  * (DOR-3659, item 5; the sidecar, DOR-3689). DorkOS resolves a `requires` entry by name against
  * whatever is installed, and Claude Code installs a plugin.json dependency
  * from the marketplace it names, so a dependency outside this list pulls in
- * a package nobody here reviewed. Only names marketplace.json lists with a
- * local `./plugins/<name>` source pass:
+ * a package nobody here reviewed. Only names marketplace.json lists from this
+ * repo, in either form `sources.ts` reads as `plugins/<name>`, pass:
  * `<type>:<name>[@<version>]` in `.dork/manifest.json`'s `requires` and in
  * each `.claude-plugin/dorkos.json` entry's `requires`, and a
  * bare `<name>` or `<name>@<this marketplace>` in plugin.json's
@@ -667,12 +667,7 @@ function dependencies(repoRoot: string): Finding[] {
   const listed = new Set(
     isRecord(marketplace) && Array.isArray(marketplace.plugins)
       ? marketplace.plugins.flatMap((e) =>
-          isRecord(e) &&
-          typeof e.name === 'string' &&
-          typeof e.source === 'string' &&
-          sourceDir(e.source) !== ''
-            ? [e.name]
-            : []
+          isRecord(e) && typeof e.name === 'string' && sourceDir(e.source) !== '' ? [e.name] : []
         )
       : []
   );
@@ -827,8 +822,7 @@ export function checkPackagePrograms(repoRoot: string): Finding[] {
       findings.push(wrongShape(marketplaceFile, `plugins[${i}]`, 'an object'));
       continue;
     }
-    const source = typeof entry.source === 'string' ? entry.source : '';
-    const pkgDir = sourceDir(source);
+    const pkgDir = sourceDir(entry.source);
     findings.push(...nodeModulesPaths(entry, marketplaceFile, `plugins[${String(entry.name)}].`));
     for (const key of Object.keys(entry).filter((k) => !ENTRY_KEYS.has(k))) {
       findings.push({

@@ -10,8 +10,8 @@
  * deletes the notes. `check:bump` (`bump.ts`) accepts exactly that diff.
  *
  * Packages are found the way the check finds them (`bump.ts`): every
- * `.claude-plugin/marketplace.json` entry whose `source` is a folder under
- * `plugins/`, plus any `plugins/<dir>` no entry covers.
+ * `.claude-plugin/marketplace.json` entry whose `source` is a folder under this
+ * repo's `plugins/`, in either form `sources.ts` reads, plus any `plugins/<dir>` no entry covers.
  *
  * It plans everything before it writes anything, so a malformed note, a
  * disagreeing version or uncommitted work under `plugins/` stops the whole

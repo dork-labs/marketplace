@@ -52,6 +52,7 @@ import {
   notesDirOf,
   parseNote,
 } from './notes.ts';
+import { localDir } from './sources.ts';
 import {
   PLUGINS_DIR,
   collectPackageVersions,
@@ -142,21 +143,13 @@ function namesAt(repoRoot: string, rev: string, dir: string): Set<string> {
 }
 
 /**
- * Normalize a relative `source` to a repo-relative directory: `./plugins/a/`
- * becomes `plugins/a`.
- *
- * @param source - A marketplace entry's string `source`.
- */
-function normalizeSource(source: string): string {
-  return source.replace(/^(\.\/)+/, '').replace(/\/+$/, '');
-}
-
-/**
- * The marketplace entries at one revision whose `source` is a relative path, as
- * a map from entry name to directory. Remote (object) sources are skipped: their
- * files live in another repository. The release (`release.ts`) finds packages
- * through this too, so the check and the release never disagree about which
- * directory is which package.
+ * The marketplace entries at one revision whose `source` is a folder in this
+ * repository, as a map from entry name to directory. A relative path and a
+ * `git-subdir` object for this repository read the same (`sources.ts`), so
+ * switching an entry between them changes nothing here. Remote sources are
+ * skipped: their files live in another repository. The release (`release.ts`)
+ * finds packages through this too, so the check and the release never disagree
+ * about which directory is which package.
  *
  * @param read - A reader over the revision.
  */
@@ -174,8 +167,9 @@ export function entriesAt(read: ReadRepoFile): Map<string, string> {
   if (!Array.isArray(plugins)) return entries;
   for (const entry of plugins) {
     const { name, source } = (entry ?? {}) as { name?: unknown; source?: unknown };
-    if (typeof name !== 'string' || typeof source !== 'string') continue;
-    entries.set(name, normalizeSource(source));
+    const dir = localDir(source);
+    if (typeof name !== 'string' || dir === undefined) continue;
+    entries.set(name, dir);
   }
   return entries;
 }

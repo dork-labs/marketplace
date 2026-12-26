@@ -8,6 +8,8 @@ Repo-wide CI gate. It checks five things about everything in `plugins/`:
 2. **Every manifest still validates.** `.claude-plugin/marketplace.json` (against
    the DorkOS schema _and_ the Claude Code standard one), `.claude-plugin/dorkos.json`,
    and any plugin's `.dork/manifest.json`.
+   An entry for a package in this repo is written one of
+   [two ways](#catalog-sources).
 3. **Every package states one version.** See [Version agreement](#version-agreement).
 4. **No package grants more than it names.** Every command's and skill's
    `allowed-tools` holds to a permission floor. See [Allow rules](#allow-rules).
@@ -71,6 +73,23 @@ The fourth needs the list because there is nothing left in the file to complain
 about. The list is kept honest in both directions: a skill on it that stops being
 schedulable is an error, and a skill with a schedule block that is _not_ on it is
 also an error.
+
+## Catalog sources
+
+A `marketplace.json` entry names a package in this repo in one of two ways:
+
+- `"./plugins/<name>"`, or
+- exactly
+  `{ "source": "git-subdir", "url": "https://github.com/dork-labs/marketplace", "path": "plugins/<name>", "ref": "released" }`.
+
+Every check here, and the release, reads both as the folder `plugins/<name>`, so
+an entry can switch between them with no change note. `src/sources.ts` is the one
+place that decides it. It knows this repo's address in any spelling (`.git`, a
+trailing slash, other capitals, `git@github.com:`, `ssh://`). An object source
+for this repo with any other `path` or `ref`, a `sha` or any other field, or as a
+`github` or `url` source (the whole repo, not one package), fails. A source for
+any other repo is remote: its package isn't in this repo, so only the entry
+itself is checked.
 
 ## Version agreement
 
@@ -328,7 +347,8 @@ depth, dot folders included, plus `allowedTools` in a `plugin.json` or
 can't be read is an error, not a skip, and so is any symlink under `plugins/`.
 A marketplace entry with a local `source` must point at `./plugins/<name>`, so
 nothing ships from a folder the walk skips. The floor covers packages shipped
-from this repo only: a remote `source` (GitHub, a URL) isn't checked here.
+from this repo only, in either form under [Catalog sources](#catalog-sources): a
+`source` for any other repo isn't checked here.
 A folder under `plugins/` this check can't read is an error.
 
 ## Hooks and MCP servers
@@ -388,7 +408,7 @@ or it is refused.
 - **Dependencies stay in this marketplace.** `requires` in `.dork/manifest.json`
   and in each `.claude-plugin/dorkos.json` entry (DOR-3689), and
   `dependencies` in plugin.json, may only name packages that
-  `marketplace.json` lists from this repo, as `./plugins/<name>` (`<name>` or
+  `marketplace.json` lists from this repo, in either form (`<name>` or
   `<name>@<this marketplace>` in plugin.json), so a dependency can't pull in a package nobody here reviewed.
   Any other shape is refused (DOR-3659).
 - **Containers in the wrong shape are refused, not skipped.** A
