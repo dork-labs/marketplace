@@ -49,7 +49,8 @@ import { resolveMainCheckout } from '../main-checkout.ts';
 import { AGENT_NEEDS_INPUT, projectionFor } from '../work-state.ts';
 import type { VerbContext, VerbResult } from './context.ts';
 import { isWritableDrain } from './drain-run.ts';
-import { signBody, trackerVisibility, unsignedBody } from './provenance.ts';
+import { alreadyPosted } from './own-comment.ts';
+import { signBody, trackerVisibility } from './provenance.ts';
 import { tokenHash } from './report.ts';
 import {
   applyThenCheck,
@@ -249,10 +250,9 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     trackerVisibility(adapter)
   );
   // Skip only a retry of this same question (still the item's latest comment).
-  const last = (item.comments ?? []).at(-1);
-  const alreadyPosted = last !== undefined && unsignedBody(last.body) === unsignedBody(body);
+  const repeat = await alreadyPosted(adapter, config.identity, item.comments, body, 'latest');
   if (!ctx.dryRun) {
-    if (!alreadyPosted) await adapter.comment(item, body);
+    if (!repeat) await adapter.comment(item, body);
     // The label landed even when the re-read can't show it (DOR-3809): record
     // the question first, then fail, so it is never left half-written.
     const unchecked = await applyThenCheck(

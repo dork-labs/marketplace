@@ -45,6 +45,15 @@ function posted(result: Awaited<ReturnType<typeof runFlow>>): string[] {
 }
 
 describe('flow comment', () => {
+  // Purpose: someone else's copy of flow's words must not stop flow posting them.
+  it("posts when the same words are only in someone else's comment", async () => {
+    const copy = backlog(['Done.\n\n— 🤖 /flow']);
+    copy.comments!['FAKE-1'][0].author = 'guest';
+    const result = await runFlow(project, copy, ['comment', 'FAKE-1', '--text', 'Done.']);
+    expect(result.json).toMatchObject({ posted: true });
+    expect(posted(result)).toHaveLength(1);
+  });
+
   // Purpose: on a shared account only the marker or the line tells an agent's
   // comment for flow's own. Fails if the verb posts without the marker or the line.
   it('posts the text with the marker and the hidden line last', async () => {

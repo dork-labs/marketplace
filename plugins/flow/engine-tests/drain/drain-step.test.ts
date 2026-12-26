@@ -565,6 +565,16 @@ describe('drainStep: the phase table', () => {
     ]);
   });
 
+  // watching + a recorded PR that is not from this repo's branches: park, whatever else it says.
+  it("watching + a PR not from this repo's branches -> parked", () => {
+    const out = step(watchingDrain(), { pr: prStatus({ state: 'closed', notOurs: true }) });
+    expect(out.drain.phase).toBe('parked');
+    expect(out.actions).toEqual([
+      STOP_WORKER,
+      { kind: 'park', reason: PARK_REASONS.prNotOurs, trackerWrite: true },
+    ]);
+  });
+
   // fixing-ci + the fix pushed: it is reviewed before it can merge.
   it('fixing-ci + pushed S3 -> reviewing, start reviewer with deltaFrom = reviewedSha', () => {
     const out = step(watchingDrain({ phase: 'fixing-ci', pushedSha: S2 }));

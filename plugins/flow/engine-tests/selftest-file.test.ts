@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { signBody, unsignedBody } from '../scripts/cli/provenance.ts';
+import { signBody } from '../scripts/cli/provenance.ts';
 import { main as flowMain } from '../scripts/flow.ts';
 import { main } from '../scripts/selftest.ts';
 import {
@@ -57,6 +57,9 @@ function filed(identifier: string, check: Check, overrides: Partial<WorkItem> = 
     ...overrides,
   };
 }
+
+/** Whose comments count as already posted: the fake tracker's own account. */
+const IDENTITY = { agent: 'auto', reviewer: null, marker: '— 🤖 /flow' };
 
 /** A candidate as the planner sees it. */
 function candidate(identifier: string, check: Check, over: Partial<Candidate> = {}): Candidate {
@@ -155,7 +158,7 @@ describe('filing redacts what it copies into the tracker', () => {
     const fake = new FakeTracker({ items: [] }, { now: () => NOW });
     const sign = (body: string) =>
       signBody(body, '— 🤖 /flow', { v: 1, sessionId: 'test-session' }, 'private');
-    const deps = { adapter: fake.adapter, sign, unsign: unsignedBody };
+    const deps = { adapter: fake.adapter, sign, identity: IDENTITY };
 
     const first = await fileFailures([check], META, deps);
     expect(first.filed).toHaveLength(1);
@@ -243,7 +246,7 @@ describe('fileFailures against the fake tracker', () => {
     const result = await fileFailures([check], META, {
       adapter: fake.adapter,
       sign,
-      unsign: unsignedBody,
+      identity: IDENTITY,
     });
     expect(result.message).toBe(CREATE_MISSING);
     expect(result.wouldFile).toEqual([
@@ -278,7 +281,7 @@ describe('fileFailures against the fake tracker', () => {
     const result = await fileFailures([check, other], META, {
       adapter: fake.adapter,
       sign,
-      unsign: unsignedBody,
+      identity: IDENTITY,
     });
     expect(result.filed).toHaveLength(1);
     expect(result.error).toBe('tracker went away');
@@ -292,7 +295,7 @@ describe('fileFailures against the fake tracker', () => {
       seen.push(spec.key);
       return (await inner?.(spec)) as never;
     };
-    await fileFailures([check], META, { adapter: fake.adapter, sign, unsign: unsignedBody });
+    await fileFailures([check], META, { adapter: fake.adapter, sign, identity: IDENTITY });
     expect(seen).toEqual([`flow-selftest:${check.fingerprint}:none`]);
   });
 
@@ -301,7 +304,7 @@ describe('fileFailures against the fake tracker', () => {
     // "filed" and never file the failure again.
     let clock = new Date('2026-01-01T12:00:00.000Z');
     const fake = new FakeTracker({ items: [] }, { now: () => clock });
-    const deps = { adapter: fake.adapter, sign, unsign: unsignedBody };
+    const deps = { adapter: fake.adapter, sign, identity: IDENTITY };
     const first = await fileFailures(
       [check],
       { ...META, evidenceAt: clock.toISOString(), now: clock },
@@ -325,7 +328,7 @@ describe('fileFailures against the fake tracker', () => {
     // The snapshot no longer shows the archived item, so the caller's key is the
     // same as the first time: the adapter must still make a new item.
     const fake = new FakeTracker({ items: [] }, { now: () => NOW });
-    const deps = { adapter: fake.adapter, sign, unsign: unsignedBody };
+    const deps = { adapter: fake.adapter, sign, identity: IDENTITY };
     const first = await fileFailures([check], META, deps);
     fake.mergePr({ body: `Closes ${first.filed[0].identifier}` });
     fake.archive(first.filed[0].identifier);
@@ -340,7 +343,7 @@ describe('fileFailures against the fake tracker', () => {
 
   it('creates the item after dedupe when the adapter can, and only comments the next time', async () => {
     const fake = tracker({ items: [] });
-    const deps = { adapter: fake.adapter, sign, unsign: unsignedBody };
+    const deps = { adapter: fake.adapter, sign, identity: IDENTITY };
     const first = await fileFailures([check], META, deps);
     expect(first.wouldFile).toEqual([]);
     expect(first.message).toBeUndefined();
@@ -366,7 +369,7 @@ describe('fileFailures against the fake tracker', () => {
 
   it('comments once on an open match, and not again for the same detail', async () => {
     const fake = tracker({ items: [filed('FAKE-1', check)] });
-    const deps = { adapter: fake.adapter, sign, unsign: unsignedBody };
+    const deps = { adapter: fake.adapter, sign, identity: IDENTITY };
     const first = await fileFailures([check], META, deps);
     expect(first.commented).toEqual([{ subject: check.id, identifier: 'FAKE-1', posted: true }]);
     expect(first.wouldFile).toEqual([]);
@@ -392,7 +395,7 @@ describe('fileFailures against the fake tracker', () => {
     const result = await fileFailures([check], META, {
       adapter: fake.adapter,
       sign,
-      unsign: unsignedBody,
+      identity: IDENTITY,
     });
     expect(result.declined).toEqual([{ subject: check.id, identifier: 'FAKE-1' }]);
     expect(result.wouldFile).toEqual([]);
@@ -405,7 +408,7 @@ describe('fileFailures against the fake tracker', () => {
     const result = await fileFailures([check], META, {
       adapter: fake.adapter,
       sign,
-      unsign: unsignedBody,
+      identity: IDENTITY,
     });
     expect(result.filed).toEqual([
       expect.objectContaining({ subject: check.id, identifier: 'FAKE-2', regressionOf: 'FAKE-1' }),
@@ -419,7 +422,7 @@ describe('fileFailures against the fake tracker', () => {
     const result = await fileFailures([check], META, {
       adapter: fake.adapter,
       sign,
-      unsign: unsignedBody,
+      identity: IDENTITY,
     });
     expect(result.notRefiled).toEqual([
       { subject: check.id, identifier: 'FAKE-1', reason: 'completed after the newest evidence' },

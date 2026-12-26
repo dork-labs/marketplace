@@ -1,6 +1,6 @@
 # Tracker Adapter Contract
 
-> **Contract version: 3.5.0** (semver). See [Versioning](#5-versioning).
+> **Contract version: 3.6.0** (semver). See [Versioning](#5-versioning).
 >
 > This is the **generic, tracker-neutral** contract every `/flow` tracker adapter
 > must satisfy. It names no tracker, no API, and no slug. Reference adapters
@@ -74,7 +74,7 @@ native representation into these fields is the adapter's core job.
 | `updatedAt`        | `string` (optional)                                                                 | ISO-8601 time of the last change (since 3.1.0). The groom's Could expiry (GRM-16) reads it, falling back to `createdAt`. Missing is `undefined` (neutral).                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `dueDate`          | `string` (optional)                                                                 | `YYYY-MM-DD` the item is due (since 3.2.0). The work order's first key inside a band, earliest first. Missing is `undefined`.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `triage`           | `boolean` (optional)                                                                | `true` when the tracker holds the item in its triage inbox, a state folded into `backlog` (since 3.2.0). The work order lists it under "needs triage". Absent means not in triage.                                                                                                                                                                                                                                                                                                                                                                                    |
-| `pin`              | `PinInfo` (optional)                                                                | `{ reason?, actor?, actorName?, at? }`, read only for an item with the `pin` label (since 3.2.0): the text after `pin:` in the latest comment starting with it, and who added the label and when. GRM-17 reads it.                                                                                                                                                                                                                                                                                                                                                 |
+| `pin`              | `PinInfo` (optional)                                                                | `{ reason?, actor?, actorName?, at?, actorIsTrusted? }`, read only for an item with the `pin` label (since 3.2.0): the text after `pin:` in the latest team member's comment starting with it, and who added the label and when. `actorIsTrusted` (since 3.6.0) applies the `authorIsTrusted` rule to that account; `false` means the pin does not count. GRM-17 reads it.                                                                                                                                                                                                                                                                                                                                                 |
 
 `WorkItemProject = { id: string, name: string, stateCategory?: StateCategory, lead?: string }`.
 
@@ -329,10 +329,10 @@ can comment reaches a model with tools otherwise.
   item's comments: an untrusted one keeps its author and time, its text
   withheld.
 - **The marker grants nothing.** Anyone can type the agent's marker or copy its
-  provenance line, so they only ever make flow ignore a comment or skip posting
-  a duplicate. Where a comment counts as the agent's own to show or decide
-  something (where a parked question starts, the question `flow status`
-  shows), the author must be the agent's account; on a shared account, whose
+  provenance line, so they only ever make flow ignore a comment. Where a
+  comment counts as the agent's own to show or decide something (where a parked
+  question starts, the question `flow status` shows, whether flow already posted
+  the same words), the author must be the agent's account; on a shared account, whose
   person posts as that account too, that account plus the agent's signature.
 - **A prose-only adapter is all-untrusted.** With no code that parses the
   tracker's response (no `adapter.ts`, no `getInbox` capability, or the
@@ -980,6 +980,13 @@ declaration.
 
 ### What each version added
 
+- **3.6.0** - additive (MINOR): who may pin. `pin` gains optional
+  `actorIsTrusted`: whether the account that added the label passes the
+  `authorIsTrusted` rule. The work order ignores a pin whose value is `false`,
+  and GRM-17 flags it. `pin.reason` now comes only from a team member's comment.
+  An adapter whose items people outside the team can open must always set the
+  field, `false` when it cannot tell. Without the field a pin counts, as before, so an
+  adapter at 3.5 still loads.
 - **3.5.0** - additive (MINOR, DOR-5047): the code adapter may declare
   `visibility`, `public` or `private`. Flow signs tracker text in full only for
   `private`; an older adapter, which declares nothing, still loads and its

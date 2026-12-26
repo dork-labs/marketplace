@@ -67,6 +67,11 @@ export interface PrStatusFact {
   base?: string;
   /** Whether it conflicts with its base: no checks run and it never merges. */
   conflicting?: boolean;
+  /**
+   * Set when the forge does not say the PR comes from this repo's own branches.
+   * Nothing else about it counts, so it reads as `closed` with no checks.
+   */
+  notOurs?: true;
 }
 
 /**
@@ -211,6 +216,8 @@ export const PARK_REASONS = {
   reviewerStopped: 'the reviewer stopped twice without a verdict',
   earlyPr: 'a PR was opened before a clean review',
   prClosed: 'the PR was closed without merging',
+  prNotOurs:
+    "the recorded PR is not from this repo's own branches, so flow can't follow it. A reply won't change that: start the item over with `flow release`",
   itemTaken: 'the item was closed, or its claim removed, by someone else',
   rounds: (n: number) => `the review did not come back clean after ${n} rounds`,
   checksFailed:
@@ -525,6 +532,7 @@ function watching(step: Step, run: FlowRun, facts: DrainFacts, cfg: DrainStepCon
       prUrl,
     });
   }
+  if (pr?.notOurs === true) return park(step, PARK_REASONS.prNotOurs);
   if (pr?.state === 'closed') return park(step, PARK_REASONS.prClosed);
   if (headMoved(drain, facts)) return unreportedPush(step, run, facts, cfg);
   if (!pr) return step;

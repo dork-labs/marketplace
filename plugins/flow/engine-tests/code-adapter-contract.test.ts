@@ -572,7 +572,7 @@ describe('the Linear simulator follows the recordings', () => {
     // limits only, which those fields do not change; it still needs a fresh
     // read-only recording.
     expect(linear.COMMENT_TRUST_FIELDS).toBe(
-      'user { id active guest app teams(filter: { id: { eq: $teamId } }) { nodes { id } } } botActor { type }'
+      'user { id active guest app teams(first: 1, filter: { id: { eq: $teamId } }) { nodes { id } } } botActor { type }'
     );
     expect(
       linear.ITEM_WITH_COMMENTS_QUERY.replace(linear.COMMENT_TRUST_FIELDS, 'user { id }')

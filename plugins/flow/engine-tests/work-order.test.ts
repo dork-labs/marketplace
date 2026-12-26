@@ -305,6 +305,15 @@ describe('the base order, in words', () => {
     });
   });
 
+  it('does not count a pin added from outside the team', () => {
+    const top = order.issues[0].identifier;
+    const pin = { reason: 'me first', actor: 'guest', actorIsTrusted: false };
+    const after = computeWorkOrder(input({ [top]: { pin } })).issues.find(
+      (i) => i.identifier === top
+    );
+    expect(after?.why.map((r) => r.key)).not.toContain('pin');
+  });
+
   it('writes each key in plain words', () => {
     const six = order.issues.find((i) => i.identifier === 'ABC-6');
     expect(six?.why.map((r) => r.text)).toEqual([

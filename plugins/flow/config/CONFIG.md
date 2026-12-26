@@ -715,7 +715,8 @@ status, priority, target date and relations.
   `flow order --projects` prints only this list.
 - `order.pinSetters` lists the tracker accounts allowed to add the `pin` label.
   The audit (GRM-17) flags a pin added by anyone else, and a pin with no comment
-  starting `pin:` that says why. The default `[]` checks only the reason.
+  starting `pin:` that says why. The default `[]` checks only the reason. A pin
+  added from outside the team never counts, whatever this lists.
 - `order.personLabel` is a `group/name` label, like `owner/someone`, for work a
   person keeps for themself. An item with it, or in a project with it, stays
   out of the agent order and is listed apart, under "Out of the agent order".

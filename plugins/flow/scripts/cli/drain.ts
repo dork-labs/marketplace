@@ -28,7 +28,12 @@ import path from 'node:path';
 
 import { chooseAccount, rankAccounts } from '../drain/account-rank.ts';
 import { writeLastPass } from '../drain/last-pass.ts';
-import { answerPointer, findAnswer, untrustedReplyWarning } from '../drain/answer.ts';
+import {
+  answerPointer,
+  readAnswer,
+  unreadCommentsWarning,
+  untrustedReplyWarning,
+} from '../drain/answer.ts';
 import type { RunQuestion } from '../flow-run.ts';
 import {
   belongsToPark,
@@ -110,7 +115,8 @@ import {
   restartRank,
   type NextConfig,
 } from './next.ts';
-import { signBody, trackerVisibility, unsignedBody } from './provenance.ts';
+import { alreadyPosted } from './own-comment.ts';
+import { signBody, trackerVisibility } from './provenance.ts';
 import { renderSweep, sweepOpenPrs, type SweepResult } from './sweep.ts';
 import { releaseItem } from './release.ts';
 import { journalUsage } from './usage-journal.ts';
@@ -206,12 +212,10 @@ export function parker(
       sessionProvenance(ctx, undefined),
       trackerVisibility(adapter)
     );
-    const unsigned = unsignedBody(body);
     // Skip only a retry of this same park: the identical comment is still the
     // item's latest. After anyone has replied, a new park posts a new comment,
     // which is what findAnswer anchors the next answer on.
-    const last = (item.comments ?? []).at(-1);
-    const posted = last !== undefined && unsignedBody(last.body) === unsigned;
+    const posted = await alreadyPosted(adapter, config.identity, item.comments, body, 'latest');
     if (!posted) await adapter.comment(item, body);
     await applyAndVerify(adapter, item, projectionFor({ type: 'needs-input' }, { stages }));
   };
@@ -427,8 +431,7 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
     async comment(identifier, body) {
       const item = await adapter.getItem(identifier, { comments: RECENT_COMMENTS });
       // A retry of the same notice (the same words are the latest comment) posts nothing.
-      const last = (item.comments ?? []).at(-1);
-      if (last !== undefined && unsignedBody(last.body) === unsignedBody(body)) return;
+      if (await alreadyPosted(adapter, config.identity, item.comments, body, 'latest')) return;
       await adapter.comment(item, body);
     },
   });
@@ -610,15 +613,24 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
         parked.question !== undefined && belongsToPark(parked.question, parked.since)
           ? parked.question
           : undefined;
-      const reply = findAnswer(item, item.comments ?? [], parked.since, {
-        identity,
-        ownership: classifyOwnership(item, identity, scope),
-        comments: config.comments,
-        // With no question for this park, `flow answer` refuses (DOR-3795), so
-        // the warning names only the tracker.
-        onUntrusted: (comment, decision) =>
-          ctx.warn(untrustedReplyWarning(comment, identifier, decision, question !== undefined)),
+      const { reply, complete } = await readAnswer({
+        item,
+        latest: item.comments ?? [],
+        limit: RECENT_COMMENTS,
+        read: async (limit) =>
+          (await adapter.getItem(identifier, { comments: limit })).comments ?? [],
+        since: parked.since,
+        ctx: {
+          identity,
+          ownership: classifyOwnership(item, identity, scope),
+          comments: config.comments,
+          // With no question for this park, `flow answer` refuses (DOR-3795), so
+          // the warning names only the tracker.
+          onUntrusted: (comment, decision) =>
+            ctx.warn(untrustedReplyWarning(comment, identifier, decision, question !== undefined)),
+        },
       });
+      if (reply === null && !complete) ctx.warn(unreadCommentsWarning(identifier));
       let answer: string | null = reply === null ? null : answerPointer(reply, identifier);
       const fromQuestion = answer === null ? parkedAnswer(question, ctx.now(), parked.since) : null;
       if (fromQuestion === 'recorded' && question !== undefined) {

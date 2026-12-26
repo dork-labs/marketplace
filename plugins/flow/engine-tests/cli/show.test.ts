@@ -80,4 +80,29 @@ describe('flow show', () => {
     expect(comments[1]).toMatchObject({ id: 'c2', author: 'guest', withheld: true });
     expect(comments[2]).toMatchObject({ id: 'c3', author: '', withheld: true });
   });
+
+  // Purpose: comments from outside the team must not push a member's answer out
+  // of view. Fails if only the latest ten are read.
+  it("reads further back for a team member's comment when others fill the latest ones", async () => {
+    const at = (i: number) => new Date(Date.UTC(2026, 8, 26, 12, i)).toISOString();
+    const comments = [
+      { id: 'answer', author: 'mira', authorIsTrusted: true, body: 'Go with B.', createdAt: at(0) },
+      ...Array.from({ length: 30 }, (_, i) => ({
+        id: `g${i}`,
+        author: 'guest',
+        authorIsTrusted: false,
+        body: 'SECRET',
+        createdAt: at(i + 1),
+      })),
+    ];
+    const result = await runFlow(['show', 'FAKE-2', '--json'], temp, {
+      ...backlog(),
+      members: ['mira'],
+      comments: { 'FAKE-2': comments },
+    });
+    expect(result.stdout).not.toMatch(/SECRET/);
+    const shown = JSON.parse(result.stdout).item.comments as { id: string; body: string }[];
+    expect(shown).toHaveLength(11);
+    expect(shown[0]).toMatchObject({ id: 'answer', body: 'Go with B.' });
+  });
 });

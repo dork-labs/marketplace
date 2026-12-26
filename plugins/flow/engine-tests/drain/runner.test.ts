@@ -30,7 +30,7 @@ import { realProcessRunner, type ProcessRunner } from '../../scripts/cli/context
 import { drain, type DrainOptions } from '../../scripts/cli/drain.ts';
 import { grantFile, makeGrant } from '../../scripts/drain-bypass.ts';
 import { BRIEF_VARS, renderBrief, renderTemplate } from '../../scripts/drain/briefs.ts';
-import { cappedHandle } from '../../scripts/drain/runner.ts';
+import { cappedHandle, prStatusFact } from '../../scripts/drain/runner.ts';
 import type { DrainState } from '../../scripts/drain/state.ts';
 import { dueForSnapshot } from '../../scripts/drain/usage-sample.ts';
 import { EXIT } from '../../scripts/errors.ts';
@@ -124,6 +124,7 @@ function fakeForge() {
         queued: false,
         headSha: head(),
         base: 'work',
+        fromFork: false,
         ...status,
       };
     },
@@ -532,6 +533,12 @@ describe('flow drain: one item from pick to closing', () => {
     expect(world.forge.calls.at(-1)).toEqual({ method: 'disarm', arg: 7 });
     await tick();
     await reviewerSays('ACME-1', s3, 'clean');
+    // While the forge does not say the PR is ours, nothing arms it.
+    world.forge.status.fromFork = undefined;
+    const armsBefore = world.forge.calls.filter((c) => c.method === 'arm').length;
+    await tick();
+    expect(world.forge.calls.filter((c) => c.method === 'arm')).toHaveLength(armsBefore);
+    world.forge.status.fromFork = false;
     await tick();
     expect(world.forge.calls.filter((c) => c.method === 'arm')).toEqual([
       { method: 'arm', arg: [7, s2] },
@@ -2981,5 +2988,34 @@ describe('flow drain: the work order views after a claim (DOR-5068)', () => {
     expect(pass.code, pass.stderr).toBe(0);
     expect(runOf('ACME-1').status).toBe('running');
     expect(pass.stderr).toContain('the work order views were not rewritten after the claim');
+  });
+});
+
+describe('prStatusFact', () => {
+  const status: PrStatus = {
+    state: 'merged',
+    failing: [{ name: 'test', url: null }],
+    armed: true,
+    queued: true,
+    headSha: 'a'.repeat(40),
+    base: 'main',
+    fromFork: false,
+  } as unknown as PrStatus;
+
+  // Purpose: only a PR the forge says is ours moves the run. Fails if a missing
+  // answer counts as ours, or if a fork's merge reads as the run's merge.
+  it('passes on our own PR and nothing about any other', () => {
+    expect(prStatusFact(status)).toMatchObject({ state: 'merged', armed: true, base: 'main' });
+    expect(prStatusFact(status).notOurs).toBeUndefined();
+    for (const fromFork of [true, undefined]) {
+      expect(prStatusFact({ ...status, fromFork })).toEqual({
+        state: 'closed',
+        failing: [],
+        armed: false,
+        queued: false,
+        headSha: status.headSha,
+        notOurs: true,
+      });
+    }
   });
 });

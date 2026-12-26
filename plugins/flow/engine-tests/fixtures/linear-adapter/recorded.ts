@@ -283,10 +283,19 @@ export const PROJECT_INFO_PAGE = {
   },
 };
 
+/** A full member of {@link TEAM}, as `USER_TRUST_FIELDS` reads one. */
+export const PIN_MEMBER = {
+  active: true,
+  guest: false,
+  app: false,
+  teams: { nodes: [{ id: TEAM.id }] },
+};
+
 /**
  * Who pinned an item (contract 3.2.0). The SHAPE of `history` (newest first,
  * `actor`, `addedLabels`) was recorded with a read-only call on 2026-11-23; the
- * VALUES are synthesized.
+ * VALUES are synthesized, and the trust fields (contract 3.6.0) follow Linear's
+ * published schema.
  */
 export const PIN_READ = {
   issue: {
@@ -295,22 +304,33 @@ export const PIN_READ = {
       nodes: [
         {
           createdAt: '2026-11-22T18:00:00.000Z',
-          actor: { id: 'user-other', name: 'Other Person' },
+          actor: { ...PIN_MEMBER, id: 'user-other', name: 'Other Person' },
+          botActor: null,
           addedLabels: [],
         },
         {
           createdAt: '2026-11-22T15:00:00.000Z',
-          actor: { id: 'user-lead', name: 'Lee Example' },
+          actor: { ...PIN_MEMBER, id: 'user-lead', name: 'Lee Example' },
+          botActor: null,
           addedLabels: [{ id: 'lbl-pin', name: 'pin', parent: null }],
         },
       ],
     },
     comments: {
       nodes: [
-        { body: 'pin: an older reason', createdAt: '2026-11-21T10:00:00.000Z' },
+        {
+          id: 'c-pin-1',
+          body: 'pin: an older reason',
+          createdAt: '2026-11-21T10:00:00.000Z',
+          user: { ...PIN_MEMBER, id: 'user-lead' },
+          botActor: null,
+        },
         {
           body: 'Pin: ships with the next release\nmore words',
+          id: 'c-pin-2',
           createdAt: '2026-11-22T15:01:00.000Z',
+          user: { ...PIN_MEMBER, id: 'user-lead' },
+          botActor: null,
         },
         { body: 'a comment that mentions pin: later', createdAt: '2026-11-22T16:00:00.000Z' },
       ],

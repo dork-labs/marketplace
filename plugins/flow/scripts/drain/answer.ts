@@ -118,6 +118,89 @@ export function findAnswer(
   return null;
 }
 
+/** How far {@link readAnswer} reads back, in steps, past the latest few comments. */
+const READ_BACK = [50, 100] as const;
+
+/** What {@link readAnswer} reads with. */
+export interface AnswerRead {
+  /** The item, with its labels. */
+  item: WorkItem;
+  /** Its latest comments as already read, oldest first. */
+  latest: readonly ItemComment[];
+  /** How many comments that read asked for. */
+  limit: number;
+  /** Read the item's latest `limit` comments, oldest first. */
+  read: (limit: number) => Promise<readonly ItemComment[]>;
+  /** When the run parked (ISO), or `null` when unknown. */
+  since: string | null;
+  /** The identity, ownership and comment settings. */
+  ctx: AnswerContext;
+}
+
+/**
+ * {@link findAnswer}, reading further back when the latest few comments don't
+ * reach the park. On a tracker anyone can write on, comments that never count
+ * could otherwise push a team member's answer out of view.
+ *
+ * It stops at the first answer, at the park, at the thread's start, or after
+ * the last {@link READ_BACK} step. Of the replies left alone, only those among
+ * the latest few are reported, once each, however far back it read.
+ *
+ * @param input - The item, its latest comments and how to read more.
+ * @returns The answer or `null`, and whether every comment since the park was read.
+ */
+export async function readAnswer(
+  input: AnswerRead
+): Promise<{ reply: ItemComment | null; complete: boolean }> {
+  const { item, since, ctx } = input;
+  const quiet: AnswerContext = { ...ctx, onUntrusted: undefined };
+  let { latest: comments, limit } = input;
+  for (const next of READ_BACK) {
+    if (reachesPark(comments, limit, since, ctx.identity)) break;
+    if (findAnswer(item, comments, since, quiet) !== null) break;
+    comments = await input.read(next);
+    limit = next;
+  }
+  const recent = new Set(input.latest.map((comment) => comment.id));
+  const loud: AnswerContext = {
+    ...ctx,
+    onUntrusted: (comment, decision) => {
+      if (recent.has(comment.id)) ctx.onUntrusted?.(comment, decision);
+    },
+  };
+  return {
+    reply: findAnswer(item, comments, since, loud),
+    complete: reachesPark(comments, limit, since, ctx.identity),
+  };
+}
+
+/** Whether `comments` (the latest `limit`) go back to the park, or are the whole thread. */
+function reachesPark(
+  comments: readonly ItemComment[],
+  limit: number,
+  since: string | null,
+  identity: CommentIdentity
+): boolean {
+  if (comments.length < limit) return true;
+  const parkedAt = since === null ? Number.NaN : Date.parse(since);
+  // With no park time, the search starts at the agent's own latest comment.
+  if (!Number.isFinite(parkedAt)) {
+    return comments.some((comment) => authoredByAgent({ ...comment, mentions: [] }, identity));
+  }
+  return Date.parse(comments[0].createdAt) < parkedAt - PARK_ANCHOR_WINDOW_MS;
+}
+
+/**
+ * The warning for a parked item with more comments since its park than
+ * {@link readAnswer} reads.
+ *
+ * @param identifier - The item.
+ * @returns One line a person can act on.
+ */
+export function unreadCommentsWarning(identifier: string): string {
+  return `${identifier} has over ${READ_BACK[READ_BACK.length - 1]} comments since it was parked, and flow found no answer in the latest ones. If a team member already answered, they need to reply again.`;
+}
+
 /**
  * A pointer to the answer, for the worker's `continue` message.
  *

@@ -23,7 +23,8 @@ import { resolveMainCheckout } from '../main-checkout.ts';
 import { retireChecker } from './checker.ts';
 import type { VerbContext, VerbResult } from './context.ts';
 import { recordEvent } from './auto-journal.ts';
-import { signBody, trackerVisibility, unsignedBody } from './provenance.ts';
+import { alreadyPosted } from './own-comment.ts';
+import { signBody, trackerVisibility } from './provenance.ts';
 import {
   applyAndVerify,
   requireStored,
@@ -77,15 +78,12 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     sessionProvenance(ctx, existing?.host),
     trackerVisibility(adapter)
   );
-  const unsigned = unsignedBody(body);
-  const alreadyPosted = (item.comments ?? [])
-    .slice(-RECENT_COMMENTS)
-    .some((comment) => unsignedBody(comment.body) === unsigned);
+  const posted = await alreadyPosted(adapter, loaded.config.identity, item.comments, body, 'any');
   const change = projectionFor({ type: 'done' }, { stages });
   const completedAt = ctx.now().toISOString();
 
   if (!ctx.dryRun) {
-    if (!alreadyPosted) await adapter.comment(item, body);
+    if (!posted) await adapter.comment(item, body);
     await applyAndVerify(adapter, item, change);
     if (existing !== undefined) {
       await retireChecker(ctx, store, resolveMainCheckout(ctx.projectDir), item.id);
@@ -95,7 +93,7 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
     // A re-run (the recovery path) of a done that already finished journals
     // nothing new: the summary was already posted and the run, if this machine
     // keeps one, was already complete.
-    const repeat = alreadyPosted && (existing === undefined || existing.status === 'complete');
+    const repeat = posted && (existing === undefined || existing.status === 'complete');
     if (!repeat) {
       recordEvent(ctx, {
         kind: 'stage',
@@ -112,9 +110,9 @@ export async function run(ctx: VerbContext): Promise<VerbResult> {
       dryRun: ctx.dryRun,
       identifier,
       change,
-      commented: !alreadyPosted,
+      commented: !posted,
       run: existing === undefined ? null : { ...existing, status: 'complete', completedAt },
     },
-    text: `${ctx.dryRun ? 'Would close' : 'Closed'} ${identifier}${alreadyPosted ? ' (summary already posted)' : ''}.`,
+    text: `${ctx.dryRun ? 'Would close' : 'Closed'} ${identifier}${posted ? ' (summary already posted)' : ''}.`,
   };
 }

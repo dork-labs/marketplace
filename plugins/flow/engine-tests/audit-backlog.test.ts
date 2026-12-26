@@ -702,6 +702,13 @@ describe('pins (GRM-17, DOR-5063)', () => {
     );
   });
 
+  it('flags a pin added from outside the team, even with a reason', () => {
+    expect(grm17(pinned({ reason: 'x', actor: 'guest', actorIsTrusted: false }))).toMatch(
+      /^ABC-1 was pinned by an account outside the team, so the pin does not count/
+    );
+    expect(grm17(pinned({ reason: 'x', actor: 'the-lead', actorIsTrusted: true }))).toBeUndefined();
+  });
+
   it('flags a pin set by someone outside order.pinSetters, and passes one set inside it', () => {
     const outside = pinned({ reason: 'ships first', actor: 'someone-else' });
     expect(grm17(outside, { pinSetters: ['the-lead'] })).toBe(

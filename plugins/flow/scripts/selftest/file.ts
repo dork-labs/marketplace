@@ -31,13 +31,9 @@
 
 import os from 'node:os';
 
-import {
-  buildProvenance,
-  readInstallId,
-  signBody,
-  trackerVisibility,
-  unsignedBody,
-} from '../cli/provenance.ts';
+import { buildProvenance, readInstallId, signBody, trackerVisibility } from '../cli/provenance.ts';
+import { alreadyPosted } from '../cli/own-comment.ts';
+import type { CommentIdentity } from '../comment-response.ts';
 import { findConfigRoots } from '../config-files.ts';
 import { PreconditionError } from '../errors.ts';
 import { redact } from '../journal.ts';
@@ -391,8 +387,8 @@ export interface FilingDeps {
   adapter: CodeAdapter;
   /** Signs a comment body (identity marker plus provenance line). */
   sign(body: string): string;
-  /** Strips a body's signature, to compare two posts of the same text. */
-  unsign(body: string): string;
+  /** Config `identity`: whose comments count as already posted. */
+  identity: CommentIdentity;
 }
 
 /**
@@ -452,9 +448,7 @@ async function act(plans: Disposition[], deps: FilingDeps, result: FilingResult)
     if (plan.kind === 'comment') {
       const item = await adapter.getItem(plan.identifier, { comments: 10 });
       const signed = deps.sign(plan.body);
-      const already = (item.comments ?? []).some(
-        (comment) => deps.unsign(comment.body) === deps.unsign(signed)
-      );
+      const already = await alreadyPosted(adapter, deps.identity, item.comments, signed, 'any');
       if (!already) await adapter.comment(item, signed);
       result.commented.push({
         subject: plan.subject,
@@ -596,7 +590,7 @@ export async function filingSetup(input: FilingSetupInput): Promise<{
     deps: {
       adapter,
       sign: (body) => signBody(body, marker, provenance, trackerVisibility(adapter)),
-      unsign: unsignedBody,
+      identity: config.identity,
     },
   };
 }
