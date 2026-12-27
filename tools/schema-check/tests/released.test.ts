@@ -165,6 +165,20 @@ describe('findReleasedTarget, the branch itself', () => {
     expect(() => find(repo)).toThrow(/is not on main/);
   });
 
+  it('never picks a commit that does not contain released', () => {
+    // `released` came in through a merge, so main's previous commit lacks it.
+    const repo = start();
+    repo.git('checkout', '-q', 'released');
+    repo.write({ 'x.md': 'x\n' }).commit();
+    repo.git('checkout', '-q', 'main');
+    repo.write({ 'y.md': 'y\n' }).commit();
+    repo.git('merge', '-q', '--no-ff', '--no-commit', 'released');
+    repo.note('a', N1).commit('merge');
+    const target = find(repo);
+    expect(target.kind).toBe('stay');
+    expect(target.passedOver[1]!.reasons).toEqual(['It does not contain released.']);
+  });
+
   it('says where a missing branch would start, and asks for no move', () => {
     const repo = start();
     const base = repo.git('rev-parse', 'released');
