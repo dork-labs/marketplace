@@ -579,8 +579,25 @@ const COMPONENT_FIELDS = [
  * `released` ref, but the catalog itself is read from `main`, so a part declared
  * in the entry would take effect without being in that release. `strict` says
  * whether the entry or plugin.json defines those parts, so it is refused too.
+ *
+ * `version` is refused for good; don't remove it as a leftover. DorkOS 0.81 and
+ * older offers an update only when the entry has a higher `version`, and then
+ * uninstalls the package before it fetches the new one. It can't fetch from a
+ * branch, so the package is gone. A `version` here could also announce one that
+ * `released` doesn't hold.
+ *
+ * From field to what to do instead.
  */
-const OWN_FILES_ONLY: ReadonlySet<string> = new Set([...COMPONENT_FIELDS, 'strict']);
+const OWN_FILES_ONLY: ReadonlyMap<string, string> = new Map([
+  ...COMPONENT_FIELDS.map(
+    (field) => [field, "declare it in the package's own plugin.json"] as const
+  ),
+  ['strict', 'leave it out'],
+  [
+    'version',
+    'leave it out: the version comes from the package itself, and a `version` here makes DorkOS 0.81 and older delete the package when they update',
+  ],
+]);
 
 /** Every path string in a component field: the value, list items, and any `source` inside a map. */
 function componentPaths(value: unknown): string[] {
@@ -839,10 +856,11 @@ export function checkPackagePrograms(repoRoot: string): Finding[] {
     findings.push(...nodeModulesPaths(entry, marketplaceFile, `plugins[${String(entry.name)}].`));
     const isObject = typeof entry.source === 'object' && entry.source !== null;
     for (const key of Object.keys(entry)) {
-      if (isObject && OWN_FILES_ONLY.has(key)) {
+      const instead = OWN_FILES_ONLY.get(key);
+      if (isObject && instead !== undefined) {
         findings.push({
           file: marketplaceFile,
-          message: `plugins[${String(entry.name)}].${key} is set in the catalog, which an entry with an object source may not do; ${key === 'strict' ? 'leave it out' : "declare it in the package's own plugin.json"}.`,
+          message: `plugins[${String(entry.name)}].${key} is set in the catalog, which an entry with an object source may not do; ${instead}.`,
         });
         continue;
       }

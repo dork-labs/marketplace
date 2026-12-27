@@ -16,6 +16,7 @@ import { allowedToolsWarnings, breach, checkAllowedTools } from '../src/allowed-
 import { checkVersionBumps } from '../src/bump.ts';
 import { checkPackagePrograms } from '../src/package-programs.ts';
 import { applyRelease, planRelease, releasableDirs } from '../src/release.ts';
+import { checkReleasedEntries } from '../src/released-entries.ts';
 import { entrySource, sourceDir } from '../src/sources.ts';
 import { validateManifests, validateRepo, type Finding } from '../src/validate.ts';
 import { checkVersionAgreement } from '../src/versions.ts';
@@ -86,6 +87,9 @@ function commit(root: string): string {
   );
   return git(root, 'rev-parse', 'HEAD');
 }
+
+/** Where a clone keeps the `released` branch. */
+const RELEASED = 'refs/remotes/origin/released';
 
 /** A catalog the schemas accept, listing each `name` with its source. */
 const catalog = (sources: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
@@ -569,6 +573,15 @@ describe('parts set in the catalog entry', () => {
     }
   });
 
+  it('refuses version with an object source only', () => {
+    for (const value of ['99.0.0', '', null]) {
+      expect(found(asObject('demo'), 'version', value)).toEqual([
+        'plugins[demo].version is set in the catalog, which an entry with an object source may not do; leave it out: the version comes from the package itself, and a `version` here makes DorkOS 0.81 and older delete the package when they update.',
+      ]);
+      expect(found(asString('demo'), 'version', value)).toEqual([]);
+    }
+  });
+
   it('leaves a string source as it was', () => {
     for (const field of ['commands', 'agents', 'hooks', 'mcpServers']) {
       expect(found(asString('demo'), field, {}), field).toEqual([]);
@@ -761,6 +774,79 @@ describe('check:bump, an entry that switches form', () => {
   });
 });
 
+describe('an entry that installs from the released branch', () => {
+  /** `released` holds plugins/there and a file, plugins/f.md; the checkout has more. */
+  function repoWith(sources: Record<string, unknown>): string {
+    const root = fixtureRepo({
+      'plugins/there/README.md': '# there\n',
+      'plugins/f.md': 'a file\n',
+    });
+    git(root, 'init', '-q', '-b', 'main');
+    git(root, 'update-ref', RELEASED, commit(root));
+    write(root, { [CATALOG]: catalog(sources), 'plugins/new/README.md': '# new\n' });
+    commit(root);
+    return root;
+  }
+  const messages = (root: string): string[] => checkReleasedEntries(root).map((f) => f.message);
+  const notThere = (name: string, dir = `plugins/${name}`): string =>
+    `The entry "${name}" installs from the released branch, but ${dir} is not a folder there yet, so nobody could install it. Merge the package's files and let released move to them first, then add this entry.`;
+  const UNREADABLE = `can't read ${RELEASED}`;
+
+  it('passes a folder that is on released', () => {
+    expect(messages(repoWith({ there: asObject('there') }))).toEqual([]);
+  });
+
+  it('refuses a folder that is only in the checkout, and names each one', () => {
+    const root = repoWith({ there: asObject('there'), new: asObject('new'), no: asObject('no') });
+    expect(messages(root)).toEqual([notThere('new'), notThere('no')]);
+    expect(checkReleasedEntries(root)[0]!.file).toBe(CATALOG);
+  });
+
+  it('refuses a file there, and a folder whose name only starts the same', () => {
+    expect(messages(repoWith({ 'f.md': asObject('f.md') }))).toEqual([notThere('f.md')]);
+    expect(messages(repoWith({ the: asObject('the') }))).toEqual([notThere('the')]);
+  });
+
+  it('passes once released has moved to the folder', () => {
+    const root = repoWith({ new: asObject('new') });
+    git(root, 'update-ref', RELEASED, 'HEAD');
+    expect(messages(root)).toEqual([]);
+  });
+
+  it('fails when released cannot be read, and says how to get it', () => {
+    const root = repoWith({ there: asObject('there'), new: asObject('new') });
+    git(root, 'update-ref', '-d', RELEASED);
+    // A local branch of that name is not the branch people install from.
+    git(root, 'branch', 'released');
+    expect(messages(root)).toEqual([expect.stringContaining(UNREADABLE)]);
+    expect(messages(root)[0]).toContain('git fetch origin released');
+  });
+
+  it('fails when the commit is known but its files are not there to read', () => {
+    const root = repoWith({ there: asObject('there') });
+    const tree = git(root, 'rev-parse', `${RELEASED}^{tree}`);
+    rmSync(path.join(root, '.git/objects', tree.slice(0, 2), tree.slice(2)));
+    expect(messages(root)).toEqual([expect.stringContaining(UNREADABLE)]);
+  });
+
+  it('fails outside a git repository', () => {
+    expect(messages(demoRepo(asObject('demo')))).toEqual([expect.stringContaining(UNREADABLE)]);
+  });
+
+  it('needs no git at all while every entry is a string', () => {
+    expect(messages(demoRepo(asString('demo')))).toEqual([]);
+  });
+
+  it('leaves a source that already fails to the source rule', () => {
+    expect(messages(demoRepo(asObject('demo', { ref: 'main' })))).toEqual([]);
+  });
+
+  it('is part of npm run check', () => {
+    const root = repoWith({ new: asObject('new') });
+    expect(validateRepo(root).map((f) => f.message)).toContain(notThere('new'));
+  });
+});
+
 describe('the whole real catalog, in object form', () => {
   /** A copy of the real catalog and packages, every entry in `form`. */
   function copyRepo(form: (name: string) => unknown): { root: string; names: string[] } {
@@ -783,6 +869,7 @@ describe('the whole real catalog, in object form', () => {
     const reports = FORMS.map(([, form]) => {
       const { root, names } = copyRepo(form);
       const base = commit(root);
+      git(root, 'update-ref', RELEASED, base);
       const clean = validateRepo(root);
       const warnings = allowedToolsWarnings(root);
       const dirs = releasableDirs(root);
@@ -811,5 +898,20 @@ describe('the whole real catalog, in object form', () => {
     expect(dirs).toEqual(names.map((name) => `plugins/${name}`).sort());
     expect(broken).toHaveLength(names.length * 2);
     expect(bumps.map((f) => f.pkg).sort()).toEqual([...names].sort());
+  });
+
+  it('fails for exactly the packages that are not on released yet', { timeout: 60_000 }, () => {
+    const { root, names } = copyRepo(asObject);
+    const [late, ...rest] = names;
+    git(root, 'init', '-q', '-b', 'main');
+    git(root, 'add', '-A', '--', '.', `:!plugins/${late}`);
+    git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x');
+    git(root, 'update-ref', RELEASED, 'HEAD');
+    expect(rest.length).toBeGreaterThan(0);
+    expect(validateRepo(root).map((f) => f.message)).toEqual([
+      expect.stringContaining(`The entry "${late}" installs from the released branch`),
+    ]);
+    git(root, 'update-ref', RELEASED, commit(root));
+    expect(validateRepo(root)).toEqual([]);
   });
 });

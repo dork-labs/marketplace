@@ -98,10 +98,22 @@ source's `path` still names a package folder, the other checks keep covering tha
 folder.
 
 An entry in the object form can't set `commands`, `agents`, `skills`,
-`outputStyles`, `hooks`, `mcpServers`, `lspServers` or `strict`. The object names the
-`released` ref, but the catalog is read from `main`, so a part set there would
-take effect without being in that release. Declare parts in the package's own
-plugin.json, and leave `strict` out.
+`outputStyles`, `hooks`, `mcpServers`, `lspServers`, `strict` or `version`. The
+object names the `released` ref, but the catalog is read from `main`, so a part or
+a version set there would take effect without being in that release. Declare parts
+in the package's own plugin.json, and leave `strict` and `version` out: the
+version comes from the package itself. Never allow `version` here, even if it
+looks like a leftover rule: a `version` here makes DorkOS 0.81 and older delete the
+package when they update, because they uninstall it before a fetch they can't make.
+
+The object form installs from [the released branch](#the-released-branch), so the
+folder has to be on that branch already. To add a new package, merge its files
+first, wait for `released` to move to them, then add its entry in a second pull
+request. The check reads `refs/remotes/origin/released`. In CI the checkout brings
+it (`fetch-depth: 0` fetches every branch); in a clone that doesn't have it, run
+`git fetch origin released:refs/remotes/origin/released`. If the catalog has an
+object entry and the branch can't be read, the check fails. With no object entry
+it isn't needed. `src/released-entries.ts` has the rule.
 
 ## Version agreement
 
