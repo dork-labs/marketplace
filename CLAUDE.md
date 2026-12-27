@@ -203,9 +203,13 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   `main`, not from its last release. The release is what offers an update to an install that
   is already on the current version; a fresh install, or an update from an older version, gets
   everything merged so far, released or not. So holding a release does not hold back a change.
-- **Never push to `released` by hand**, except to create it once. `move-released.yml` moves it
-  forward after a release. Nothing installs from it yet: the rule above holds until the
-  catalog entries switch to it. To undo a release, revert on `main` and release a higher
+- **Never push to `released` by hand.** `move-released.yml` moves it forward after a release.
+  There are three exceptions, all for a person and all in `tools/schema-check/README.md`, "The
+  released branch": creating it once; when GitHub refuses the workflow's push over a workflow
+  file, moving it forward to the exact SHA the `pick` job printed, never forced; and putting it
+  back on `main` if something else moved it off. Nothing installs from it yet: the rule above
+  holds until the catalog entries switch to it, and before they do, the workflow must have
+  moved it across a change to `.github/workflows/` in a real run. To undo a release, revert on `main` and release a higher
   version (`decisions/261227-050209-released-branch-moves-by-content.md`).
 - **Open a PR with `scripts/open-pr.sh`**, never a bare `gh pr create`
   (`.claude/hooks/pr-create-guard.mjs` refuses that, and the REST and GraphQL creates):

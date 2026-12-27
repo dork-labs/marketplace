@@ -36,7 +36,8 @@ A workflow that starts only on a push to `main` moves it. One job runs the check
 
 - All packages move together. One waiting note in any package keeps every package's changes off the branch until the next release, so the daily release matters more.
 - Undoing a release means a revert on `main` and a higher version. The branch never goes back.
-- The rule compares with `released` alone. A package deleted and later added again counts as new, whatever its version.
+- The rule compares with `released` alone. A package that is deleted and added again counts as new only if `released` moved to the deletion in between. If it didn't, a lower version stops every move until the package is deleted again and that commit goes out.
+- The built-in token can't be given permission for workflow files, and GitHub's docs don't say whether that stops a move across a commit that changes one. It has to be proven in a real run before the catalog uses the branch. If it is refused, a person makes that move by hand.
 
 ## Alternatives considered
 

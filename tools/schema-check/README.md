@@ -269,9 +269,17 @@ in the same push moves it to the release. For the other kinds of package:
 - A **first version** goes out. A version that was removed, went down, isn't
   semver or can't be read stops the move.
 
-When nothing qualifies the branch stays, and the run says why for each commit.
-One waiting note in any package keeps every package's changes off the branch
-until the next release.
+When nothing qualifies the branch stays and the run is green. It says why for
+the newest 10 commits it passed over. A passed-over commit that raised a
+package's version also gets a warning on the run, since that is a release that
+isn't going out. One waiting note in any package keeps every package's changes
+off the branch until the next release.
+
+**A package added again below its old version** can stop every move. If a package
+is deleted and comes back before the deletion reaches `released`, the check
+still compares it with the old version there. To get out, delete the package
+again and let that commit qualify (no notes waiting in any package). Once
+`released` has moved to it, the package can come back at any version.
 
 **Setting it up (once).** The workflow never creates the branch. Until someone
 does, each run says which commit it would start at and passes. In this order,
@@ -288,15 +296,29 @@ after the workflow is on `main`:
 **When a run is red:**
 
 - _released is not on main_: something other than the workflow moved it. Find
-  out what before anything else.
+  out what first, and write down the commit it is at. The ruleset blocks the way
+  back, so a person who can change rulesets turns it off, puts `released` at the
+  commit in the last green "Moved released ..." run with
+  `git push --force-with-lease=released:<bad sha> origin <good sha>:refs/heads/released`,
+  and turns the ruleset back on at once. Then re-run the failed run.
 - _The catalog points at released, but there is no such branch_: those packages
   can't be installed. Create it again as above.
-- _GitHub refused the push_: the message says why. The built-in token has no
-  permission for workflow files, so check first whether the range changes
-  `.github/workflows/`.
+- _GitHub refused the push over a workflow file_: the built-in token can't be
+  given permission for workflow files, and GitHub's docs don't say whether it
+  may move a branch across commits that change `.github/workflows/`. A person
+  whose own access covers workflow files moves the branch instead, to the exact
+  commit the `pick` job printed ("Move released to ...") and no other, never
+  forced: `git push origin <sha>:refs/heads/released`. If git calls that push
+  non-fast-forward, stop.
+- _Could not ask GitHub_: nothing was moved. Run it again.
+
+**Before the catalog switches to this branch,** the workflow has to have moved it
+across a commit that changes `.github/workflows/`, in a real run. Until then,
+whether it can is unproven.
 
 **To undo a release,** revert the change on `main` and release the package at a
-higher version. Never move `released` back: installs don't go down a version.
+higher version. Never move `released` back to an older commit on `main`: installs
+don't go down a version.
 
 ## Allow rules
 
