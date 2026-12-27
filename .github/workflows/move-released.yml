@@ -111,5 +111,8 @@ jobs:
           git merge-base --is-ancestor "$released" "$TARGET" ||
             fail "Moving released from $released to $TARGET would not be a move forward."
 
-          git push origin "$TARGET:refs/heads/released"
+          # GitHub refuses this token a commit whose workflow files main has since
+          # changed again. The README has both ways out.
+          git push origin "$TARGET:refs/heads/released" ||
+            fail "GitHub did not accept the move to $TARGET. released is still at the previous release, $released, and so is anything installed from it. If git's message above names a workflow file, the next release clears this, or whoever makes the releases runs, never forced: git push origin $TARGET:refs/heads/released"
           echo "Moved released from $released to $TARGET."

@@ -22,7 +22,9 @@ export class Repo {
   }
 
   git(...args: string[]): string {
-    return execFileSync('git', ['-C', this.root, ...args], { encoding: 'utf8' }).trim();
+    // CI has no git identity, and a merge needs one as much as a commit does.
+    const as = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
+    return execFileSync('git', ['-C', this.root, ...as, ...args], { encoding: 'utf8' }).trim();
   }
 
   /** Write files (objects become JSON). */
@@ -88,17 +90,7 @@ export class Repo {
 
   commit(message = 'change'): string {
     this.git('add', '-A');
-    this.git(
-      '-c',
-      'user.name=t',
-      '-c',
-      'user.email=t@t',
-      'commit',
-      '-q',
-      '--allow-empty',
-      '-m',
-      message
-    );
+    this.git('commit', '-q', '--allow-empty', '-m', message);
     return this.git('rev-parse', 'HEAD');
   }
 }

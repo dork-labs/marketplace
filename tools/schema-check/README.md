@@ -293,7 +293,8 @@ after the workflow is on `main`:
    start at ..."), check it is on `main`, and push it:
    `git push origin <sha>:refs/heads/released`.
 
-**When a run is red:**
+**When a run is red,** whoever makes the daily release fixes it. Until then
+`released` stays at the previous release.
 
 - _released is not on main_: something other than the workflow moved it. Find
   out what first, and write down the commit it is at. The ruleset blocks the way
@@ -303,18 +304,15 @@ after the workflow is on `main`:
   and turns the ruleset back on at once. Then re-run the failed run.
 - _The catalog points at released, but there is no such branch_: those packages
   can't be installed. Create it again as above.
-- _GitHub refused the push over a workflow file_: the built-in token can't be
-  given permission for workflow files, and GitHub's docs don't say whether it
-  may move a branch across commits that change `.github/workflows/`. A person
-  whose own access covers workflow files moves the branch instead, to the exact
-  commit the `pick` job printed ("Move released to ...") and no other, never
-  forced: `git push origin <sha>:refs/heads/released`. If git calls that push
-  non-fast-forward, stop.
+- _GitHub did not accept the move_, and git's message names a workflow file: the
+  built-in token can move the branch past changes to `.github/workflows/`, but
+  not to a commit with a workflow file that `main` has since changed again. That
+  takes a release and another change to the same file within a minute or two, so
+  it is rare. The next release clears it. To not wait, push the exact commit the
+  error names, never forced, from an account that may change workflow files, and
+  re-run the failed run: `git push origin <sha>:refs/heads/released`. If git
+  calls that push non-fast-forward, `released` has already moved on: stop.
 - _Could not ask GitHub_: nothing was moved. Run it again.
-
-**Before the catalog switches to this branch,** the workflow has to have moved it
-across a commit that changes `.github/workflows/`, in a real run. Until then,
-whether it can is unproven.
 
 **To undo a release,** revert the change on `main` and release the package at a
 higher version. Never move `released` back to an older commit on `main`: installs

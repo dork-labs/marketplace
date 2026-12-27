@@ -93,7 +93,11 @@ describe('move-released.yml, its shape', () => {
 
   it('runs only git and the shell in the move job, and never forces a push', () => {
     expect(script).not.toMatch(/\b(npm|npx|node|bash|sh|source|eval)\b|\.\//);
-    expect(script.match(/git push.*/g)).toEqual(['git push origin "$TARGET:refs/heads/released"']);
+    // Its one other mention is in the advice printed when GitHub refuses.
+    expect(script.match(/^\s*git push.*/gm)?.map((line) => line.trim())).toEqual([
+      'git push origin "$TARGET:refs/heads/released" ||',
+    ]);
+    expect(script).not.toMatch(/--force|\s-f\b|"\+|push origin \+/);
   });
 });
 
@@ -201,6 +205,20 @@ describe('move-released.yml, its push script', () => {
     expect(result.status).toBe(1);
     expect(result.out).toContain('There is no released branch');
     expect(origin.git('branch', '--list', 'released')).toBe('');
+  });
+
+  it('names the commit, what people still get and the way out when the push is refused', () => {
+    const { origin, shas, run } = setUp();
+    const hook = path.join(origin.root, '.git/hooks/pre-receive');
+    writeFileSync(hook, '#!/bin/sh\necho "refusing: workflow" >&2\nexit 1\n', { mode: 0o755 });
+    const result = run(shas[1]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain('refusing: workflow');
+    expect(result.out).toContain(`::error::GitHub did not accept the move to ${shas[1]}.`);
+    expect(result.out).toContain(`still at the previous release, ${shas[0]}`);
+    expect(result.out).toContain(`never forced: git push origin ${shas[1]}:refs/heads/released`);
+    expect(result.out).not.toContain('Moved released');
+    expect(releasedOf(origin)).toBe(shas[0]);
   });
 
   it('says so when GitHub cannot be asked, rather than calling the branch missing', () => {

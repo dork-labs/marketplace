@@ -204,13 +204,14 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   is already on the current version; a fresh install, or an update from an older version, gets
   everything merged so far, released or not. So holding a release does not hold back a change.
 - **Never push to `released` by hand.** `move-released.yml` moves it forward after a release.
-  There are three exceptions, all for a person and all in `tools/schema-check/README.md`, "The
-  released branch": creating it once; when GitHub refuses the workflow's push over a workflow
-  file, moving it forward to the exact SHA the `pick` job printed, never forced; and putting it
-  back on `main` if something else moved it off. Nothing installs from it yet: the rule above
-  holds until the catalog entries switch to it, and before they do, the workflow must have
-  moved it across a change to `.github/workflows/` in a real run. To undo a release, revert on `main` and release a higher
-  version (`decisions/261227-050209-released-branch-moves-by-content.md`).
+  There are three exceptions, all in `tools/schema-check/README.md`, "The released branch":
+  creating it once; when GitHub refuses the workflow's push over a workflow file, moving it
+  forward to the exact commit the error names, never forced (whoever makes the daily release
+  does this, or lets the next release clear it); and putting it back on `main` if something
+  else moved it off, which needs a person who can change the ruleset. Nothing installs from it
+  yet: the rule above holds until the catalog entries switch to it. To undo a release, revert
+  on `main` and release a higher version
+  (`decisions/261227-050209-released-branch-moves-by-content.md`).
 - **Open a PR with `scripts/open-pr.sh`**, never a bare `gh pr create`
   (`.claude/hooks/pr-create-guard.mjs` refuses that, and the REST and GraphQL creates):
   `scripts/open-pr.sh -C <worktree> --title "<type>(<scope>): <summary>" --body-file <file>`.

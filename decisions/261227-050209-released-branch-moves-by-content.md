@@ -37,10 +37,11 @@ A workflow that starts only on a push to `main` moves it. One job runs the check
 - All packages move together. One waiting note in any package keeps every package's changes off the branch until the next release, so the daily release matters more.
 - Undoing a release means a revert on `main` and a higher version. The branch never goes back.
 - The rule compares with `released` alone. A package that is deleted and added again counts as new only if `released` moved to the deletion in between. If it didn't, a lower version stops every move until the package is deleted again and that commit goes out.
-- The built-in token can't be given permission for workflow files, and GitHub's docs don't say whether that stops a move across a commit that changes one. It has to be proven in a real run before the catalog uses the branch. If it is refused, a person makes that move by hand.
+- The built-in token can't be given permission for workflow files. In a live test on 2026-12-27 it moved the branch past an edited and a new workflow file, but GitHub refused a commit whose workflow file `main` had since changed again. That needs a second change to the same file within a minute or two of a release. The run goes red and `released` stays at the previous release. The same test showed both ways out: the next release, or one plain push by hand to the commit the error names, with the ruleset on.
 
 ## Alternatives considered
 
 - **Pin each catalog entry to a commit.** Rejected: every release would edit the catalog, and DorkOS trusts a named branch of a repository, not a bare commit.
 - **Move it on each release commit, by title.** Rejected: a title is free text, and a release commit can carry unreleased changes.
 - **One branch or tag per package.** Rejected for now: more names to protect and move, for packages that are released together.
+- **A GitHub App or a deploy key for the push.** Rejected for now: either is a new credential that can change workflow files, a bigger risk than a release that arrives late. Look again if the refusal happens twice for real.
