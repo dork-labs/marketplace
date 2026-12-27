@@ -1,0 +1,118 @@
+name: move released
+
+# Moves the `released` branch forward to the packages' last release, after every
+# push to `main`. tools/schema-check/src/released.ts has the rule for which
+# commit that is, and tools/schema-check/README.md, "The released branch", has
+# how the branch was set up and what to do when this is red.
+#
+# Two jobs, so the token that can write never meets code from this repository
+# or npm:
+#
+# - `pick` installs and runs the check with a read-only token, and hands over one
+#   commit SHA.
+# - `move` holds `contents: write`. It runs only the script below, git and the
+#   pinned checkout. It trusts nothing about the SHA: it must be a full commit
+#   SHA on `main` and ahead of `released`. The push is never forced.
+#
+# It never creates `released`; a person does that once. Until then `pick` says so
+# and `move` is skipped.
+#
+# Keep it this way. Start it on a push to `main` only, never on a pull request,
+# `workflow_run`, a comment or a manual run, which can use another branch's copy
+# of this file. Pin every action to a commit. Pass values through `env:`, and
+# never use a commit message, a branch name or a title. The tests in
+# tools/schema-check/tests/move-released.test.ts hold this file to that, and run
+# the script below against throwaway repositories.
+#
+# One run at a time, and none is cancelled while it runs. GitHub keeps only the
+# newest waiting run, which is enough: each run looks at all of `main`.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: move-released
+  cancel-in-progress: false
+
+jobs:
+  pick:
+    name: pick the released commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      # Full history: the check walks `main` back to `released`.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install dependencies
+        working-directory: tools/schema-check
+        run: npm ci
+
+      - name: Find the newest released commit on main
+        id: pick
+        working-directory: tools/schema-check
+        run: |
+          sha=$(npm run --silent released:target)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  move:
+    name: move released
+    needs: pick
+    if: ${{ needs.pick.outputs.sha != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # For its history and its push access; nothing in it is run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Move released forward
+        env:
+          TARGET: ${{ needs.pick.outputs.sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || fail "The commit to move to is not a full commit SHA."
+          # Exit 2 is git's answer that there is no such branch.
+          found=0
+          git ls-remote --exit-code origin refs/heads/released >/dev/null || found=$?
+          [ "$found" -ne 2 ] || fail "There is no released branch. This never creates it."
+          [ "$found" -eq 0 ] || fail "Could not ask GitHub for the released branch (git exit $found)."
+          git fetch --quiet --no-tags origin \
+            +refs/heads/main:refs/remotes/origin/main \
+            +refs/heads/released:refs/remotes/origin/released
+          released=$(git rev-parse --verify refs/remotes/origin/released)
+
+          git merge-base --is-ancestor "$released" refs/remotes/origin/main ||
+            fail "released is at $released, which is not on main. Something else moved it."
+          git merge-base --is-ancestor "$TARGET" refs/remotes/origin/main ||
+            fail "$TARGET is not on main."
+          if git merge-base --is-ancestor "$TARGET" "$released"; then
+            echo "released already contains $TARGET."
+            exit 0
+          fi
+          git merge-base --is-ancestor "$released" "$TARGET" ||
+            fail "Moving released from $released to $TARGET would not be a move forward."
+
+          # GitHub refuses this token a commit whose workflow files main has since
+          # changed again. The README has both ways out.
+          git push origin "$TARGET:refs/heads/released" ||
+            fail "GitHub did not accept the move to $TARGET. released is still at the previous release, $released, and so is anything installed from it. If git's message above names a workflow file, the next release clears this, or whoever makes the releases runs, never forced: git push origin $TARGET:refs/heads/released"
+          echo "Moved released from $released to $TARGET."

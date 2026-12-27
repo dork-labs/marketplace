@@ -154,6 +154,12 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   alone does not count for it. Dependabot PRs get no secrets, so no cloud review, and also
   wait for the signed review. A `security-reviewed` label is never a sign-off. It runs main's
   copy of `scripts/pr-gates-check.sh` (fixtures: `scripts/test-pr-gates-check.sh`).
+- `move-released.yml`, on a push to `main` only (never a check on a pull request). Moves the
+  `released` branch forward to the newest `main` commit where no package has a change note
+  waiting and every versioned package that differs from `released` has a higher version. One
+  job picks the commit with a read-only token; a second one, the only job here with
+  `contents: write`, runs nothing from the repository and never forces. It never creates the
+  branch: a person does that once (`tools/schema-check/README.md`, "The released branch").
 - `claude-code-review.yml` and `security-verdict.yml`, the cloud Security lens. The review
   reads same-repository, non-draft PRs against main's `ci/security/review-lens.md` and can
   post one thing, a pass or fail verdict for the head, through main's `scripts/review-gh.sh`.
@@ -197,6 +203,15 @@ leaves the PR waiting forever. Keep it that way, or un-require the check first.
   `main`, not from its last release. The release is what offers an update to an install that
   is already on the current version; a fresh install, or an update from an older version, gets
   everything merged so far, released or not. So holding a release does not hold back a change.
+- **Never push to `released` by hand.** `move-released.yml` moves it forward after a release.
+  There are three exceptions, all in `tools/schema-check/README.md`, "The released branch":
+  creating it once; when GitHub refuses the workflow's push over a workflow file, moving it
+  forward to the exact commit the error names, never forced (whoever makes the daily release
+  does this, or lets the next release clear it); and putting it back on `main` if something
+  else moved it off, which needs a person who can change the ruleset. Nothing installs from it
+  yet: the rule above holds until the catalog entries switch to it. To undo a release, revert
+  on `main` and release a higher version
+  (`decisions/261227-050209-released-branch-moves-by-content.md`).
 - **Open a PR with `scripts/open-pr.sh`**, never a bare `gh pr create`
   (`.claude/hooks/pr-create-guard.mjs` refuses that, and the REST and GraphQL creates):
   `scripts/open-pr.sh -C <worktree> --title "<type>(<scope>): <summary>" --body-file <file>`.

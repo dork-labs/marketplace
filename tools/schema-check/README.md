@@ -25,6 +25,7 @@ npm run check   # the gate
 npm test        # its own tests
 npm run check:bump -- <base> <head>   # every changed package carries a change note
 npm run release:packages -- --dry-run # what the next release would do
+npm run released:target               # where the released branch should move
 ```
 
 ## Why this exists
@@ -241,6 +242,81 @@ then a scheduled workflow does it.
 4. Read the diff, commit (`chore(release): <pkg> X.Y.Z, ...`), push, and open
    it with `scripts/open-pr.sh`. Until it merges, `main` carries changes no
    install has received yet.
+
+### The released branch
+
+The `released` branch is `main` as of the packages' last release, so a version
+number there always means one set of files. Nothing installs from it yet: the
+catalog still points at folders on `main`, so an install takes the tip of
+`main` until the catalog entries switch to the `released` form (see
+[Catalog sources](#catalog-sources)).
+
+After every push to `main`, `.github/workflows/move-released.yml` moves it
+forward. `npm run released:target` picks the commit and changes nothing. It is
+the newest commit on `main` where both hold:
+
+- no package has a file waiting in `changelog/unreleased/`, and
+- every versioned package whose files differ from `released` has a higher
+  version there.
+
+The commit's content decides, never its title. So a release that leaves a note
+behind doesn't move the branch, and a release with a later change on top of it
+in the same push moves it to the release. For the other kinds of package:
+
+- One with **no version** never stops a move, and goes out with the next commit
+  that qualifies.
+- A **new** package goes out as it is, and so does a **deleted** one.
+- A **first version** goes out. A version that was removed, went down, isn't
+  semver or can't be read stops the move.
+
+When nothing qualifies the branch stays and the run is green. It says why for
+the newest 10 commits it passed over. A passed-over commit that raised a
+package's version also gets a warning on the run, since that is a release that
+isn't going out. One waiting note in any package keeps every package's changes
+off the branch until the next release.
+
+**A package added again below its old version** can stop every move. If a package
+is deleted and comes back before the deletion reaches `released`, the check
+still compares it with the old version there. To get out, delete the package
+again and let that commit qualify (no notes waiting in any package). Once
+`released` has moved to it, the package can come back at any version.
+
+**Setting it up (once).** The workflow never creates the branch. Until someone
+does, each run says which commit it would start at and passes. In this order,
+after the workflow is on `main`:
+
+1. Add a repository ruleset for `released` that is active, targets only
+   `refs/heads/released`, turns on "Restrict deletions" and "Block force
+   pushes", and has an empty bypass list. Leave "Restrict updates" off: it would
+   stop the workflow too.
+2. Take the commit from the newest `move released` run on `main` ("It would
+   start at ..."), check it is on `main`, and push it:
+   `git push origin <sha>:refs/heads/released`.
+
+**When a run is red,** whoever makes the daily release fixes it. Until then
+`released` stays at the previous release.
+
+- _released is not on main_: something other than the workflow moved it. Find
+  out what first, and write down the commit it is at. The ruleset blocks the way
+  back, so a person who can change rulesets turns it off, puts `released` at the
+  commit in the last green "Moved released ..." run with
+  `git push --force-with-lease=released:<bad sha> origin <good sha>:refs/heads/released`,
+  and turns the ruleset back on at once. Then re-run the failed run.
+- _The catalog points at released, but there is no such branch_: those packages
+  can't be installed. Create it again as above.
+- _GitHub did not accept the move_, and git's message names a workflow file: the
+  built-in token can move the branch past changes to `.github/workflows/`, but
+  not to a commit with a workflow file that `main` has since changed again. That
+  takes a release and another change to the same file within a minute or two, so
+  it is rare. The next release clears it. To not wait, push the exact commit the
+  error names, never forced, from an account that may change workflow files, and
+  re-run the failed run: `git push origin <sha>:refs/heads/released`. If git
+  calls that push non-fast-forward, `released` has already moved on: stop.
+- _Could not ask GitHub_: nothing was moved. Run it again.
+
+**To undo a release,** revert the change on `main` and release the package at a
+higher version. Never move `released` back to an older commit on `main`: installs
+don't go down a version.
 
 ## Allow rules
 
