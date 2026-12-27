@@ -22,6 +22,9 @@
  * The fifth, {@link checkPackagePrograms} (in `package-programs.ts`), holds
  * every hook and MCP server a package runs on its own to the same stance:
  * only the package's own scripts.
+ * The sixth, {@link checkReleasedEntries} (in `released-entries.ts`), holds
+ * every catalog entry that installs from the `released` branch to a folder that
+ * is there.
  *
  * **A passing zod parse is not the bar.** DorkOS frontmatter is built to absorb
  * bad input rather than reject it: unknown keys are dropped, most optional
@@ -60,6 +63,7 @@ import {
 } from '@dorkos/skills/frontmatter';
 import { SCHEDULED_SKILLS } from './scheduled-skills.ts';
 import { entrySource } from './sources.ts';
+import { checkReleasedEntries } from './released-entries.ts';
 import { checkAllowedTools } from './allowed-tools.ts';
 import { checkPackagePrograms } from './package-programs.ts';
 import { PLUGINS_DIR, checkVersionAgreement, pluginDirs } from './versions.ts';
@@ -582,5 +586,6 @@ export function validateRepo(repoRoot: string): Finding[] {
     ...checkVersionAgreement(repoRoot),
     ...checkAllowedTools(repoRoot),
     ...checkPackagePrograms(repoRoot),
+    ...checkReleasedEntries(repoRoot),
   ];
 }
