@@ -86,7 +86,7 @@ const MARKETPLACE_FILE = '.claude-plugin/marketplace.json';
  * @param repoRoot - Absolute path to the repository root.
  * @param args - Arguments after `git -C <repoRoot>`.
  */
-function git(repoRoot: string, args: string[]): string {
+export function git(repoRoot: string, args: string[]): string {
   return execFileSync('git', ['-C', repoRoot, ...args], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -100,7 +100,7 @@ function git(repoRoot: string, args: string[]): string {
  * @param repoRoot - Absolute path to the repository root.
  * @param rev - Any revision git understands.
  */
-function readerAt(repoRoot: string, rev: string): ReadRepoFile {
+export function readerAt(repoRoot: string, rev: string): ReadRepoFile {
   return (relPath) => {
     try {
       return git(repoRoot, ['show', `${rev}:${relPath}`]);
@@ -188,7 +188,7 @@ function readEntries(read: ReadRepoFile, kind: 'local' | 'invalid'): Map<string,
  * @param rev - The revision the caller named.
  * @throws When `rev` is not a commit in this repository.
  */
-function resolveCommit(repoRoot: string, rev: string): string {
+export function resolveCommit(repoRoot: string, rev: string): string {
   // `--end-of-options` makes git read even `--output=<file>` as a revision name.
   const refused = new Error(`"${rev}" is not a commit in this repository.`);
   try {
@@ -285,7 +285,7 @@ function withoutVersions(raw: string | undefined): string | undefined {
 }
 
 /** One package to judge: how it is named, and where it lives at each revision. */
-interface ChangedPackage {
+export interface ChangedPackage {
   pkg: string;
   baseDir?: string;
   headDir?: string;
@@ -294,26 +294,23 @@ interface ChangedPackage {
 }
 
 /**
- * Judge every package changed between `base` and `head` in the git repo at
- * `repoRoot`.
+ * The packages that own `files`, each paired with where it lives at `baseSha`
+ * and at `headSha`. `check:bump` and the released-branch check (`released.ts`)
+ * both pair packages through this, so they never disagree about which folder is
+ * which package.
  *
  * @param repoRoot - Absolute path to the repository root.
- * @param base - The revision the change is measured from (a PR's base, a merge
- *   queue entry's base, or the commit before a push).
- * @param head - The revision holding the change.
- * @returns One finding per changed package that failed the rule (`error`) or is
- *   worth a word (`note`); packages that passed are not listed.
- * @throws When `base` or `head` is not a commit in the repository.
+ * @param baseSha - The commit compared from.
+ * @param headSha - The commit compared to.
+ * @param files - The changed files under `plugins/`.
  */
-export function checkVersionBumps(repoRoot: string, base: string, head: string): BumpFinding[] {
-  const baseSha = resolveCommit(repoRoot, base);
-  const headSha = resolveCommit(repoRoot, head);
-  const files = changedPluginFiles(repoRoot, baseSha, headSha);
-  if (files.length === 0) return [];
-  const forkSha = git(repoRoot, ['merge-base', baseSha, headSha]).trim();
-
+export function changedPackages(
+  repoRoot: string,
+  baseSha: string,
+  headSha: string,
+  files: string[]
+): ChangedPackage[] {
   const readBase = readerAt(repoRoot, baseSha);
-  const readFork = readerAt(repoRoot, forkSha);
   const readHead = readerAt(repoRoot, headSha);
   const baseEntries = entriesAt(readBase);
   const headEntries = entriesAt(readHead);
@@ -404,9 +401,39 @@ export function checkVersionBumps(repoRoot: string, base: string, head: string):
     packages.set(`dir:${dir}`, { pkg: dir, baseDir: dir, headDir: dir, files: dirFiles });
   }
 
+  return [...packages.values()].sort((a, b) => a.pkg.localeCompare(b.pkg));
+}
+
+/**
+ * Judge every package changed between `base` and `head` in the git repo at
+ * `repoRoot`.
+ *
+ * @param repoRoot - Absolute path to the repository root.
+ * @param base - The revision the change is measured from (a PR's base, a merge
+ *   queue entry's base, or the commit before a push).
+ * @param head - The revision holding the change.
+ * @returns One finding per changed package that failed the rule (`error`) or is
+ *   worth a word (`note`); packages that passed are not listed.
+ * @throws When `base` or `head` is not a commit in the repository.
+ */
+export function checkVersionBumps(repoRoot: string, base: string, head: string): BumpFinding[] {
+  const baseSha = resolveCommit(repoRoot, base);
+  const headSha = resolveCommit(repoRoot, head);
+  const files = changedPluginFiles(repoRoot, baseSha, headSha);
+  if (files.length === 0) return [];
+  const forkSha = git(repoRoot, ['merge-base', baseSha, headSha]).trim();
+
+  const readBase = readerAt(repoRoot, baseSha);
+  const readFork = readerAt(repoRoot, forkSha);
+  const readHead = readerAt(repoRoot, headSha);
+
   const findings: BumpFinding[] = [];
-  const sorted = [...packages.values()].sort((a, b) => a.pkg.localeCompare(b.pkg));
-  for (const { pkg, baseDir, headDir, files: pkgFiles } of sorted) {
+  for (const { pkg, baseDir, headDir, files: pkgFiles } of changedPackages(
+    repoRoot,
+    baseSha,
+    headSha,
+    files
+  )) {
     // A new package has nothing to release past; a deleted one has nothing to raise.
     if (baseDir === undefined || headDir === undefined) continue;
     const error = (message: string) => findings.push({ pkg, level: 'error', message });
