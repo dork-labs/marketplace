@@ -25,6 +25,7 @@ npm run check   # the gate
 npm test        # its own tests
 npm run check:bump -- <base> <head>   # every changed package carries a change note
 npm run release:packages -- --dry-run # what the next release would do
+npm run released:target               # where the released branch should move
 ```
 
 ## Why this exists
@@ -241,6 +242,61 @@ then a scheduled workflow does it.
 4. Read the diff, commit (`chore(release): <pkg> X.Y.Z, ...`), push, and open
    it with `scripts/open-pr.sh`. Until it merges, `main` carries changes no
    install has received yet.
+
+### The released branch
+
+The `released` branch is `main` as of the packages' last release, so a version
+number there always means one set of files. Nothing installs from it yet: the
+catalog still points at folders on `main`, so an install takes the tip of
+`main` until the catalog entries switch to the `released` form (see
+[Catalog sources](#catalog-sources)).
+
+After every push to `main`, `.github/workflows/move-released.yml` moves it
+forward. `npm run released:target` picks the commit and changes nothing. It is
+the newest commit on `main` where both hold:
+
+- no package has a file waiting in `changelog/unreleased/`, and
+- every versioned package whose files differ from `released` has a higher
+  version there.
+
+The commit's content decides, never its title. So a release that leaves a note
+behind doesn't move the branch, and a release with a later change on top of it
+in the same push moves it to the release. For the other kinds of package:
+
+- One with **no version** never stops a move, and goes out with the next commit
+  that qualifies.
+- A **new** package goes out as it is, and so does a **deleted** one.
+- A **first version** goes out. A version that was removed, went down, isn't
+  semver or can't be read stops the move.
+
+When nothing qualifies the branch stays, and the run says why for each commit.
+One waiting note in any package keeps every package's changes off the branch
+until the next release.
+
+**Setting it up (once).** The workflow never creates the branch. Until someone
+does, each run says which commit it would start at and passes. In this order,
+after the workflow is on `main`:
+
+1. Add a repository ruleset for `released` that is active, targets only
+   `refs/heads/released`, turns on "Restrict deletions" and "Block force
+   pushes", and has an empty bypass list. Leave "Restrict updates" off: it would
+   stop the workflow too.
+2. Take the commit from the newest `move released` run on `main` ("It would
+   start at ..."), check it is on `main`, and push it:
+   `git push origin <sha>:refs/heads/released`.
+
+**When a run is red:**
+
+- _released is not on main_: something other than the workflow moved it. Find
+  out what before anything else.
+- _The catalog points at released, but there is no such branch_: those packages
+  can't be installed. Create it again as above.
+- _GitHub refused the push_: the message says why. The built-in token has no
+  permission for workflow files, so check first whether the range changes
+  `.github/workflows/`.
+
+**To undo a release,** revert the change on `main` and release the package at a
+higher version. Never move `released` back: installs don't go down a version.
 
 ## Allow rules
 
