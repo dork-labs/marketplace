@@ -102,7 +102,9 @@ An entry in the object form can't set `commands`, `agents`, `skills`,
 object names the `released` ref, but the catalog is read from `main`, so a part or
 a version set there would take effect without being in that release. Declare parts
 in the package's own plugin.json, and leave `strict` and `version` out: the
-version comes from the package itself.
+version comes from the package itself. Never allow `version` here, even if it
+looks like a leftover rule: a `version` here makes DorkOS 0.81 and older delete the
+package when they update, because they uninstall it before a fetch they can't make.
 
 The object form installs from [the released branch](#the-released-branch), so the
 folder has to be on that branch already. To add a new package, merge its files

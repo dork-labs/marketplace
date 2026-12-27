@@ -576,7 +576,7 @@ describe('parts set in the catalog entry', () => {
   it('refuses version with an object source only', () => {
     for (const value of ['99.0.0', '', null]) {
       expect(found(asObject('demo'), 'version', value)).toEqual([
-        'plugins[demo].version is set in the catalog, which an entry with an object source may not do; leave it out, since the version comes from the package itself.',
+        'plugins[demo].version is set in the catalog, which an entry with an object source may not do; leave it out: the version comes from the package itself, and a `version` here makes DorkOS 0.81 and older delete the package when they update.',
       ]);
       expect(found(asString('demo'), 'version', value)).toEqual([]);
     }

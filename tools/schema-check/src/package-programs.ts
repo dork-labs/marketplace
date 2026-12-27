@@ -579,7 +579,12 @@ const COMPONENT_FIELDS = [
  * `released` ref, but the catalog itself is read from `main`, so a part declared
  * in the entry would take effect without being in that release. `strict` says
  * whether the entry or plugin.json defines those parts, so it is refused too.
- * So is `version`, which could announce one that `released` doesn't hold.
+ *
+ * `version` is refused for good; don't remove it as a leftover. DorkOS 0.81 and
+ * older offers an update only when the entry has a higher `version`, and then
+ * uninstalls the package before it fetches the new one. It can't fetch from a
+ * branch, so the package is gone. A `version` here could also announce one that
+ * `released` doesn't hold.
  *
  * From field to what to do instead.
  */
@@ -588,7 +593,10 @@ const OWN_FILES_ONLY: ReadonlyMap<string, string> = new Map([
     (field) => [field, "declare it in the package's own plugin.json"] as const
   ),
   ['strict', 'leave it out'],
-  ['version', 'leave it out, since the version comes from the package itself'],
+  [
+    'version',
+    'leave it out: the version comes from the package itself, and a `version` here makes DorkOS 0.81 and older delete the package when they update',
+  ],
 ]);
 
 /** Every path string in a component field: the value, list items, and any `source` inside a map. */
