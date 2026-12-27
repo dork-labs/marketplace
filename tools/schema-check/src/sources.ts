@@ -3,13 +3,14 @@
  * a folder in this repository, and this is the one place that reads which, so
  * every check covers the same packages.
  *
- * An entry names its folder in one of two ways: the string `./plugins/<name>`,
- * or exactly this object, with no other field:
+ * An entry names its folder with exactly this object, and no other field:
  *
  *     { "source": "git-subdir", "url": "https://github.com/dork-labs/marketplace",
  *       "path": "plugins/<name>", "ref": "released" }
  *
- * Any other object fails the check (`validate.ts`).
+ * Any other object fails the check (`validate.ts`). The string `./plugins/<name>`
+ * is read too, because commits from before the switch to `released` have it, but
+ * an entry can't use it any more (`released-entries.ts`).
  *
  * @module sources
  */
@@ -63,17 +64,25 @@ export function entrySource(source: unknown): EntrySource {
   // it still names must not drop out of the other checks.
   const loose = path.posix.normalize(named).replace(/\/$/, '');
   const dir = PACKAGE_DIR.test(loose) ? loose : undefined;
-  const { source: type, url, ref } = FIXED_FIELDS;
-  const write = JSON.stringify({ source: type, url, path: dir ?? 'plugins/<name>', ref });
   const problems = [
     ...(wrong.length > 0 ? [`${wrong.join(', ')} missing or different`] : []),
     ...(extra.length > 0 ? [`${extra.join(', ')} not allowed`] : []),
   ];
   return {
     kind: 'invalid',
-    message: `its source is not one this catalog accepts (${problems.join('; ')}). Write exactly ${write}, with no other field, or "./${dir ?? 'plugins/<name>'}".`,
+    message: `its source is not one this catalog accepts (${problems.join('; ')}). Write exactly ${releasedSource(dir ?? 'plugins/<name>')}, with no other field.`,
     dir,
   };
+}
+
+/**
+ * The one source the catalog accepts for a folder, as text for a message.
+ *
+ * @param dir - The package folder, `plugins/<name>`.
+ */
+export function releasedSource(dir: string): string {
+  const { source, url, ref } = FIXED_FIELDS;
+  return JSON.stringify({ source, url, path: dir, ref });
 }
 
 /**

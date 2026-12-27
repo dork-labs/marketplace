@@ -77,30 +77,26 @@ also an error.
 
 ## Catalog sources
 
-A `marketplace.json` entry names a package in this repo in one of two ways:
+A `marketplace.json` entry names a package in this repo with exactly this source:
 
-- `"./plugins/<name>"`, or
-- exactly
-  `{ "source": "git-subdir", "url": "https://github.com/dork-labs/marketplace", "path": "plugins/<name>", "ref": "released" }`.
+`{ "source": "git-subdir", "url": "https://github.com/dork-labs/marketplace", "path": "plugins/<name>", "ref": "released" }`.
 
-Every entry in the catalog uses the object form, and a new one should too: the
-path form installs from the tip of `main`, released or not.
+`<name>` must be the entry's own name, the path must be a folder, and no two
+entries may share a name or a folder. The older path form, `"./plugins/<name>"`,
+fails: it installs from the tip of `main`, released or not.
 
-In the object form, `<name>` must be the entry's own name. In either form the
-path must be a folder, and no two entries may share a name or a folder.
-
-Every check here, and the release, reads both as the folder `plugins/<name>`, so
-an entry can switch between them with no change note. A change inside a folder
+Every check here, and the release, still reads the path form as the folder
+`plugins/<name>`, because older commits have it. A change inside a folder
 needs its note there even when the same diff renames or retargets its entry. `src/sources.ts` is the one
 place that decides it.
 
-Every other object source fails: another repo, another spelling of this repo's
+Every other source fails too: another repo, another spelling of this repo's
 URL, another `path` or `ref`, a `sha` or any other extra field, and the `github`,
 `url` and `npm` kinds. The message gives the exact form to write. If a failing
 source's `path` still names a package folder, the other checks keep covering that
 folder.
 
-An entry in the object form can't set `commands`, `agents`, `skills`,
+An entry can't set `commands`, `agents`, `skills`,
 `outputStyles`, `hooks`, `mcpServers`, `lspServers`, `strict` or `version`. The
 object names the `released` ref, but the catalog is read from `main`, so a part or
 a version set there would take effect without being in that release. Declare parts
@@ -109,14 +105,13 @@ version comes from the package itself. Never allow `version` here, even if it
 looks like a leftover rule: a `version` here makes DorkOS 0.81 and older delete the
 package when they update, because they uninstall it before a fetch they can't make.
 
-The object form installs from [the released branch](#the-released-branch), so the
+An entry installs from [the released branch](#the-released-branch), so the
 folder has to be on that branch already. To add a new package, merge its files
 first, wait for `released` to move to them, then add its entry in a second pull
 request. The check reads `refs/remotes/origin/released`. In CI the checkout brings
 it (`fetch-depth: 0` fetches every branch); in a clone that doesn't have it, run
-`git fetch origin released:refs/remotes/origin/released`. If the catalog has an
-object entry and the branch can't be read, the check fails. With no object entry
-it isn't needed. `src/released-entries.ts` has the rule.
+`git fetch origin released:refs/remotes/origin/released`. If the
+branch can't be read, the check fails. `src/released-entries.ts` has the rule.
 
 ## Version agreement
 

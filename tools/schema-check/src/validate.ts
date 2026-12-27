@@ -23,8 +23,8 @@
  * every hook and MCP server a package runs on its own to the same stance:
  * only the package's own scripts.
  * The sixth, {@link checkReleasedEntries} (in `released-entries.ts`), holds
- * every catalog entry that installs from the `released` branch to a folder that
- * is there.
+ * every catalog entry to the form that installs from the `released` branch, and
+ * its folder to being there.
  *
  * **A passing zod parse is not the bar.** DorkOS frontmatter is built to absorb
  * bad input rather than reject it: unknown keys are dropped, most optional
