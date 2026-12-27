@@ -511,10 +511,14 @@ describe('check:bump, versions and packages', () => {
     expect(checkVersionBumps(repo.root, base, noted)).toEqual([]);
   });
 
-  it('treats a renamed entry as a new package plus a deleted one', () => {
+  it('judges the folder of a renamed entry on its own: a change there still needs a note', () => {
     const { repo, base } = baseWithA();
-    const head = repo.marketplace({ b: 'a' }).write({ 'plugins/a/skill.md': 'new\n' }).commit();
-    expect(checkVersionBumps(repo.root, base, head)).toEqual([]);
+    const renamed = repo.marketplace({ b: 'a' }).commit();
+    expect(checkVersionBumps(repo.root, base, renamed)).toEqual([]);
+    const head = repo.write({ 'plugins/a/skill.md': 'new\n' }).commit();
+    expect(errors(checkVersionBumps(repo.root, base, head)).map((f) => f.message)).toEqual([
+      expect.stringContaining('plugins/a changed without a change note.'),
+    ]);
   });
 
   it('ignores changes outside plugins/', () => {

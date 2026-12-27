@@ -8,6 +8,8 @@ Repo-wide CI gate. It checks five things about everything in `plugins/`:
 2. **Every manifest still validates.** `.claude-plugin/marketplace.json` (against
    the DorkOS schema _and_ the Claude Code standard one), `.claude-plugin/dorkos.json`,
    and any plugin's `.dork/manifest.json`.
+   An entry for a package in this repo is written one of
+   [two ways](#catalog-sources).
 3. **Every package states one version.** See [Version agreement](#version-agreement).
 4. **No package grants more than it names.** Every command's and skill's
    `allowed-tools` holds to a permission floor. See [Allow rules](#allow-rules).
@@ -71,6 +73,34 @@ The fourth needs the list because there is nothing left in the file to complain
 about. The list is kept honest in both directions: a skill on it that stops being
 schedulable is an error, and a skill with a schedule block that is _not_ on it is
 also an error.
+
+## Catalog sources
+
+A `marketplace.json` entry names a package in this repo in one of two ways:
+
+- `"./plugins/<name>"`, or
+- exactly
+  `{ "source": "git-subdir", "url": "https://github.com/dork-labs/marketplace", "path": "plugins/<name>", "ref": "released" }`.
+
+In the object form, `<name>` must be the entry's own name. In either form the
+path must be a folder, and no two entries may share a name or a folder.
+
+Every check here, and the release, reads both as the folder `plugins/<name>`, so
+an entry can switch between them with no change note. A change inside a folder
+needs its note there even when the same diff renames or retargets its entry. `src/sources.ts` is the one
+place that decides it.
+
+Every other object source fails: another repo, another spelling of this repo's
+URL, another `path` or `ref`, a `sha` or any other extra field, and the `github`,
+`url` and `npm` kinds. The message gives the exact form to write. If a failing
+source's `path` still names a package folder, the other checks keep covering that
+folder.
+
+An entry in the object form can't set `commands`, `agents`, `skills`,
+`outputStyles`, `hooks`, `mcpServers`, `lspServers` or `strict`. The object names the
+`released` ref, but the catalog is read from `main`, so a part set there would
+take effect without being in that release. Declare parts in the package's own
+plugin.json, and leave `strict` out.
 
 ## Version agreement
 
@@ -165,8 +195,9 @@ that landed after the release was built, and it ships next time.
   Claude Code serves it by commit, so every change already reaches people.
   Declaring a first version opts in.
 - A package is its `marketplace.json` entry name, the name people install. A
-  moved directory whose entry keeps its name is still one package; a renamed
-  entry is a new package plus a deleted one. An entry whose directory is still
+  moved directory whose entry keeps its name is still one package. A changed
+  directory that is there at both commits is also judged on its own when its
+  entry was renamed, pointed elsewhere, swapped or listed twice. An entry whose directory is still
   there after the entry was dropped (or before it was added) is compared by
   directory, and a directory no entry lists is judged as `plugins/<dir>`.
 - A `plugin.json` or manifest at `head` that is not valid JSON fails, naming the file.
@@ -327,8 +358,8 @@ depth, dot folders included, plus `allowedTools` in a `plugin.json` or
 `marketplace.json` command entry. Frontmatter that mentions `allowed-tools` but
 can't be read is an error, not a skip, and so is any symlink under `plugins/`.
 A marketplace entry with a local `source` must point at `./plugins/<name>`, so
-nothing ships from a folder the walk skips. The floor covers packages shipped
-from this repo only: a remote `source` (GitHub, a URL) isn't checked here.
+nothing ships from a folder the walk skips. An object `source` is held to
+[one exact form](#catalog-sources).
 A folder under `plugins/` this check can't read is an error.
 
 ## Hooks and MCP servers
@@ -367,7 +398,8 @@ or it is refused.
   `mcpServers` this check reads. Anything else (`monitors`, `experimental`,
   `settings`, `lspServers`, a key Claude Code adds later) is refused, without
   relying on the strict upstream schema, which a pin bump could loosen
-  (DOR-3659).
+  (DOR-3659). An entry in the object form can't set those four either; see
+  [Catalog sources](#catalog-sources).
 - **plugin.json** may only use the keys in `PLUGIN_KEYS` (DOR-3688). Claude
   Code strips a top-level key it doesn't know and loads the rest, so a key it
   learns later would load with no review here. Approved: the metadata
@@ -388,7 +420,7 @@ or it is refused.
 - **Dependencies stay in this marketplace.** `requires` in `.dork/manifest.json`
   and in each `.claude-plugin/dorkos.json` entry (DOR-3689), and
   `dependencies` in plugin.json, may only name packages that
-  `marketplace.json` lists from this repo, as `./plugins/<name>` (`<name>` or
+  `marketplace.json` lists, in either accepted form (`<name>` or
   `<name>@<this marketplace>` in plugin.json), so a dependency can't pull in a package nobody here reviewed.
   Any other shape is refused (DOR-3659).
 - **Containers in the wrong shape are refused, not skipped.** A
