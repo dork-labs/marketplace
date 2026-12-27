@@ -59,7 +59,8 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 import { parseFrontmatter } from '@dorkos/skills/frontmatter';
 import { PLUGINS_DIR, pluginDirs } from './versions.ts';
-import { ownServerPrefixes, packageName, readJson, sourceDir } from './declarations.ts';
+import { ownServerPrefixes, packageName, readJson } from './declarations.ts';
+import { sourceDir } from './sources.ts';
 import type { Finding } from './validate.ts';
 
 /**
@@ -805,7 +806,7 @@ export function collectGrants(repoRoot: string): { grants: Grant[]; findings: Fi
     { plugins?: { name?: string; source?: unknown; commands?: unknown }[] } | undefined;
   for (const entry of Array.isArray(marketplace?.plugins) ? marketplace.plugins : []) {
     // A local source outside plugins/ would install a package this walk never
-    // reads. Remote sources (an object) aren't in this repo and aren't checked.
+    // reads. validate.ts holds object sources to the same rule.
     if (typeof entry?.source === 'string' && sourceDir(entry.source) === '') {
       findings.push({
         file: marketplaceFile,

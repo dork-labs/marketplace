@@ -11,7 +11,8 @@
  *
  * Packages are found the way the check finds them (`bump.ts`): every
  * `.claude-plugin/marketplace.json` entry whose `source` is a folder under
- * `plugins/`, plus any `plugins/<dir>` no entry covers.
+ * `plugins/`, in either form `sources.ts` accepts, plus any `plugins/<dir>` no
+ * entry covers.
  *
  * It plans everything before it writes anything, so a malformed note, a
  * disagreeing version or uncommitted work under `plugins/` stops the whole
@@ -29,6 +30,7 @@ import {
   readdirSync,
   rmSync,
   rmdirSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -185,7 +187,7 @@ export function planRelease(repoRoot: string): ReleasePlan {
 
 /**
  * The package folders to release, found the way `check:bump` finds packages:
- * each marketplace entry whose `source` is a folder under `plugins/`, then each
+ * each marketplace entry whose `source` is a folder there under `plugins/`, then each
  * `plugins/<dir>` no entry covers. Sorted, each once.
  *
  * @param repoRoot - Absolute path to the repository root.
@@ -194,7 +196,9 @@ export function releasableDirs(repoRoot: string): string[] {
   const entries = entriesAt(workingTreeReader(repoRoot));
   const dirs = new Set<string>();
   for (const dir of entries.values()) {
-    if (dir.startsWith(`${PLUGINS_DIR}/`) && path.posix.normalize(dir) === dir) dirs.add(dir);
+    if (!dir.startsWith(`${PLUGINS_DIR}/`) || path.posix.normalize(dir) !== dir) continue;
+    const abs = path.join(repoRoot, dir);
+    if (existsSync(abs) && statSync(abs).isDirectory()) dirs.add(dir);
   }
   for (const name of pluginDirs(repoRoot)) {
     const dir = path.posix.join(PLUGINS_DIR, name);

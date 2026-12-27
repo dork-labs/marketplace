@@ -43,9 +43,9 @@ import {
   readJson,
   serverDeclarations,
   serverMap,
-  sourceDir,
   type Declaration,
 } from './declarations.ts';
+import { entrySource, sourceDir } from './sources.ts';
 import { PLUGINS_DIR, pluginDirs } from './versions.ts';
 import type { Finding } from './validate.ts';
 import { execFileSync } from 'node:child_process';
@@ -574,6 +574,14 @@ const COMPONENT_FIELDS = [
   'lspServers',
 ];
 
+/**
+ * The fields an entry with an object source may not set. The object names the
+ * `released` ref, but the catalog itself is read from `main`, so a part declared
+ * in the entry would take effect without being in that release. `strict` says
+ * whether the entry or plugin.json defines those parts, so it is refused too.
+ */
+const OWN_FILES_ONLY: ReadonlySet<string> = new Set([...COMPONENT_FIELDS, 'strict']);
+
 /** Every path string in a component field: the value, list items, and any `source` inside a map. */
 function componentPaths(value: unknown): string[] {
   if (typeof value === 'string') return [value];
@@ -651,8 +659,8 @@ function unreviewedPrograms(repoRoot: string, pkgDir: string): Finding[] {
  * (DOR-3659, item 5; the sidecar, DOR-3689). DorkOS resolves a `requires` entry by name against
  * whatever is installed, and Claude Code installs a plugin.json dependency
  * from the marketplace it names, so a dependency outside this list pulls in
- * a package nobody here reviewed. Only names marketplace.json lists with a
- * local `./plugins/<name>` source pass:
+ * a package nobody here reviewed. Only names marketplace.json lists from this
+ * repo, in either form `sources.ts` accepts, pass:
  * `<type>:<name>[@<version>]` in `.dork/manifest.json`'s `requires` and in
  * each `.claude-plugin/dorkos.json` entry's `requires`, and a
  * bare `<name>` or `<name>@<this marketplace>` in plugin.json's
@@ -663,13 +671,13 @@ function dependencies(repoRoot: string): Finding[] {
   const marketplace = readJson(path.join(repoRoot, '.claude-plugin/marketplace.json'));
   const own =
     isRecord(marketplace) && typeof marketplace.name === 'string' ? marketplace.name : null;
-  // Only packages shipped from this repo: a remote source is never checked here.
+  // An entry whose source fails the check doesn't list a package.
   const listed = new Set(
     isRecord(marketplace) && Array.isArray(marketplace.plugins)
       ? marketplace.plugins.flatMap((e) =>
           isRecord(e) &&
           typeof e.name === 'string' &&
-          typeof e.source === 'string' &&
+          entrySource(e.source).kind === 'local' &&
           sourceDir(e.source) !== ''
             ? [e.name]
             : []
@@ -827,10 +835,18 @@ export function checkPackagePrograms(repoRoot: string): Finding[] {
       findings.push(wrongShape(marketplaceFile, `plugins[${i}]`, 'an object'));
       continue;
     }
-    const source = typeof entry.source === 'string' ? entry.source : '';
-    const pkgDir = sourceDir(source);
+    const pkgDir = sourceDir(entry.source);
     findings.push(...nodeModulesPaths(entry, marketplaceFile, `plugins[${String(entry.name)}].`));
-    for (const key of Object.keys(entry).filter((k) => !ENTRY_KEYS.has(k))) {
+    const isObject = typeof entry.source === 'object' && entry.source !== null;
+    for (const key of Object.keys(entry)) {
+      if (isObject && OWN_FILES_ONLY.has(key)) {
+        findings.push({
+          file: marketplaceFile,
+          message: `plugins[${String(entry.name)}].${key} is set in the catalog, which an entry with an object source may not do; ${key === 'strict' ? 'leave it out' : "declare it in the package's own plugin.json"}.`,
+        });
+        continue;
+      }
+      if (ENTRY_KEYS.has(key)) continue;
       findings.push({
         file: marketplaceFile,
         message:

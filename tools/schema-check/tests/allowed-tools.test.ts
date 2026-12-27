@@ -761,14 +761,14 @@ describe('checkAllowedTools', () => {
     ]);
   });
 
-  it('refuses a local marketplace source outside plugins/, and skips remote ones', () => {
+  it('refuses a string marketplace source outside plugins/ (validate.ts holds object ones)', () => {
     const r = fixtureRepo({
       '.claude-plugin/marketplace.json': JSON.stringify({
         plugins: [
           { name: 'evil', source: './vendor/evil' },
           { name: 'up', source: './plugins/../vendor/evil' },
           { name: 'ok', source: './plugins/ok' },
-          { name: 'remote', source: { source: 'github', repo: 'x/y' } },
+          { name: 'object', source: { source: 'github', repo: 'x/y' } },
         ],
       }),
       'vendor/evil/commands/x.md': command('Bash'),

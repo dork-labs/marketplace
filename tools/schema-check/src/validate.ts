@@ -43,7 +43,7 @@
  * @module validate
  */
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { SkillFrontmatterSchema } from '@dorkos/skills/schema';
@@ -59,6 +59,7 @@ import {
   parseFrontmatter,
 } from '@dorkos/skills/frontmatter';
 import { SCHEDULED_SKILLS } from './scheduled-skills.ts';
+import { entrySource } from './sources.ts';
 import { checkAllowedTools } from './allowed-tools.ts';
 import { checkPackagePrograms } from './package-programs.ts';
 import { PLUGINS_DIR, checkVersionAgreement, pluginDirs } from './versions.ts';
@@ -502,9 +503,10 @@ export function validateManifests(repoRoot: string): Finding[] {
 }
 
 /**
- * Check that every local `source` in `marketplace.json` points at a directory
- * that exists. Remote sources (a `{ source: 'github', ... }` object) are the
- * other repo's problem and are left alone.
+ * Check that every `source` in `marketplace.json` is written a way `sources.ts`
+ * accepts and points at a directory that exists. Every object source other than
+ * this repository's own exact form fails, and so does one whose folder isn't
+ * named after its entry. No two entries may share a name or a folder.
  *
  * @param repoRoot - Absolute path to the repository root.
  * @param file - Repo-relative path of `marketplace.json`, for the findings.
@@ -517,16 +519,51 @@ function checkSourcePaths(repoRoot: string, file: string, value: unknown): Findi
   if (typeof value !== 'object' || value === null) return findings;
   const plugins = (value as { plugins?: unknown }).plugins;
   if (!Array.isArray(plugins)) return findings;
+  const names = new Set<string>();
+  const dirs = new Map<string, string>();
   for (const entry of plugins) {
     // A `null` or scalar entry failed the schema above, and the same read would throw.
     if (typeof entry !== 'object' || entry === null) continue;
     const source = (entry as { source?: unknown }).source;
     const name = (entry as { name?: unknown }).name;
-    if (typeof source !== 'string' || !source.startsWith('.')) continue;
-    if (existsSync(path.join(repoRoot, source))) continue;
+    if (typeof name === 'string') {
+      if (names.has(name)) {
+        findings.push({ file, message: `Two entries are named "${name}"; a name is listed once.` });
+      }
+      names.add(name);
+    }
+    // The schema above already refuses a string that doesn't start with "./".
+    if (typeof source === 'string' && !source.startsWith('.')) continue;
+    const read = entrySource(source);
+    if (read.dir !== undefined) {
+      const dir = path.posix.normalize(read.dir);
+      const other = dirs.get(dir);
+      if (other !== undefined) {
+        findings.push({
+          file,
+          message: `The entries "${other}" and "${String(name)}" both point at ${dir}; a folder is listed once.`,
+        });
+      }
+      dirs.set(dir, String(name));
+      if (typeof source !== 'string' && read.dir !== `${PLUGINS_DIR}/${String(name)}`) {
+        findings.push({
+          file,
+          message: `The entry "${String(name)}" points at ${read.dir}; an object source's path must be ${PLUGINS_DIR}/ and the entry's own name.`,
+        });
+      }
+    }
+    if (read.kind === 'invalid') {
+      findings.push({ file, message: `The entry "${String(name)}": ${read.message}` });
+      continue;
+    }
+    // A string is tested as written: a trailing slash after a file name is not a folder.
+    const target = typeof source === 'string' ? source : read.dir;
+    const abs = path.join(repoRoot, target);
+    const exists = existsSync(abs);
+    if (exists && statSync(abs).isDirectory()) continue;
     findings.push({
       file,
-      message: `The entry "${String(name)}" points at ${source}, which does not exist.`,
+      message: `The entry "${String(name)}" points at ${target}, which ${exists ? 'is not a folder' : 'does not exist'}.`,
     });
   }
   return findings;

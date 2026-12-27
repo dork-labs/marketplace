@@ -29,8 +29,9 @@
  *
  * Packages are identified by their `.claude-plugin/marketplace.json` entry name,
  * the name people install. A directory move whose entry keeps its name is one
- * package; a changed entry name is a new package plus a deleted one, which is
- * exactly what anyone who installed it sees. When an entry is missing at one
+ * package. A folder that is there at both commits is also judged on its own
+ * whenever no entry compares it with itself, so renaming, retargeting, swapping
+ * or duplicating entries never hides a change to it. When an entry is missing at one
  * commit but its directory is still there and unclaimed (an entry dropped, a
  * folder newly listed, an unreadable `marketplace.json`), the package is
  * compared by directory instead. A directory no entry lists is judged by its
@@ -52,6 +53,7 @@ import {
   notesDirOf,
   parseNote,
 } from './notes.ts';
+import { entrySource } from './sources.ts';
 import {
   PLUGINS_DIR,
   collectPackageVersions,
@@ -142,25 +144,22 @@ function namesAt(repoRoot: string, rev: string, dir: string): Set<string> {
 }
 
 /**
- * Normalize a relative `source` to a repo-relative directory: `./plugins/a/`
- * becomes `plugins/a`.
- *
- * @param source - A marketplace entry's string `source`.
- */
-function normalizeSource(source: string): string {
-  return source.replace(/^(\.\/)+/, '').replace(/\/+$/, '');
-}
-
-/**
- * The marketplace entries at one revision whose `source` is a relative path, as
- * a map from entry name to directory. Remote (object) sources are skipped: their
- * files live in another repository. The release (`release.ts`) finds packages
- * through this too, so the check and the release never disagree about which
- * directory is which package.
+ * The marketplace entries at one revision, as a map from entry name to
+ * directory. A relative path and this repository's `git-subdir` object read the
+ * same (`sources.ts`), so switching an entry between them changes nothing here.
+ * An entry whose source fails the check isn't in the map, so its folder is
+ * covered as an unlisted `plugins/<dir>`. The release (`release.ts`) finds
+ * packages through this too, so the check and the release never disagree about
+ * which directory is which package.
  *
  * @param read - A reader over the revision.
  */
 export function entriesAt(read: ReadRepoFile): Map<string, string> {
+  return readEntries(read, 'local');
+}
+
+/** The entries whose source is `kind`, from name to the directory it names. */
+function readEntries(read: ReadRepoFile, kind: 'local' | 'invalid'): Map<string, string> {
   const entries = new Map<string, string>();
   const raw = read(MARKETPLACE_FILE);
   if (raw === undefined) return entries;
@@ -174,8 +173,9 @@ export function entriesAt(read: ReadRepoFile): Map<string, string> {
   if (!Array.isArray(plugins)) return entries;
   for (const entry of plugins) {
     const { name, source } = (entry ?? {}) as { name?: unknown; source?: unknown };
-    if (typeof name !== 'string' || typeof source !== 'string') continue;
-    entries.set(name, normalizeSource(source));
+    const from = entrySource(source);
+    if (typeof name !== 'string' || from.kind !== kind || from.dir === undefined) continue;
+    entries.set(name, from.dir);
   }
   return entries;
 }
@@ -322,7 +322,7 @@ export function checkVersionBumps(repoRoot: string, base: string, head: string):
   // revision, it is new or deleted, unless its directory is still there and no
   // other entry claims it (an entry dropped, a folder newly listed, or an
   // unreadable marketplace.json): then it is compared by directory. A renamed
-  // entry keeps its directory claimed, so it stays a new package plus a deleted one.
+  // entry keeps its directory claimed, so the folder pass below covers it.
   const entryPackage = (name: string): ChangedPackage => {
     let baseDir = baseEntries.get(name);
     let headDir = headEntries.get(name);
@@ -335,9 +335,32 @@ export function checkVersionBumps(repoRoot: string, base: string, head: string):
     return { pkg: name, baseDir, headDir, files: [] };
   };
 
+  // An entry whose source fails the check is in neither map above, but the
+  // folder it names still ties a moved package's two ends together, so the move
+  // reads as one package and not as a deleted one plus a new one.
+  const badBase = readEntries(readBase, 'invalid');
+  const badHead = readEntries(readHead, 'invalid');
+  const movedFrom = (dir: string): string | undefined => {
+    for (const [name, headDir] of badHead) {
+      const from = baseEntries.get(name) ?? badBase.get(name);
+      if (headDir !== dir || from === undefined || dirExistsAt(repoRoot, headSha, from)) continue;
+      if (dirExistsAt(repoRoot, baseSha, from)) return from;
+    }
+    return undefined;
+  };
+  const movedTo = (dir: string): string | undefined => {
+    for (const [name, baseDir] of badBase) {
+      const to = headEntries.get(name) ?? badHead.get(name);
+      if (baseDir === dir && to !== undefined && dirExistsAt(repoRoot, headSha, to)) return to;
+    }
+    return undefined;
+  };
+
   // Keyed by kind, so an unlisted folder can never be mistaken for an entry
   // that happens to share its name.
   const packages = new Map<string, ChangedPackage>();
+  /** The changed files in each folder an entry names at either revision. */
+  const listedDirs = new Map<string, string[]>();
   for (const file of files) {
     const owners = new Set(
       [ownerOf(baseEntries, file), ownerOf(headEntries, file)].filter(
@@ -348,6 +371,13 @@ export function checkVersionBumps(repoRoot: string, base: string, head: string):
       if (!packages.has(`entry:${name}`)) packages.set(`entry:${name}`, entryPackage(name));
       packages.get(`entry:${name}`)!.files.push(file);
     }
+    const ownerDirs = new Set(
+      [baseEntries, headEntries].flatMap((entries) => {
+        const owner = ownerOf(entries, file);
+        return owner === undefined ? [] : [entries.get(owner)!];
+      })
+    );
+    for (const dir of ownerDirs) listedDirs.set(dir, [...(listedDirs.get(dir) ?? []), file]);
     if (owners.size > 0) continue;
     // Listed nowhere: judge it by its folder, `plugins/<dir>`.
     const dir = file.split('/').slice(0, 2).join('/');
@@ -355,12 +385,23 @@ export function checkVersionBumps(repoRoot: string, base: string, head: string):
     if (!packages.has(`dir:${dir}`)) {
       packages.set(`dir:${dir}`, {
         pkg: dir,
-        baseDir: dirExistsAt(repoRoot, baseSha, dir) ? dir : undefined,
-        headDir: dirExistsAt(repoRoot, headSha, dir) ? dir : undefined,
+        baseDir: dirExistsAt(repoRoot, baseSha, dir) ? dir : movedFrom(dir),
+        headDir: dirExistsAt(repoRoot, headSha, dir) ? dir : movedTo(dir),
         files: [],
       });
     }
     packages.get(`dir:${dir}`)!.files.push(file);
+  }
+
+  // An entry can be renamed, retargeted, swapped or listed twice, so that no
+  // entry compares a changed folder with itself. Judge that folder on its own.
+  const judged = new Set(
+    [...packages.values()].filter((p) => p.baseDir === p.headDir).map((p) => p.headDir)
+  );
+  for (const [dir, dirFiles] of listedDirs) {
+    if (judged.has(dir)) continue;
+    if (!dirExistsAt(repoRoot, baseSha, dir) || !dirExistsAt(repoRoot, headSha, dir)) continue;
+    packages.set(`dir:${dir}`, { pkg: dir, baseDir: dir, headDir: dir, files: dirFiles });
   }
 
   const findings: BumpFinding[] = [];
