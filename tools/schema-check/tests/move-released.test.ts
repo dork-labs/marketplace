@@ -5,7 +5,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { Repo } from './git-repo.ts';
 
 interface Step {
+  id?: string;
   uses?: string;
   run?: string;
   with?: Record<string, unknown>;
@@ -22,7 +23,10 @@ interface Workflow {
   on: unknown;
   permissions: unknown;
   concurrency: unknown;
-  jobs: Record<string, { if?: string; permissions?: unknown; steps: Step[] }>;
+  jobs: Record<
+    string,
+    { needs?: unknown; if?: string; outputs?: unknown; permissions?: unknown; steps: Step[] }
+  >;
 }
 
 const file = fileURLToPath(
@@ -34,6 +38,7 @@ const { pick, move } = workflow.jobs as {
   pick: Workflow['jobs'][string];
   move: Workflow['jobs'][string];
 };
+const pickStep = pick.steps.at(-1)!;
 const script = move.steps.at(-1)!.run!;
 
 describe('move-released.yml, its shape', () => {
@@ -69,6 +74,21 @@ describe('move-released.yml, its shape', () => {
     ]);
     expect(move.steps[1]!.env).toEqual({ TARGET: '${{ needs.pick.outputs.sha }}' });
     expect(pick.steps[0]!.with).toMatchObject({ 'persist-credentials': false });
+  });
+
+  it('gives both jobs the whole history', () => {
+    for (const job of [pick, move]) expect(job.steps[0]!.with).toMatchObject({ 'fetch-depth': 0 });
+  });
+
+  it('hands the picked commit from one job to the other', () => {
+    // A misspelled link here reads as empty, which skips the move and stays green.
+    expect(pickStep.id).toBe('pick');
+    expect(pickStep.run).toBe(
+      'sha=$(npm run --silent released:target)\necho "sha=$sha" >> "$GITHUB_OUTPUT"\n'
+    );
+    expect(pick.outputs).toEqual({ sha: '${{ steps.pick.outputs.sha }}' });
+    expect(move.needs).toBe('pick');
+    expect(move.if).toBe("${{ needs.pick.outputs.sha != '' }}");
   });
 
   it('runs only git and the shell in the move job, and never forces a push', () => {
@@ -179,7 +199,70 @@ describe('move-released.yml, its push script', () => {
     origin.git('branch', '-D', 'released');
     const result = run(shas[1]);
     expect(result.status).toBe(1);
-    expect(result.out).toContain('never creates it');
+    expect(result.out).toContain('There is no released branch');
     expect(origin.git('branch', '--list', 'released')).toBe('');
+  });
+
+  it('says so when GitHub cannot be asked, rather than calling the branch missing', () => {
+    const { origin, clone, shas, run } = setUp();
+    clone.git('remote', 'set-url', 'origin', path.join(origin.root, 'gone'));
+    const result = run(shas[1]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain('Could not ask GitHub');
+    expect(result.out).not.toContain('There is no released branch');
+  });
+});
+
+describe('move-released.yml, its pick script', () => {
+  const schemaCheck = fileURLToPath(new URL('..', import.meta.url));
+
+  /** Runs the real step, command included, on the clone's history. */
+  function runPick(clone: Repo) {
+    const output = path.join(clone.root, 'github-output');
+    writeFileSync(output, '');
+    const result = spawnSync(
+      'bash',
+      ['--noprofile', '--norc', '-eo', 'pipefail', '-c', pickStep.run!],
+      {
+        cwd: schemaCheck,
+        // The command reads the repository it sits in; GIT_DIR points git at the clone.
+        env: { ...process.env, GIT_DIR: path.join(clone.root, '.git'), GITHUB_OUTPUT: output },
+        encoding: 'utf8',
+      }
+    );
+    return { status: result.status, err: result.stderr, output: readFileSync(output, 'utf8') };
+  }
+
+  it('hands over the commit to move to', () => {
+    const { clone, shas } = setUp();
+    expect(runPick(clone)).toMatchObject({ status: 0, output: `sha=${shas[2]}\n` });
+  });
+
+  it('hands over nothing when released stays', () => {
+    const { origin, clone, shas } = setUp();
+    origin.git('update-ref', 'refs/heads/released', shas[2]);
+    clone.git('fetch', '-q', 'origin');
+    const result = runPick(clone);
+    expect(result).toMatchObject({ status: 0, output: 'sha=\n' });
+    expect(result.err).toContain('Nothing to move');
+  });
+
+  it('hands over nothing when there is no released branch, and says where it would start', () => {
+    const { origin, clone, shas } = setUp();
+    origin.git('branch', '-D', 'released');
+    clone.git('fetch', '-q', '--prune', 'origin');
+    const result = runPick(clone);
+    expect(result).toMatchObject({ status: 0, output: 'sha=\n' });
+    expect(result.err).toContain(`It would start at ${shas[2]}.`);
+  });
+
+  it('fails when released is not on main', () => {
+    const { origin, clone } = setUp();
+    origin.git('checkout', '-q', 'released');
+    origin.write({ side: 'side' }).commit('side');
+    clone.git('fetch', '-q', 'origin');
+    const result = runPick(clone);
+    expect(result).toMatchObject({ status: 1, output: '' });
+    expect(result.err).toContain('is not on main');
   });
 });

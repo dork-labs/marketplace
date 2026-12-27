@@ -90,8 +90,11 @@ jobs:
           fail() { echo "::error::$1"; exit 1; }
 
           [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || fail "The commit to move to is not a full commit SHA."
-          git ls-remote --exit-code origin refs/heads/released >/dev/null ||
-            fail "Can't find the released branch. This never creates it."
+          # Exit 2 is git's answer that there is no such branch.
+          found=0
+          git ls-remote --exit-code origin refs/heads/released >/dev/null || found=$?
+          [ "$found" -ne 2 ] || fail "There is no released branch. This never creates it."
+          [ "$found" -eq 0 ] || fail "Could not ask GitHub for the released branch (git exit $found)."
           git fetch --quiet --no-tags origin \
             +refs/heads/main:refs/remotes/origin/main \
             +refs/heads/released:refs/remotes/origin/released
