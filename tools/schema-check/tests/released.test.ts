@@ -31,7 +31,7 @@ describe('findReleasedTarget, by content', () => {
     repo.write({ 'plugins/a/new.md': 'x\n' }).commit();
     expect(whyNot(repo)).toEqual([
       'plugins/a has 1 change note(s) waiting for a release.',
-      "a: its files changed but its version went from 0.1.0 to 0.1.0, which isn't higher.",
+      "plugins/a: its files changed but its version went from 0.1.0 to 0.1.0, which isn't higher.",
     ]);
   });
 
@@ -111,7 +111,7 @@ describe('findReleasedTarget, versions', () => {
   it("stays when the version can't be read", () => {
     const repo = start().write({ 'plugins/a/.claude-plugin/plugin.json': '{' });
     repo.commit();
-    expect(whyNot(repo)).toEqual(['a: plugins/a/.claude-plugin/plugin.json is not valid JSON.']);
+    expect(whyNot(repo)).toEqual(['plugins/a/.claude-plugin/plugin.json is not valid JSON.']);
   });
 
   it('compares with released, not with the commit before', () => {
@@ -145,6 +145,59 @@ describe('findReleasedTarget, versions', () => {
     const repo = start();
     const head = change(repo).commit();
     expect(find(repo)).toMatchObject({ kind: 'move', sha: head });
+  });
+});
+
+describe('findReleasedTarget, a package added again below its old version', () => {
+  /** `released` has `a` 2.0.0. While `b` waits, `a` is deleted and comes back at 0.1.0. */
+  function addedAgain(): Repo {
+    const both = { a: 'a', b: 'b' };
+    const repo = new Repo().marketplace(both).plugin('a', '2.0.0').plugin('b', '1.0.0');
+    repo.git('branch', 'released', repo.commit('base'));
+    repo.note('b', N1).commit();
+    repo.marketplace({ b: 'b' }).remove('plugins/a').commit();
+    repo.marketplace(both).plugin('a', '0.1.0').commit();
+    repo.release().commit();
+    return repo;
+  }
+
+  it('stays: released never held the deletion, so the version went down', () => {
+    expect(whyNot(addedAgain())).toEqual([
+      "plugins/a: its files changed but its version went from 2.0.0 to 0.1.0, which isn't higher.",
+    ]);
+  });
+
+  it('moves again once a deletion of it has gone out', () => {
+    const repo = addedAgain();
+    const deleted = repo.marketplace({ b: 'b' }).remove('plugins/a').commit();
+    expect(find(repo)).toMatchObject({ kind: 'move', sha: deleted });
+    repo.git('branch', '-f', 'released', deleted);
+    const back = repo.marketplace({ a: 'a', b: 'b' }).plugin('a', '0.1.0').commit();
+    expect(find(repo)).toMatchObject({ kind: 'move', sha: back });
+  });
+});
+
+describe('findReleasedTarget, a release that stays behind', () => {
+  it('names the packages whose version rose, and only on that commit', () => {
+    const repo = start().note('a', N1);
+    repo.commit();
+    const release = repo.release().note('u', N2).commit();
+    repo.write({ 'README.md': 'x\n' }).commit();
+    const raised = find(repo).passedOver.map((p) => [p.sha, p.raised]);
+    expect(raised.filter(([, dirs]) => dirs!.length > 0)).toEqual([[release, ['plugins/a']]]);
+  });
+
+  it('prints no character from the repository that could spell a workflow command', () => {
+    const bad = '1.0.0\n::error::x##[error]%0A';
+    const repo = start()
+      .plugin('a', bad)
+      .write({ [`plugins/x\n::error::y/${bad}`]: 'x\n' });
+    repo.write({ 'plugins/x\n::error::y/changelog/unreleased/n.md': 'x\n' }).commit();
+    const reasons = whyNot(repo);
+    expect(reasons).toEqual([
+      'plugins/x???error??y has 1 change note(s) waiting for a release.',
+      "plugins/a: its version went from 0.1.0 to 1.0.0???error??x???error??0A, and one isn't semver.",
+    ]);
   });
 });
 

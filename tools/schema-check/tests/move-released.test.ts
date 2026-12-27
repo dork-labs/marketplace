@@ -256,6 +256,53 @@ describe('move-released.yml, its pick script', () => {
     expect(result.err).toContain(`It would start at ${shas[2]}.`);
   });
 
+  /** The lines the runner would act on: `::` first on a line, or `##[` anywhere. */
+  const commandsIn = (text: string) =>
+    text.split(/[\r\n]/).filter((line) => line.trim().startsWith('::') || line.includes('##['));
+
+  it('warns about a release that stays behind, and not about other commits', () => {
+    const { origin, clone } = setUp();
+    const note = '261201-120000-first.md';
+    origin.plugin('a', '1.0.0').commit();
+    origin.plugin('a', '1.1.0').note('b', note).commit();
+    const release = origin.git('rev-parse', 'HEAD');
+    origin.write({ four: 'four' }).commit();
+    origin.git('update-ref', 'refs/heads/released', 'HEAD~2');
+    clone.git('fetch', '-q', 'origin');
+    const result = runPick(clone);
+    expect(result).toMatchObject({ status: 0, output: 'sha=\n' });
+    expect(commandsIn(result.err)).toEqual([
+      `::warning::${release} released plugins/a, but released can't move to it. plugins/b has 1 change note(s) waiting for a release.`,
+    ]);
+  });
+
+  it('never prints a workflow command the repository wrote', () => {
+    const { origin, clone } = setUp();
+    const bad = '1.0.0\r\n::error::x ##[error]y';
+    origin.plugin('a', '1.0.0').commit();
+    origin.git('update-ref', 'refs/heads/released', 'HEAD');
+    origin.plugin('a', bad).commit();
+    clone.git('fetch', '-q', 'origin');
+    const result = runPick(clone);
+    expect(result.err).toContain("one isn't semver");
+    expect(commandsIn(result.err)).toEqual([]);
+  });
+
+  it.each([
+    ['at the start of a line', '\n::error::x', '::error::x'],
+    ['inside a line', '##[error]x', '## [error]x'],
+  ])('never prints a workflow command from an error message, %s', (_, catalog, shown) => {
+    const { origin, clone } = setUp();
+    // Read only when there is no released branch; the parse error quotes the file.
+    origin.git('branch', '-D', 'released');
+    origin.write({ '.claude-plugin/marketplace.json': catalog }).commit();
+    clone.git('fetch', '-q', '--prune', 'origin');
+    const result = runPick(clone);
+    expect(result).toMatchObject({ status: 1, output: '' });
+    expect(result.err).toContain(shown);
+    expect(commandsIn(result.err)).toEqual([]);
+  });
+
   it('fails when released is not on main', () => {
     const { origin, clone } = setUp();
     origin.git('checkout', '-q', 'released');

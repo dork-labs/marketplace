@@ -4,8 +4,9 @@
  *
  * Standard output is the full commit SHA to move to, or empty when `released`
  * should stay or doesn't exist, so a workflow can read it. Everything meant for
- * a person goes to standard error. Exits 1 when `released` is not on `main`, or
- * is missing while the catalog uses it.
+ * a person goes to standard error, with a workflow warning for each release that
+ * isn't going out. Exits 1 when `released` is not on `main`, or is missing while
+ * the catalog uses it.
  *
  * @module released-cli
  */
@@ -27,7 +28,9 @@ try {
   target = findReleasedTarget(repoRoot, released, main);
 } catch (cause) {
   const detail = (cause as { stderr?: string }).stderr?.trim() || (cause as Error).message;
-  console.error(`✗ ${detail}`);
+  // On one line that starts with our own mark, and with no `##[`: git's words and
+  // JSON errors can quote the repository, which must not spell a workflow command.
+  console.error(`✗ ${detail.replace(/[^\x20-\x7e]+/g, ' ').replaceAll('##[', '## [')}`);
   process.exit(1);
 }
 
@@ -37,6 +40,16 @@ for (const { sha, reasons } of target.passedOver.slice(0, SHOWN)) {
 }
 if (target.passedOver.length > SHOWN) {
   console.error(`i And ${target.passedOver.length - SHOWN} older commit(s) not shown.`);
+}
+
+// A quiet day also moves nothing, so a release that stays behind says so out loud.
+if (target.kind !== 'missing') {
+  for (const { sha, reasons, raised } of target.passedOver) {
+    if (raised.length === 0) continue;
+    console.error(
+      `::warning::${sha} released ${raised.join(', ')}, but released can't move to it. ${reasons.join(' ')}`
+    );
+  }
 }
 
 if (target.kind === 'move') {

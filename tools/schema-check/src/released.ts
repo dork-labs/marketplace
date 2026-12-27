@@ -42,6 +42,8 @@ import {
 export interface PassedOver {
   sha: string;
   reasons: string[];
+  /** The package folders whose version this commit raised: a release that isn't going out. */
+  raised: string[];
 }
 
 /** Where `released` should go. */
@@ -85,7 +87,7 @@ export function findReleasedTarget(
     for (const sha of commits(repoRoot, mainSha)) {
       const reasons = waitingNotes(repoRoot, sha);
       if (reasons.length === 0) return { kind: 'missing', first: sha, passedOver };
-      passedOver.push({ sha, reasons });
+      passedOver.push({ sha, reasons, raised: raisedVersions(repoRoot, sha) });
     }
     return { kind: 'missing', first: undefined, passedOver };
   }
@@ -103,7 +105,7 @@ export function findReleasedTarget(
       ...reusedVersions(repoRoot, releasedSha, sha),
     ];
     if (reasons.length === 0) return { kind: 'move', sha, passedOver };
-    passedOver.push({ sha, reasons });
+    passedOver.push({ sha, reasons, raised: raisedVersions(repoRoot, sha) });
   }
   return { kind: 'stay', sha: releasedSha, passedOver };
 }
@@ -144,8 +146,37 @@ function waitingNotes(repoRoot: string, sha: string): string[] {
     waiting.set(pkg, [...(waiting.get(pkg) ?? []), file.slice(notesDir.length)]);
   }
   return [...waiting].map(
-    ([pkg, notes]) => `${pkg} has ${notes.length} change note(s) waiting for a release.`
+    ([pkg, notes]) => `${safe(pkg)} has ${notes.length} change note(s) waiting for a release.`
   );
+}
+
+/** One package that is at both commits, and the version it declares at each. */
+interface VersionChange {
+  /** Its folder at the later commit. */
+  dir: string;
+  before: string | undefined;
+  after: string | undefined;
+  /** Its version files at the later commit that aren't valid JSON. */
+  unreadable: string[];
+}
+
+/** The packages whose files differ between two commits, new and deleted ones left out. */
+function versionChanges(repoRoot: string, from: string, to: string): VersionChange[] {
+  const files = git(repoRoot, ['diff', '--name-only', '-z', '--no-renames', from, to])
+    .split('\0')
+    .filter((file) => file.startsWith(`${PLUGINS_DIR}/`));
+  const readFrom = readerAt(repoRoot, from);
+  const readTo = readerAt(repoRoot, to);
+  return changedPackages(repoRoot, from, to, files).flatMap(({ baseDir, headDir }) => {
+    if (baseDir === undefined || headDir === undefined) return [];
+    const versions = collectPackageVersions(readTo, headDir);
+    return {
+      dir: headDir,
+      before: declaredVersionOf(collectPackageVersions(readFrom, baseDir)),
+      after: declaredVersionOf(versions),
+      unreadable: versions.unreadable ?? [],
+    };
+  });
 }
 
 /**
@@ -153,36 +184,44 @@ function waitingNotes(repoRoot: string, sha: string): string[] {
  * while its version doesn't rise.
  */
 function reusedVersions(repoRoot: string, releasedSha: string, sha: string): string[] {
-  const files = git(repoRoot, ['diff', '--name-only', '-z', '--no-renames', releasedSha, sha])
-    .split('\0')
-    .filter((file) => file.startsWith(`${PLUGINS_DIR}/`));
-  const readBefore = readerAt(repoRoot, releasedSha);
-  const readAfter = readerAt(repoRoot, sha);
+  return versionChanges(repoRoot, releasedSha, sha).flatMap(
+    ({ dir, before, after, unreadable }) => {
+      const pkg = safe(dir);
+      if (unreadable.length > 0) return `${unreadable.map(safe).join(', ')} is not valid JSON.`;
+      if (before === undefined) return []; // No version, or its first one.
+      if (after === undefined) return `${pkg}: its version (${safe(before)}) was removed.`;
+      const moved = `its version went from ${safe(before)} to ${safe(after)}`;
+      if (semver.valid(before) === null || semver.valid(after) === null) {
+        return `${pkg}: ${moved}, and one isn't semver.`;
+      }
+      return semver.gt(after, before)
+        ? []
+        : `${pkg}: its files changed but ${moved}, which isn't higher.`;
+    }
+  );
+}
 
-  const reasons: string[] = [];
-  for (const { pkg, baseDir, headDir } of changedPackages(repoRoot, releasedSha, sha, files)) {
-    if (baseDir === undefined || headDir === undefined) continue; // New or deleted.
-    const versions = collectPackageVersions(readAfter, headDir);
-    if (versions.unreadable !== undefined) {
-      reasons.push(`${pkg}: ${versions.unreadable.join(', ')} is not valid JSON.`);
-      continue;
-    }
-    const before = declaredVersionOf(collectPackageVersions(readBefore, baseDir));
-    const after = declaredVersionOf(versions);
-    if (before === undefined) continue; // No version, or its first one.
-    if (after === undefined) {
-      reasons.push(`${pkg}: its version (${before}) was removed.`);
-    } else if (semver.valid(before) === null || semver.valid(after) === null) {
-      reasons.push(
-        `${pkg}: its version went from "${before}" to "${after}", and one isn't semver.`
-      );
-    } else if (!semver.gt(after, before)) {
-      reasons.push(
-        `${pkg}: its files changed but its version went from ${before} to ${after}, which isn't higher.`
-      );
-    }
-  }
-  return reasons;
+/** The package folders whose version `sha` raised from the commit before it on `main`. */
+function raisedVersions(repoRoot: string, sha: string): string[] {
+  const [, parent] = git(repoRoot, ['rev-list', '--parents', '-n', '1', sha, '--'])
+    .trim()
+    .split(' ');
+  if (parent === undefined) return [];
+  return versionChanges(repoRoot, parent, sha)
+    .filter(({ before, after }) => {
+      if (semver.valid(before) === null || semver.valid(after) === null) return false;
+      return semver.gt(after!, before!);
+    })
+    .map(({ dir }) => safe(dir));
+}
+
+/**
+ * A path or version from the repository, made safe to print. The runner reads
+ * `::name::` at the start of a line, and `##[name]` anywhere in one, as a
+ * command, so nothing that can start a line or spell either gets through.
+ */
+function safe(value: string): string {
+  return value.replace(/[^\w.@+/ -]/g, '?').slice(0, 100);
 }
 
 /** Whether any catalog entry takes its package from the `released` branch. */
