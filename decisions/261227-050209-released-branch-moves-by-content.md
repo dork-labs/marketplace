@@ -11,7 +11,7 @@ superseded-by: null
 
 ## Status
 
-Accepted. Implemented in `tools/schema-check/src/released.ts` and `.github/workflows/move-released.yml`. The catalog does not use the branch yet; switching its entries is a separate change.
+Accepted. Implemented in `tools/schema-check/src/released.ts` and `.github/workflows/move-released.yml`. Every catalog entry installs from the branch.
 
 ## Context
 
@@ -29,11 +29,12 @@ A workflow that starts only on a push to `main` moves it. One job runs the check
 
 ### Positive
 
-- Once the catalog uses the branch, a version number means one set of files, and merging is no longer shipping.
+- A version number means one set of files, and merging is no longer shipping.
 - Late, repeated and overlapping runs are harmless: each looks at all of `main`, and moving to a commit the branch already contains does nothing.
 
 ### Negative
 
+- DorkOS 0.81 and older can't install from a branch named in the catalog. Those installs keep the packages they have, and need a DorkOS update before they can install or update one.
 - All packages move together. One waiting note in any package keeps every package's changes off the branch until the next release, so the daily release matters more.
 - Undoing a release means a revert on `main` and a higher version. The branch never goes back.
 - The rule compares with `released` alone. A package that is deleted and added again counts as new only if `released` moved to the deletion in between. If it didn't, a lower version stops every move until the package is deleted again and that commit goes out.

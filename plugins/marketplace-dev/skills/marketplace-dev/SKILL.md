@@ -214,7 +214,13 @@ The official marketplace at `dork-labs/marketplace` uses a same-repo monorepo pa
   "plugins": [
     {
       "name": "my-package",
-      "source": "./plugins/my-package", // MUST use ./plugins/ prefix
+      // The folder on the `released` branch: people get the last release, not the tip of main.
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/my-package", // MUST be plugins/<the entry's own name>
+        "ref": "released",
+      },
       "description": "What it does",
       "author": { "name": "Author Name" },
       "license": "MIT",
@@ -226,7 +232,9 @@ The official marketplace at `dork-labs/marketplace` uses a same-repo monorepo pa
 }
 ```
 
-**Critical:** Source paths MUST start with `"./plugins/<name>"` — the `pluginRoot` field is ignored when source starts with `./`.
+**Critical:** In the official marketplace, write `source` exactly like that, with no other field in it, and never put a `version` on the entry. The version comes from the package, and a `version` on the entry makes DorkOS 0.81 and older delete the package when they update.
+
+In a marketplace of your own, a plain path is simpler: `"./plugins/<name>"`. It installs from the marketplace's own branch. Keep the `./plugins/` prefix, because `pluginRoot` is ignored when a source starts with `./`.
 
 ### `.claude-plugin/dorkos.json` (DorkOS sidecar — ADR-0236)
 
@@ -254,25 +262,31 @@ The official marketplace at `dork-labs/marketplace` uses a same-repo monorepo pa
 - Plugin in dorkos.json but not marketplace.json → orphan, silently dropped (logged as warning)
 - dorkos.json missing entirely → all entries get default type (not an error)
 
-### Source Path Forms (for community packages in separate repos)
+### Source Forms (for your own marketplace)
 
 | Form             | Example                                                                                  |
 | ---------------- | ---------------------------------------------------------------------------------------- |
 | Relative path    | `"./plugins/writing-pack"`                                                               |
 | GitHub           | `{ "source": "github", "repo": "owner/repo", "ref": "main" }`                            |
 | URL              | `{ "source": "url", "url": "https://gitlab.com/foo/bar.git" }`                           |
-| Git subdirectory | `{ "source": "git-subdir", "url": "https://...", "path": "packages/plugin-a" }`          |
+| Git subdirectory | `{ "source": "git-subdir", "url": "https://...", "path": "plugins/a", "ref": "stable" }` |
 | npm              | `{ "source": "npm", "package": "@scope/name", "version": "^1.0.0" }` (not yet supported) |
 
+A source that names a branch needs DorkOS 0.82.0 or newer to install.
+
 ## Submission Flow (Official Marketplace)
+
+A new package takes two pull requests, because its entry installs from the `released` branch and the files have to be there first.
 
 1. **Scaffold:** `dorkos package init <name> --type <type> --parent-dir ./plugins`
 2. **Author:** Fill `.dork/manifest.json`, write skills/hooks/commands, write README
 3. **Validate locally:** `dorkos package validate ./plugins/<name>` — must exit 0
-4. **Add registry entry:** Add to `.claude-plugin/marketplace.json` plugins array with `"source": "./plugins/<name>"`
-5. **Add sidecar entry:** Add to `.claude-plugin/dorkos.json` plugins object with type, layers, icon, pricing
-6. **Validate registry:** `dorkos marketplace validate .claude-plugin/marketplace.json`
-7. **Open PR** against `main` of `dork-labs/marketplace`
+4. **Open the first PR** against `main` of `dork-labs/marketplace`, with the package's files only
+5. **Wait for the release:** once it merges, the `released` branch moves to it, at the latest with the next daily release
+6. **Add registry entry:** Add to `.claude-plugin/marketplace.json` plugins array, with the `released` source shown above
+7. **Add sidecar entry:** Add to `.claude-plugin/dorkos.json` plugins object with type, layers, icon, pricing
+8. **Validate registry:** `dorkos marketplace validate .claude-plugin/marketplace.json`
+9. **Open the second PR** with both entries
 
 ### Registry Validation Checks
 

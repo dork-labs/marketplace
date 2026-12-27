@@ -26,16 +26,18 @@ You can also install from a terminal, using the package's name:
 dorkos marketplace install flow
 ```
 
+You get each package as of its last release. A change merged here reaches you with the next one.
+
+**DorkOS 0.81 and older can't install or update packages from this marketplace.** Update DorkOS first, then install again. Packages you already have keep working. If you see `pathspec 'released' did not match`, this is why.
+
 The [Marketplace guide](https://dorkos.ai/docs/marketplace) covers updates, removing packages, and installing for one agent instead of all of them.
 
 ## How this repo is laid out
 
 Each package lives in its own folder under `plugins/<name>/`, with a `README.md` that describes it. Two files at the top list every package:
 
-- `.claude-plugin/marketplace.json` is the catalog: each package's name, folder, description and tags.
+- `.claude-plugin/marketplace.json` is the catalog: each package's name, folder, description and tags. Every entry points at the `released` branch, which holds the last release of each package.
 - `.claude-plugin/dorkos.json` adds what DorkOS needs on top: the package type, icon and category.
-
-A package can also live in its own repository. Its catalog entry then points there instead of to a folder here.
 
 ## Contributing
 

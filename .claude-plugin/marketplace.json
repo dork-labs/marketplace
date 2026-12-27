@@ -12,7 +12,12 @@
   "plugins": [
     {
       "name": "marketplace-dev",
-      "source": "./plugins/marketplace-dev",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/marketplace-dev",
+        "ref": "released"
+      },
       "description": "Guides AI agents through developing, validating, and publishing DorkOS marketplace packages",
       "author": {
         "name": "Dork Labs"
@@ -24,7 +29,12 @@
     },
     {
       "name": "flow",
-      "source": "./plugins/flow",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/flow",
+        "ref": "released"
+      },
       "description": "The /flow workflow engine: a PM-agnostic, dual-mode (manual and autonomous) system that carries product work from capture to done across one stage spine, with a runnable-TypeScript engine and a pluggable tracker adapter. Headless OpenCode runs, including schedules, can't read Flow's files when it's installed outside the project.",
       "author": { "name": "Dork Labs" },
       "license": "MIT",
@@ -40,7 +50,12 @@
     },
     {
       "name": "linear-ops",
-      "source": "./plugins/linear-ops",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/linear-ops",
+        "ref": "released"
+      },
       "description": "Your Linear issues on the dashboard. After you approve its schedule, the agent checks your Linear inbox every 15 minutes.",
       "author": { "name": "Dork Labs" },
       "license": "MIT",
@@ -50,7 +65,12 @@
     },
     {
       "name": "writing-pack",
-      "source": "./plugins/writing-pack",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/writing-pack",
+        "ref": "released"
+      },
       "description": "Four skills for writing that people and agents can use: plain-language user copy, architecture decision records, developer guides, and clarifying questions before work starts",
       "author": { "name": "Dork Labs" },
       "license": "MIT",
@@ -60,7 +80,12 @@
     },
     {
       "name": "safety-hooks",
-      "source": "./plugins/safety-hooks",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/safety-hooks",
+        "ref": "released"
+      },
       "description": "Three guards that stop a Claude Code agent's shell commands from destroying work: no stash or discarding checkout, no killing processes by name, and no reading or writing files your settings deny. Claude Code only for now; agents on Codex, OpenCode or the Dork runtime aren't protected",
       "author": { "name": "Dork Labs" },
       "license": "MIT",
@@ -70,7 +95,12 @@
     },
     {
       "name": "ephemeral-infra",
-      "source": "./plugins/ephemeral-infra",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/ephemeral-infra",
+        "ref": "released"
+      },
       "description": "Label throwaway containers, VMs and sandboxes, and sweep them from the next run: exit handlers do not survive a kill",
       "author": {
         "name": "Dork Labs"
@@ -82,7 +112,12 @@
     },
     {
       "name": "visual-companion",
-      "source": "./plugins/visual-companion",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/visual-companion",
+        "ref": "released"
+      },
       "description": "Your agent shows you screens, mockups and clickable prototypes beside the chat. Pin a note on the exact spot you want changed, press Send, and it gets to work. It runs on this computer only, with no share or guest links. Any page this renders can message the agent that owns it. Don't open pages you don't trust.",
       "author": { "name": "Dork Labs" },
       "license": "MIT",
@@ -92,7 +127,12 @@
     },
     {
       "name": "miniapp-builder",
-      "source": "./plugins/miniapp-builder",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/miniapp-builder",
+        "ref": "released"
+      },
       "description": "An agent that builds and maintains your team's mini apps inside DorkOS, using App Builder Pack and a person's approval for every app",
       "author": { "name": "Dork Labs" },
       "license": "MIT",
@@ -102,7 +142,12 @@
     },
     {
       "name": "app-builder-pack",
-      "source": "./plugins/app-builder-pack",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/app-builder-pack",
+        "ref": "released"
+      },
       "description": "One skill for building a small DorkOS app from a person's request: scaffold, test, check it really started, and tell the person what it can reach, with least privilege and the person's approval at every step",
       "author": { "name": "Dork Labs" },
       "license": "MIT",
@@ -112,7 +157,12 @@
     },
     {
       "name": "lets-encrypt-64-day-check",
-      "source": "./plugins/lets-encrypt-64-day-check",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/lets-encrypt-64-day-check",
+        "ref": "released"
+      },
       "description": "One skill that checks whether a server's Let's Encrypt renewal setup survives the move to 64-day certificates on February 10, 2027",
       "author": { "name": "144 Studio" },
       "license": "MIT",
@@ -122,7 +172,12 @@
     },
     {
       "name": "workmail-exit-plan",
-      "source": "./plugins/workmail-exit-plan",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/workmail-exit-plan",
+        "ref": "released"
+      },
       "description": "One skill that inventories an Amazon WorkMail organization with read-only AWS CLI calls, picks where to move, and writes a dated cutover plan before WorkMail ends on March 31, 2027",
       "author": { "name": "144 Studio" },
       "license": "MIT",
@@ -132,7 +187,12 @@
     },
     {
       "name": "eks-version-cliff",
-      "source": "./plugins/eks-version-cliff",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/eks-version-cliff",
+        "ref": "released"
+      },
       "description": "One skill that finds which Amazon EKS clusters are on extended support, what that costs, and when AWS upgrades them for you",
       "author": { "name": "144 Studio" },
       "license": "MIT",
@@ -142,7 +202,12 @@
     },
     {
       "name": "m365-smtp-auth-fix",
-      "source": "./plugins/m365-smtp-auth-fix",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/m365-smtp-auth-fix",
+        "ref": "released"
+      },
       "description": "One skill that finds which devices and apps still send through Microsoft 365 SMTP AUTH with a password, and walks the fix for each as Basic auth is turned off",
       "author": { "name": "144 Studio" },
       "license": "MIT",
@@ -152,7 +217,12 @@
     },
     {
       "name": "rds-pg14-extended-support-cost",
-      "source": "./plugins/rds-pg14-extended-support-cost",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/rds-pg14-extended-support-cost",
+        "ref": "released"
+      },
       "description": "One skill that finds PostgreSQL 14 databases on Amazon RDS and Aurora, estimates the Extended Support bill that starts March 1, 2027, and lays out the upgrade path",
       "author": { "name": "144 Studio" },
       "license": "MIT",
@@ -162,7 +232,12 @@
     },
     {
       "name": "usps-2027-rate-check",
-      "source": "./plugins/usps-2027-rate-check",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dork-labs/marketplace",
+        "path": "plugins/usps-2027-rate-check",
+        "ref": "released"
+      },
       "description": "One skill that reprices a shipping table for the USPS price change on January 17, 2027, and says what to charge buyers to keep the margin",
       "author": { "name": "144 Studio" },
       "license": "MIT",
