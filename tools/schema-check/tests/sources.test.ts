@@ -31,7 +31,7 @@ afterEach(() => {
   while (scratchDirs.length > 0) rmSync(scratchDirs.pop()!, { recursive: true, force: true });
 });
 
-/** The two ways an entry can name a package in this repo. */
+/** The form an entry has now, and the path form older commits have. */
 const asString = (name: string): unknown => `./plugins/${name}`;
 const asObject = (name: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   source: 'git-subdir',
@@ -48,6 +48,10 @@ const FORMS: [string, (name: string) => unknown][] = [
 /** Findings other than the object form's own rule against parts set in the entry. */
 const besidesInline = (found: Finding[]): Finding[] =>
   found.filter((f) => !f.message.includes('is set in the catalog, which an entry'));
+
+/** Findings other than the refusal of the path form itself. */
+const besidesPath = (found: Finding[]): Finding[] =>
+  found.filter((f) => !f.message.includes('names a path, so it would install from the tip'));
 
 /** Write files (objects become JSON) under `root`. */
 function write(root: string, files: Record<string, unknown>): void {
@@ -151,9 +155,9 @@ describe('the catalog rule for an object source', () => {
     return found[0]!;
   };
   const WRITE = (name: string): string =>
-    `Write exactly {"source":"git-subdir","url":"${URL_HERE}","path":"plugins/${name}","ref":"released"}, with no other field, or "./plugins/${name}".`;
+    `Write exactly {"source":"git-subdir","url":"${URL_HERE}","path":"plugins/${name}","ref":"released"}, with no other field.`;
 
-  it('accepts either form', () => {
+  it('accepts the object form, and leaves the path form to released-entries.ts', () => {
     expect(messages(asString('demo'))).toEqual([]);
     expect(messages(asObject('demo'))).toEqual([]);
   });
@@ -833,8 +837,18 @@ describe('an entry that installs from the released branch', () => {
     expect(messages(demoRepo(asObject('demo')))).toEqual([expect.stringContaining(UNREADABLE)]);
   });
 
-  it('needs no git at all while every entry is a string', () => {
-    expect(messages(demoRepo(asString('demo')))).toEqual([]);
+  it('refuses the path form, needing no git, and says what to write', () => {
+    expect(messages(demoRepo(asString('demo')))).toEqual([
+      `The entry "demo" names a path, so it would install from the tip of main, released or not. Write its source as exactly ${JSON.stringify(asObject('demo'))}.`,
+    ]);
+  });
+
+  it('refuses a path entry beside one whose folder is not there', () => {
+    const root = repoWith({ there: asString('there'), new: asObject('new') });
+    expect(messages(root)).toEqual([
+      expect.stringContaining('The entry "there" names a path'),
+      notThere('new'),
+    ]);
   });
 
   it('leaves a source that already fails to the source rule', () => {
@@ -870,7 +884,7 @@ describe('the whole real catalog, in object form', () => {
       const { root, names } = copyRepo(form);
       const base = commit(root);
       git(root, 'update-ref', RELEASED, base);
-      const clean = validateRepo(root);
+      const clean = besidesPath(validateRepo(root));
       const warnings = allowedToolsWarnings(root);
       const dirs = releasableDirs(root);
 
@@ -883,9 +897,12 @@ describe('the whole real catalog, in object form', () => {
       for (const name of names) {
         write(root, { [`plugins/${name}/broad.md`]: '---\nallowed-tools: Bash\n---\n' });
       }
-      const all = validateRepo(root);
+      const found = validateRepo(root);
+      const all = besidesPath(found);
+      // Two differences. The path form is itself refused, once per entry.
+      expect(found.length - all.length).toBe(form === asObject ? 0 : names.length);
       const broken = besidesInline(all);
-      // The one difference: the object form also refuses the entry's `hooks`.
+      // And the object form also refuses the entry's `hooks`.
       expect(all.length - broken.length).toBe(form === asObject ? names.length : 0);
       const bumps = checkVersionBumps(root, base, commit(root));
       return { names, clean, warnings, dirs, broken, bumps };
