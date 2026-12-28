@@ -83,6 +83,9 @@ A `marketplace.json` entry names a package in this repo in one of two ways:
 - exactly
   `{ "source": "git-subdir", "url": "https://github.com/dork-labs/marketplace", "path": "plugins/<name>", "ref": "released" }`.
 
+Every entry in the catalog uses the object form, and a new one should too: the
+path form installs from the tip of `main`, released or not.
+
 In the object form, `<name>` must be the entry's own name. In either form the
 path must be a folder, and no two entries may share a name or a folder.
 
@@ -258,10 +261,9 @@ then a scheduled workflow does it.
 ### The released branch
 
 The `released` branch is `main` as of the packages' last release, so a version
-number there always means one set of files. Nothing installs from it yet: the
-catalog still points at folders on `main`, so an install takes the tip of
-`main` until the catalog entries switch to the `released` form (see
-[Catalog sources](#catalog-sources)).
+number there always means one set of files. Every catalog entry installs from it
+(see [Catalog sources](#catalog-sources)), so a merged change reaches people with
+the next release.
 
 After every push to `main`, `.github/workflows/move-released.yml` moves it
 forward. `npm run released:target` picks the commit and changes nothing. It is
