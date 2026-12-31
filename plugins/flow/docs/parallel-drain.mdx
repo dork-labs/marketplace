@@ -28,15 +28,17 @@ Allow each account flow may spend with `flow accounts set <id> --role rotation`.
 
 ## What happens at a limit
 
-Near a limit, the worker finishes its step, checkpoints and stops. If the account resets within `drain.waitIfResetWithinMinutes`, the run waits. If only one model ran out, it goes on with the next in `drain.modelFallback`. Otherwise another account's session continues from `HANDOFF.md`.
+Near a limit, the worker finishes its step, checkpoints and stops. Flow waits for resets within `drain.waitIfResetWithinMinutes`. For a model limit, it tries `drain.modelFallback`. Otherwise another account continues from `HANDOFF.md`.
+
+Dork runs stay on Dork. Even `auto` cannot switch accounts or restart them elsewhere. Continue in DorkOS.
 
 ## Ask or auto
 
-`handoff` in `fleet.json` decides: `auto` moves the run at once; `ask` comments the `flow handoff <id> --to <account>` command and waits for the reset. `flow handoff <id> --wait` keeps a run where it is.
+In `fleet.json`, `handoff` controls the switch. `auto` moves immediately. `ask` posts `flow handoff <id> --to <account>` and waits for reset. Use `flow handoff <id> --wait` to stay.
 
 ## When a session goes quiet
 
-After `drain.stallAfterMinutes` (default 60) without progress, a session that went away restarts once from `HANDOFF.md` on an account with room; otherwise the run parks. One waiting on you is only listed, by `flow status`.
+After `drain.stallAfterMinutes` (default 60) without progress, a lost session restarts once from `HANDOFF.md` on an available account or parks. `flow status` lists sessions waiting for you.
 
 ## Caps
 

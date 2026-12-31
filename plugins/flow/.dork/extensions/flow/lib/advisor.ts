@@ -536,17 +536,19 @@ export function createAdvisor(deps: AdvisorDeps): FlowAdvisor {
       const subjects = fleetSubjects(await deps.accounts.list());
       const { policy } = readPolicy(deps.dorkHome, subjects);
       const runtime = itemRuntime(found.run.runtime, policy.runtimes);
-      const decision = await decide({
-        runtime,
-        cwd: info.cwd,
-        exclude: [sessionKey(runtime, info.accountId)],
-        model: info.model,
-        strict: true,
-        project: found.mainCheckout,
-      });
-      const pick = decision.rank.pick;
-      if (decision.policy.handoff === 'auto' && pick !== null && pick.runtime === runtime) {
-        return { mode: 'auto', target: pick.id, delaySeconds: AUTO_HANDOFF_DELAY_SECONDS };
+      if (runtime !== 'doe') {
+        const decision = await decide({
+          runtime,
+          cwd: info.cwd,
+          exclude: [sessionKey(runtime, info.accountId)],
+          model: info.model,
+          strict: true,
+          project: found.mainCheckout,
+        });
+        const pick = decision.rank.pick;
+        if (decision.policy.handoff === 'auto' && pick !== null && pick.runtime === runtime) {
+          return { mode: 'auto', target: pick.id, delaySeconds: AUTO_HANDOFF_DELAY_SECONDS };
+        }
       }
       if (info.resetsAt !== null) {
         const inMs = Date.parse(info.resetsAt) - deps.now().getTime();

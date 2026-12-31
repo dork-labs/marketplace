@@ -2893,6 +2893,21 @@ describe('flow drain: handoff on a limit (§5)', () => {
       expect(runOf('ACME-1').account).toBe(to);
     });
 
+    it('explains why a Dork worker cannot restart even with room on another runtime', async () => {
+      const { old } = await started();
+      await openFlowStateFile(project.dir).updateRun(runOf('ACME-1').issueId, (run) => ({
+        ...run,
+        runtime: 'doe',
+      }));
+      const pass = await goneForAnHour(old);
+      expect(pass.code, pass.stderr).toBe(0);
+      expect(workers()).toHaveLength(1);
+      expect(runOf('ACME-1').drain).toMatchObject({
+        phase: 'parked',
+        parkedReason: 'Flow cannot rotate Dork accounts yet. Continue this work in DorkOS.',
+      });
+    });
+
     it('with no account left but stale or limited ones, the run parks and says so', async () => {
       const { from, to, old } = await started();
       stale(from);

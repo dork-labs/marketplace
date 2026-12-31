@@ -71,38 +71,34 @@ Schedules remain off until approved.
      `prCap.holding` (or its `error`). `starved`: report "Queue starved:
      0 ready, <M> shapeable: run a triage pass?" and offer `/flow:triage` or stop. Else
      the queue is drained.
+   - **Dork stop.** For `picked[0].account` with `runtime: "doe"` and `pick: null`,
+     skip provisioning and claiming. Say "Continue in DorkOS." Stop (auto steps 4–5, abort).
    - Otherwise provision `picked[0]`'s worktree and claim it:
      `node --experimental-strip-types "<flow-root>/scripts/flow.ts" claim <id> --session <session id> --worktree <path> --branch <branch> --json`
      (Claude Code and Codex supply `--session`).
-   - Move stages with `flow stage <id> <stage> --json` up to its review gate (REVIEW),
-     and past it only when the reviewer agent may answer it (`verifying-work` step 7).
-     DONE is `flow done`, after the gate approved.
+   - Run `flow stage <id> <stage> --json` through REVIEW. Only proceed if the reviewer
+     agent may answer (`verifying-work` step 7). Run `flow done` after approval.
    - At each decision run `<flow-root>/scripts/involvement.ts` with `"stop"` from
      `flow autonomy --kind questions --json`; its `answeredBy` says who answers. A live
      terminal asks inline with `AskUserQuestion`, never a parked tracker comment.
-   - At each stage boundary, if the item carries `agent/paused`: advance it no
-     further, run `flow release <id> --to none --json`, leave the worktree, move on.
+   - At stage boundaries, stop `agent/paused` items. Run `flow release <id> --to none --json`, leave the worktree, move on.
 
-Stop at the review gate (unless the reviewer agent answered it) or a genuine question.
+Stop for unanswered review or a genuine question.
 
 ## Auto
 
-Never on a scheduled firing: the scheduler repeats ticks itself.
+Never on scheduled ticks.
 
-1. **Pause check.** Run step 0 of `<flow-root>/skills/flow-drain/SKILL.md` (above).
+1. **Pause check.** Run step 0 of `<flow-root>/skills/flow-drain/SKILL.md`.
    Stop whenever it says to stop.
 2. **Start.** Write `.dork/flow/auto-run.json` (not `flow-state.json`) =
    `{ "active": true, "ready": <eligibleCount>, "shapeable": <shapeableCount>, "startedAt": "<ISO>", "pid": <pid>, "sessionId": "${CLAUDE_SESSION_ID}" }`,
-   counts from `flow next --json`. If `sessionId` still reads as a `${…}` placeholder,
-   say the drain will stop after each item.
-3. **Each iteration.** **Pause check.** Run step 0 of
-   `<flow-root>/skills/flow-drain/SKILL.md` again. Stop whenever it says to stop; then
-   claim nothing more and keep the sentinel, `active` set to `false`. A pause with an
-   `until` ends by itself, so delete the sentinel instead and say "paused until <until>;
-   run `/flow auto` after that". Otherwise run one
-   tick and write the new `ready` and `shapeable` counts.
+   counts from `flow next --json`. If `sessionId` is a `${…}` placeholder, warn that each item stops the drain.
+3. **Each iteration.** **Pause check.** Run step 0 of `<flow-root>/skills/flow-drain/SKILL.md`.
+   Stop whenever it says to stop. On pause, claim nothing, set `active: false`.
+   With `until`, delete the sentinel instead and say "paused until <until>, run
+   `/flow auto` afterward". Otherwise tick once and update `ready` and `shapeable`.
 4. End early with `<promise>ABORT</promise>`, cleanly with `<promise>PHASE_COMPLETE:auto</promise>`.
 5. **Stop.** Drained or aborted: delete the sentinel.
 
-`/flow:pause` halts every tick through the pause flag step 0 reads. A scheduler is
-switched off where it is scheduled.
+`/flow:pause` halts ticks. Disable schedules at their source.

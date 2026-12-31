@@ -317,6 +317,19 @@ describe('onLimited', () => {
     });
   });
 
+  it('keeps a limited Dork session off other runtimes even with automatic handoff', async () => {
+    writeRuns(world, { i1: runRecord(world, { runtime: 'doe' }) });
+    writeFleet(world.dorkHome, {
+      accounts: { 'claude-code:personal': { role: 'rotation' } },
+      crossRuntimeFallback: 'on',
+    });
+    const { advisor } = setup();
+    expect(await advisor.onLimited!(limited())).toEqual({ mode: 'ask' });
+    expect(await advisor.onLimited!(limited({ resetsAt: '2026-09-27T12:30:00.000Z' }))).toEqual({
+      mode: 'wait',
+    });
+  });
+
   it('waits when the reset is under an hour away and nothing may take it', async () => {
     writeRuns(world, { i1: runRecord(world) });
     writeFleet(world.dorkHome, { handoff: 'ask' });

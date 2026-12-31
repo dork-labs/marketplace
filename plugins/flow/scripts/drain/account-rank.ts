@@ -153,7 +153,7 @@ export interface RankAccountsInput {
   /** Every account of every runtime from S1 `resolveAccounts` (each runtime's `default` included), with its policy, windows and spend. */
   accounts: readonly RankableAccount[];
   /** The item's runtime ({@link itemRuntime}). */
-  runtime: RuntimeSlug;
+  runtime: RuntimeSlug | 'doe';
   /** `fleet.runtimes`: runtimes in order of preference, for cross-runtime candidates. */
   runtimes: readonly RuntimeSlug[];
   /** `fleet.crossRuntimeFallback`: `off` keeps every other runtime's accounts out of the rank. */
@@ -279,8 +279,8 @@ function entryOf(windows: LedgerWindows, key: string): unknown {
 export function itemRuntime(
   recorded: string | null | undefined,
   runtimes: readonly RuntimeSlug[]
-): RuntimeSlug {
-  if (isRuntimeSlug(recorded)) return recorded;
+): RuntimeSlug | 'doe' {
+  if (recorded === 'doe' || isRuntimeSlug(recorded)) return recorded;
   return runtimes[0] ?? 'claude-code';
 }
 
@@ -556,6 +556,9 @@ function runtimeGroup(
  */
 export function rankAccounts(input: RankAccountsInput): AccountRank {
   const { now, repo, model, affinity, opts, runtime: own } = input;
+  // Dork is a known runtime, but no vendor account can pay for a Dork session.
+  // A restart must also wait, even when cross-runtime fallback is on.
+  if (own === 'doe') return { pick: null, ranked: [], ineligible: [] };
   const excluded = new Set(input.exclude);
   const ranked: (RankedAccount & { group: number; fiveHour: number; live: number })[] = [];
   const ineligible: IneligibleAccount[] = [];
@@ -666,3 +669,7 @@ export function launchBudget(input: LaunchBudgetInput): LaunchBudget {
   if (load1 / Math.max(1, cpus) >= maxLoadPerCpu) return { slots: 0, reason: 'machine-busy' };
   return { slots: Math.max(0, parallel - live), reason: null };
 }
+
+/** Explain why a recorded Dork run has no automatic assignment or restart. */
+export const DORK_ROTATION_UNAVAILABLE =
+  'Flow cannot rotate Dork accounts yet. Continue this work in DorkOS.';

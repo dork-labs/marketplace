@@ -73,13 +73,13 @@ Recommend 4 when `starved` and not `atWipCap` or `atPrCap`; else 3.
 5. A project name, spec slug or umbrella id (`resolveProject`; `resume <project>` lands here) → **Projects**.
 6. Anything else: a description; resolve the item, advance one stage.
 
-Several matches: ask with `AskUserQuestion`. A bare stage name is the stage; name a colliding project by `/flow resume <project>` or its umbrella id.
+Several matches: ask with `AskUserQuestion`. A stage wins ties. Choose a colliding project with `/flow resume <project>` or its umbrella id.
 
-**Projects.** With `agent/ready` children in a non-terminal state: rank with `flow next --for-project <project> --json`, claim the top item, carry it to its review gate, stop (no sentinel). With none: advance the umbrella issue one stage by its `stage/*` label. `continue <project>` is one such tick; `auto <project>` is **auto** ranked with `--for-project`.
+**Projects.** Rank open `agent/ready` children with `flow next --for-project <project> --json`. Before provisioning or claiming, apply **Dispatch**’s Dork stop in the queue skill below. Otherwise take the top item to review (no sentinel). Without ready children, advance the umbrella one `stage/*` step. `continue <project>` runs once. `auto <project>` uses `--for-project`.
 
 ## Queue modes
 
 Both follow `${CLAUDE_PLUGIN_ROOT}/skills/flow-drain/SKILL.md`.
 
 - **`continue`**: one tick, no sentinel, then stop.
-- **`auto`**: that skill's **Auto** section: tick after tick in this terminal. No server needed.
+- **`auto`**: repeat ticks here per **Auto**. No server needed.

@@ -15,7 +15,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { StreamRunner } from '../../scripts/cli/host-io.ts';
 import { findConfigRoots } from '../../scripts/config-files.ts';
 import { loadConfig } from '../../scripts/config-load.ts';
-import { liveByAccount, restartRank, type AssignmentInput } from '../../scripts/cli/next.ts';
+import {
+  assignAccounts,
+  noAccountMessage,
+  liveByAccount,
+  restartRank,
+  type AssignmentInput,
+} from '../../scripts/cli/next.ts';
 import { readProjectEligibilityRules } from '../../scripts/fleet/project-eligibility.ts';
 import type { DrainState } from '../../scripts/drain/state.ts';
 import { EXIT } from '../../scripts/errors.ts';
@@ -910,6 +916,25 @@ describe('restartRank (DOR-3263)', () => {
       opts: { warnMarginPct: 5, maxLivePerAccount: 1 },
       ...extra,
     }) as unknown as AssignmentInput;
+
+  it.each(['on', 'off'] as const)(
+    'keeps a Doe run out of vendor rotation with fallback %s',
+    (crossRuntimeFallback) => {
+      const doe = { ...run, runtime: 'doe' };
+      const state = input({ runs: { one: doe }, crossRuntimeFallback });
+      const [held, ordinary] = assignAccounts(
+        [
+          { ...inFlight('X-1'), id: 'one' },
+          { ...inFlight('X-2'), id: 'two' },
+        ],
+        state
+      );
+      expect(held).toMatchObject({ runtime: 'doe', reason: 'none', pick: null, ranked: [] });
+      expect(noAccountMessage(state.repo, held!)).toContain('Dork');
+      expect(ordinary?.pick).toMatchObject({ runtime: 'claude-code' });
+      expect(restartRank(state, doe, null)).toEqual({ pick: null, ranked: [], ineligible: [] });
+    }
+  );
 
   // Purpose: the run's own account comes first again, since its old session
   // no longer holds the slot it was counted in.
