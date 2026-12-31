@@ -72,7 +72,7 @@ import {
   type SessionHandle,
   type SessionState,
 } from '../launchers/types.ts';
-import { launchBudget, type AccountRef } from './account-rank.ts';
+import { DORK_ROTATION_UNAVAILABLE, launchBudget, type AccountRef } from './account-rank.ts';
 import { proofBriefSection } from '../proof-brief.ts';
 import { renderBrief } from './briefs.ts';
 import { ensureCheckpointExcludes, WORKER_BRIEF_PATH } from './checkpoint.ts';
@@ -1083,6 +1083,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     if (!writable(latest)) return 'not restarted: the run is gone';
     // The mover records a limit for the move; a restart leaves none behind.
     const clearLimit = latest.limit === undefined;
+    if (latest.runtime === 'doe') return parkNow(latest, DORK_ROTATION_UNAVAILABLE, clearLimit);
     const account = deps.restartAccount ? await deps.restartAccount(latest) : null;
     if (account !== null) considered.add(`${account.runtime}:${account.id}`);
     if (account === null || execDeps === null) {

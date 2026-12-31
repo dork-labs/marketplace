@@ -57,6 +57,7 @@ import {
 } from '../dispatch-policy.ts';
 import {
   chooseAccount,
+  DORK_ROTATION_UNAVAILABLE,
   itemRuntime,
   rankAccounts,
   type AccountRef,
@@ -164,7 +165,7 @@ export type AccountReason = 'ranked' | 'ambient' | 'cross-runtime' | 'none';
 /** The account a pick's session should bill (§3.5), as `flow next --json` shows it. */
 export interface ItemAccount {
   /** The item's runtime: its run's, else the first of `fleet.runtimes`, else `claude-code`. */
-  runtime: RuntimeSlug;
+  runtime: ReturnType<typeof itemRuntime>;
   /** The (runtime, account) pair, or `null` when no account may take it. */
   pick: AccountRef | null;
   /** Eligible accounts, best first. */
@@ -342,6 +343,7 @@ export function accountSuffix(account: ItemAccount): string {
  * @returns The message.
  */
 export function noAccountMessage(repo: string | null, account: ItemAccount): string {
+  if (account.runtime === 'doe') return DORK_ROTATION_UNAVAILABLE;
   const reasons = account.ineligible
     .map((entry) => `${accountKey(entry.runtime, entry.id)}: ${entry.reasons.join(', ')}`)
     .join('; ');
