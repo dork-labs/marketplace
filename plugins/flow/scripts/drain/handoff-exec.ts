@@ -35,10 +35,13 @@
 
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import type { FlowRun } from '../flow-run.ts';
-import type { FlowStateFile } from '../flow-state-file.ts';
+import { sameExceptStamp, type FlowStateFile } from '../flow-state-file.ts';
+import { pendingConfirmation, preparedLaunch } from './prepared-launch.ts';
 import {
+  LaunchError,
   handleRuntime,
   type HostName,
   type LaunchAccount,
@@ -73,6 +76,8 @@ export interface HandoffAccount {
 
 /** Everything a handoff touches. The runner and the verb wire the real ones. */
 export interface HandoffExecDeps {
+  /** Stop before releasing a managed replacement. */
+  signal?: AbortSignal;
   /** The run store. */
   store: FlowStateFile;
   /** The launcher for a host. */
@@ -250,6 +255,28 @@ export async function executeHandoff(
   if (target === null) {
     return { status: 'failed', line: `${to.runtime}:${to.id} is not a registered account` };
   }
+  const source = read.drain?.worker;
+  const managed =
+    (read.host === 'dorkos' || source?.host === 'dorkos') &&
+    [target.runtime, read.runtime, source?.runtime].some(
+      (runtime) => runtime === 'codex' || runtime === 'opencode'
+    );
+  if (
+    managed &&
+    ((read.host !== undefined && read.host !== 'dorkos') ||
+      (source && source.host !== 'dorkos') ||
+      (read.runtime !== undefined && read.runtime !== target.runtime) ||
+      (read.account != null && read.account !== 'default') ||
+      (source?.account != null && source.account !== 'default') ||
+      !target.implicit ||
+      target.id !== 'default' ||
+      target.runtime !== (read.drain?.worker?.runtime ?? read.runtime) ||
+      !(read.drain?.worker?.model ?? deps.workerModel))
+  )
+    return {
+      status: 'failed',
+      line: 'not moved: a managed restart needs the original runtime, a fixed model and the default account',
+    };
   const now = deps.now();
   const nowIso = now.toISOString();
   const token = deps.mintToken();
@@ -258,7 +285,7 @@ export async function executeHandoff(
   // 0. The compare-and-set.
   let before: DrainRun | undefined;
   let why = 'the run is gone';
-  await deps.store.updateRun(read.issueId, (run) => {
+  const marked = await deps.store.updateRun(read.issueId, (run) => {
     before = undefined;
     if (!writable(run)) {
       why = 'the run has no drain state flow can write';
@@ -268,12 +295,25 @@ export async function executeHandoff(
       why = 'another session took the run over since it was read';
       return run;
     }
+    if (
+      pendingConfirmation(run) ||
+      run.host !== read.host ||
+      run.drain.worker?.host !== read.drain?.worker?.host ||
+      (managed && !sameExceptStamp(run, read))
+    ) {
+      why = pendingConfirmation(run) ?? 'the run changed before handoff';
+      return run;
+    }
     if (run.limit?.state === 'handing-off') {
       why = 'another handoff of this run is in progress';
       return run;
     }
     if (run.limit?.heldBy === 'person' && reason !== 'manual') {
       why = 'a person is holding it on its own account (flow handoff --wait)';
+      return run;
+    }
+    if (run.drain.worker?.pending || run.drain.reviewer?.pending) {
+      why = 'wait for the pending launch before handoff';
       return run;
     }
     before = run;
@@ -289,7 +329,8 @@ export async function executeHandoff(
     return { ...run, limit, drain: { ...run.drain, rev: run.drain.rev + 1 } };
   });
   const run = before as DrainRun | undefined;
-  if (run === undefined) return { status: 'lost', line: `not moved: ${why}` };
+  if (run === undefined || marked.status !== 'written')
+    return { status: 'lost', line: `not moved: ${why}` };
   const ours = (r: FlowRun): r is DrainRun => writable(r) && r.limit?.handoffToken === token;
   const revert = async (): Promise<void> => {
     await deps.store.updateRun(run.issueId, (r) =>
@@ -316,6 +357,30 @@ export async function executeHandoff(
       line: `not moved: the checkpoint failed (${(error as Error).message})`,
     };
   }
+
+  // A checkpoint or review can advance the revision while the mover waits.
+  // They cannot change the worker we stop, its permission, or the claim we resume.
+  const stillOurs = (r: FlowRun | undefined): r is DrainRun =>
+    !!r &&
+    ours(r) &&
+    r.limit?.state === 'handing-off' &&
+    r.limit.handoffSessionId === minted &&
+    r.limit.handoffTo === `${to.runtime}:${to.id}` &&
+    r.identifier === run.identifier &&
+    r.startedAt === run.startedAt &&
+    r.attemptCount === run.attemptCount &&
+    r.status === run.status &&
+    r.sessionId === run.sessionId &&
+    r.worktreePath === run.worktreePath &&
+    r.branch === run.branch &&
+    r.account === run.account &&
+    r.runtime === run.runtime &&
+    r.host === run.host &&
+    !r.drain.reviewer?.pending &&
+    !r.drain.worker?.pending &&
+    isDeepStrictEqual(r.drain.worker, run.drain.worker);
+  if (managed && !stillOurs(deps.store.read()[run.issueId]))
+    return { status: 'lost', line: 'not moved: the worker changed before the stop' };
 
   // 2. One writer per worktree: the old session must be stopped, and seen to
   // be, before anything starts. cli and cmux stop it (exited); DorkOS leaves it
@@ -396,15 +461,42 @@ export async function executeHandoff(
   const model = sameRuntime ? (old?.model ?? deps.workerModel ?? undefined) : undefined;
   // Re-stamp the mark right before the start, so the stale check (twice the
   // start timeout) never takes this live mover for a dead one.
-  let stamped = false;
-  await deps.store.updateRun(run.issueId, (r) => {
-    stamped = false;
-    if (!ours(r) || !r.limit) return r;
-    stamped = true;
-    return { ...r, limit: { ...r.limit, handingOffAt: deps.now().toISOString() } };
+  let stamped: DrainRun | undefined;
+  const stamp = await deps.store.updateRun(run.issueId, (r) => {
+    stamped = undefined;
+    if (
+      !ours(r) ||
+      !r.limit ||
+      (managed && !stillOurs(r)) ||
+      pendingConfirmation(r) ||
+      r.sessionId !== run.sessionId ||
+      r.worktreePath !== run.worktreePath ||
+      r.branch !== run.branch ||
+      r.account !== run.account ||
+      r.runtime !== run.runtime ||
+      r.host !== run.host
+    )
+      return r;
+    stamped = { ...r, limit: { ...r.limit, handingOffAt: deps.now().toISOString() } };
+    return stamped;
   });
-  if (!stamped) {
+  if (!stamped || stamp.status === 'dropped') {
     return { status: 'lost', line: 'not moved: the run changed hands before the start' };
+  }
+  const preparation = managed
+    ? preparedLaunch(deps.store, stamped, 'worker', {
+        host,
+        runtime: target.runtime,
+        sessionId: minted,
+        cwd: run.worktreePath,
+        account: null,
+        pending: true,
+        pendingSince: deps.now().toISOString(),
+      })
+    : undefined;
+  if (managed && !preparation) {
+    await revert();
+    return { status: 'failed', line: 'not moved: could not prepare a managed worker' };
   }
   let handle: SessionHandle;
   try {
@@ -412,7 +504,8 @@ export async function executeHandoff(
       role: 'worker',
       runtime: target.runtime,
       identifier: run.identifier,
-      account: launchAccount(target),
+      account: managed ? null : launchAccount(target),
+      ...(preparation ? { onPrepared: preparation.onPrepared, signal: deps.signal } : {}),
       cwd: run.worktreePath,
       promptFile: file,
       sessionId: minted,
@@ -420,7 +513,32 @@ export async function executeHandoff(
       permissionMode: lowerMode(old?.permissionMode, deps.permissionMode),
       title: `${run.identifier} worker`,
     });
+    preparation?.check(handle);
   } catch (error) {
+    if (
+      (error instanceof LaunchError && error.code === 'uncertain') ||
+      (preparation && !(error instanceof LaunchError))
+    )
+      return { status: 'lost', line: 'worker launch uncertain; kept the pending chat' };
+    if (preparation) {
+      const beforeLaunch = stamped;
+      // Only a definite refusal permits restoring the exact pre-launch worker.
+      const expected = preparation.expected();
+      let restored = false;
+      const rollback = await deps.store.updateRun(run.issueId, (current) => {
+        restored = false;
+        if (!ours(current) || !sameExceptStamp(current, expected)) return current;
+        restored = true;
+        return {
+          ...beforeLaunch,
+          limit: reverted(beforeLaunch.limit!),
+          drain: { ...beforeLaunch.drain, rev: current.drain.rev + 1 },
+        };
+      });
+      return restored && rollback.status === 'written'
+        ? { status: 'failed', line: 'not moved: DorkOS did not start the replacement' }
+        : { status: 'lost', line: 'not moved: check the pending chat before retrying' };
+    }
     // Any failure to start (a LaunchError, or the host throwing) leaves the
     // run where it was, waiting to be handed off again.
     await revert();
@@ -433,13 +551,18 @@ export async function executeHandoff(
   // 5. The run now lives on the new account.
   let written = false;
   const limit = run.limit;
-  await deps.store.updateRun(run.issueId, (r) => {
+  const finished = await deps.store.updateRun(run.issueId, (r) => {
     written = false;
-    if (!ours(r)) return r;
+    if (!ours(r) || (preparation && !preparation.matches(r))) return r;
     written = true;
-    return finishMove(r, handle, target, reason, nowIso);
+    return finishMove(r, handle, target, reason, nowIso, run.account);
   });
-  if (!written) {
+  if (!written || finished.status !== 'written') {
+    if (preparation)
+      return {
+        status: 'lost',
+        line: 'worker launch uncertain; check the original chat before retrying',
+      };
     if (deps.store.read()[run.issueId]?.sessionId === handle.sessionId) {
       // A pass adopted this very session (the mark looked stale): it is the
       // run's worker now, so it keeps running; the move just is not ours.
@@ -471,7 +594,8 @@ function finishMove(
   handle: SessionHandle,
   target: HandoffAccount,
   reason: HandoffReason,
-  nowIso: string
+  nowIso: string,
+  previousAccount: string | undefined = r.account
 ): DrainRun {
   const next: DrainRun = {
     ...r,
@@ -487,7 +611,7 @@ function finishMove(
       handoffs: [
         ...r.drain.handoffs,
         {
-          from: r.account ?? null,
+          from: previousAccount ?? null,
           to: target.implicit ? null : target.id,
           at: nowIso,
           reason,
@@ -515,13 +639,18 @@ function finishMove(
 export async function adoptOrRevertHandoff(deps: HandoffExecDeps, read: FlowRun): Promise<string> {
   const limit = read.limit;
   if (!writable(read) || limit?.state !== 'handing-off') return 'nothing to resolve';
+  const pending = pendingConfirmation(read);
+  if (pending) return pending;
   const token = limit.handoffToken;
   const to = parseRef(limit.handoffTo ?? null);
   const target = to === null ? null : await deps.resolveAccount(to);
   const host = (read.host ?? read.drain.worker?.host ?? 'cli') as HostName;
   const nowIso = deps.now().toISOString();
   const same = (r: FlowRun): r is DrainRun =>
-    writable(r) && r.limit?.state === 'handing-off' && r.limit.handoffToken === token;
+    writable(r) &&
+    sameExceptStamp(r, read) &&
+    r.limit?.state === 'handing-off' &&
+    r.limit.handoffToken === token;
 
   if (limit.handoffSessionId !== null && to !== null && target !== null) {
     const found = await deps.findSession({

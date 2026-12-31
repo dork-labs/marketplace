@@ -75,7 +75,7 @@ import {
   resolveDorkHome,
 } from '../fleet/accounts.ts';
 import { isRuntimeSlug } from '../fleet/usage-ledger.ts';
-import { openFlowStateFile, resolveMainCheckout } from '../flow-state-file.ts';
+import { openFlowStateFile, resolveMainCheckout, sameExceptStamp } from '../flow-state-file.ts';
 import { forgeTargetFor } from '../forge/types.ts';
 import { dorkosBaseUrl } from '../launchers/dorkos.ts';
 import { classifyOwnership } from '../identity.ts';
@@ -542,7 +542,9 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
     if (done) await retireChecker(ctx, store, mainCheckout, issueId);
   };
 
+  const controller = new AbortController();
   const deps: PassDeps = {
+    signal: controller.signal,
     store,
     mainCheckout,
     dorkHome,
@@ -787,8 +789,16 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
       claimedThisPass = true;
       return record;
     },
-    async release(identifier) {
-      await releaseItem(ctx, setup, { identifier, to: 'ready' });
+    async release(identifier, expected) {
+      // Keep a failed launch from releasing the next claim across the tracker round trip.
+      const locked = await store.withClaimLock(async () => {
+        const current = store.read()[expected.issueId];
+        if (!current || !sameExceptStamp(current, expected))
+          throw new PreconditionError('The claim changed before release.');
+        await releaseItem(ctx, setup, { identifier, to: 'ready' });
+      });
+      if (!locked.held)
+        throw new PreconditionError('The claim is busy. Check it before releasing.');
     },
     park: parker(ctx, setup, config),
     findSession: options.findSession ?? sessionFinder(ctx, dorkHome),
@@ -824,6 +834,7 @@ export async function drain(ctx: VerbContext, options: DrainOptions = {}): Promi
   let interrupted = false;
   const onSigint = () => {
     interrupted = true;
+    controller.abort();
   };
   if (!tick) process.once('SIGINT', onSigint);
   const events: PassEvent[] = [];

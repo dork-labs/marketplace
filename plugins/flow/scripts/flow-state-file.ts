@@ -109,7 +109,7 @@ export interface FlowStateFile {
 }
 
 /** Whether two runs differ in nothing but `updatedAt`. */
-function sameExceptStamp(a: FlowRun, b: FlowRun): boolean {
+export function sameExceptStamp(a: FlowRun, b: FlowRun): boolean {
   const { updatedAt: _a, ...left } = a;
   const { updatedAt: _b, ...right } = b;
   return isDeepStrictEqual(left, right);
@@ -125,7 +125,15 @@ export function holdsPendingLaunch(
   expected: FlowRun,
   role: 'worker' | 'reviewer'
 ): boolean {
-  const current = store.read()[expected.issueId];
+  return matchesPendingLaunch(store.read()[expected.issueId], expected, role);
+}
+
+/** The same predicate for the current row already read inside the store lock. */
+export function matchesPendingLaunch(
+  current: FlowRun | undefined,
+  expected: FlowRun,
+  role: 'worker' | 'reviewer'
+): boolean {
   return (
     expected.drain?.[role]?.pending === true &&
     current !== undefined &&

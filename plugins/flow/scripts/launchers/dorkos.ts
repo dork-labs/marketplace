@@ -60,6 +60,7 @@ import {
   validateLaunchRequest,
   validateMessageFile,
 } from './common.ts';
+import { preparedStart, uncertain } from './prepared-start.ts';
 import { requireSupported, supportFor } from './support.ts';
 import {
   DEFAULT_ACCOUNT_ID,
@@ -130,8 +131,23 @@ export function realDorkosLauncherDeps(): DorkosLauncherDeps {
   };
 }
 
+/** Agent identity belongs only to the exact local HTTP listener that minted it. */
+function turnOrigin(env: DorkosLauncherDeps['env']): string | undefined {
+  try {
+    const raw = env.DORKOS_API_URL?.trim().replace(/\/$/, '');
+    if (!raw) return;
+    const url = new URL(raw);
+    assertLoopback(raw);
+    const port = env.DORKOS_PORT?.trim();
+    if (url.origin === raw && url.protocol === 'http:' && url.port && (!port || url.port === port))
+      return raw;
+  } catch {
+    // A malformed origin grants nothing.
+  }
+}
+
 /**
- * DorkOS's base URL: `DORKOS_URL`, else `http://localhost:<DORKOS_PORT or 4242>` (DorkOS binds `localhost`, which is `::1` on many machines, so `127.0.0.1` would miss it).
+ * DorkOS's base URL: `DORKOS_URL`, else the matching turn server, else `http://localhost:<DORKOS_PORT or 4242>` (DorkOS binds `localhost`, which is `::1` on many machines, so `127.0.0.1` would miss it).
  *
  * @param env - The supervisor's environment.
  * @returns The base URL, without a trailing slash.
@@ -139,6 +155,8 @@ export function realDorkosLauncherDeps(): DorkosLauncherDeps {
 export function dorkosBaseUrl(env: Readonly<Record<string, string | undefined>>): string {
   const explicit = env.DORKOS_URL?.trim();
   if (explicit) return explicit.replace(/\/+$/, '');
+  const turn = turnOrigin(env);
+  if (turn) return turn;
   const port = env.DORKOS_PORT?.trim() || '4242';
   return `http://localhost:${port}`;
 }
@@ -296,8 +314,8 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
    * with no explicit token gets none: the start skips MCP and takes the route.
    * An explicit `DORKOS_MCP_TOKEN` is the person's own choice and may go anywhere.
    */
-  function readToken(): string | null {
-    const fromEnv = deps.env.DORKOS_MCP_TOKEN?.trim();
+  function readToken(kind: 'mcp' | 'api' = 'mcp'): string | null {
+    const fromEnv = (kind === 'api' ? deps.env.DORKOS_API_KEY : deps.env.DORKOS_MCP_TOKEN)?.trim();
     if (fromEnv) return fromEnv;
     try {
       assertLoopback(base);
@@ -306,7 +324,10 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
     }
     const dorkHome = resolveDorkHome({ ...deps.env }, deps.osHome);
     try {
-      const fromFile = readFileSync(path.join(dorkHome, MCP_TOKEN_FILE), 'utf8').trim();
+      const fromFile = readFileSync(
+        path.join(dorkHome, kind === 'api' ? 'api-key' : MCP_TOKEN_FILE),
+        'utf8'
+      ).trim();
       return fromFile === '' ? null : fromFile;
     } catch {
       return null;
@@ -339,7 +360,8 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
         // Every credential stays at the configured server, including lookups.
         redirect: 'manual',
         headers: {
-          ...(deps.env.DORKOS_AGENT_TOKEN?.trim()
+          ...(deps.env.DORKOS_AGENT_TOKEN?.trim() &&
+          (!deps.env.DORKOS_API_URL || turnOrigin(deps.env) === base)
             ? { 'x-dorkos-agent': deps.env.DORKOS_AGENT_TOKEN.trim() }
             : {}),
           ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
@@ -357,6 +379,11 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
         'unavailable',
         'DorkOS redirected the request; credentials were not forwarded.'
       );
+    }
+    if (init.headers?.['x-dorkos-agent'] && !response.ok) {
+      // Managed requests must never echo secrets from an error response.
+      await response.body?.cancel().catch(() => undefined);
+      return { status: response.status, body: null, text: '', contentType: '' };
     }
     const text = await response.text().catch(() => '');
     const contentType = response.headers.get('content-type') ?? '';
@@ -451,15 +478,7 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
       return { kind: 'use-route' };
     }
 
-    const args: Record<string, unknown> = {
-      prompt: pointerLine(req.promptFile),
-      cwd: req.cwd,
-      ...(sentAccount(req) === undefined ? {} : { account: sentAccount(req) }),
-      runtime: req.runtime,
-      ...(req.model === undefined ? {} : { model: req.model }),
-      permissionMode: req.permissionMode,
-      seedContext: seedContextLine(req),
-    };
+    const args = startArgs(req);
     const called = await rpc(token, 'tools/call', { name: 'session_start', arguments: args });
     if (called.status < 200 || called.status >= 300) {
       throw new LaunchError(
@@ -495,6 +514,70 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
     return { kind: 'started', sessionId };
   }
 
+  function startArgs(req: LaunchRequest) {
+    return {
+      prompt: pointerLine(req.promptFile),
+      cwd: req.cwd,
+      ...(sentAccount(req) === undefined ? {} : { account: sentAccount(req) }),
+      runtime: req.runtime,
+      ...(req.model === undefined ? {} : { model: req.model }),
+      permissionMode: req.permissionMode,
+      seedContext: seedContextLine(req),
+    };
+  }
+
+  /** Use the CLI's API key convention and this caller's existing agent identity. */
+  function managedHeaders(): Record<string, string> {
+    if (turnOrigin(deps.env) !== base)
+      throw new LaunchError('auth', 'Prepared chats require the original DorkOS server.');
+    const agent = deps.env.DORKOS_AGENT_TOKEN?.trim();
+    const key = readToken('api');
+    if (!agent || !key)
+      throw new LaunchError('auth', 'Prepared chats require agent and API access.');
+    return { authorization: 'Bearer ' + key, 'x-dorkos-agent': agent };
+  }
+
+  function sameManagedChat(h: SessionHandle, session: Record<string, unknown> | null) {
+    return (
+      session?.id === h.sessionId &&
+      session.runtime === h.runtime &&
+      [h.account, session.account, session.accountId].every(
+        (a) => a == null || a === DEFAULT_ACCOUNT_ID
+      )
+    );
+  }
+
+  async function startManaged(req: LaunchRequest): Promise<SessionHandle> {
+    if ((req.runtime !== 'codex' && req.runtime !== 'opencode') || sentAccount(req) !== undefined)
+      throw new LaunchError('unsupported', 'This runtime or account cannot prepare a chat.');
+    if (!req.model?.trim() || (req.runtime === 'opencode' && !/^[^/]+\/.+$/.test(req.model)))
+      throw new LaunchError('unsupported', 'Choose a fixed model before preparing this chat.');
+    const headers = managedHeaders();
+    const handle = await preparedStart(
+      req,
+      base,
+      startArgs(req),
+      (route, body) => request(body === undefined ? 'GET' : 'POST', route, { headers, body }),
+      deps.now
+    );
+    // The host accepted input. A failed lookup must not release the pending claim.
+    try {
+      const deadline = deps.now() + timeoutMs;
+      for (;;) {
+        const session = await getSession(handle.sessionId, headers);
+        if (session) {
+          if (!sameManagedChat(handle, session)) uncertain();
+          return handle;
+        }
+        if (req.signal?.aborted || deps.now() >= deadline) break;
+        await deps.sleep(pollMs);
+      }
+    } catch {
+      // A lookup failure says nothing about the launch itself.
+    }
+    uncertain();
+  }
+
   /** Start through the messages route with the id flow minted. */
   async function startOverRoute(req: LaunchRequest): Promise<string> {
     const reply = await request(
@@ -516,10 +599,17 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
   }
 
   /** `GET /api/sessions/<id>`: the session, or `null` while DorkOS does not know it yet. */
-  async function getSession(sessionId: string): Promise<Record<string, unknown> | null> {
-    const reply = await request('GET', `/api/sessions/${encodeURIComponent(sessionId)}`);
+  async function getSession(
+    sessionId: string,
+    headers?: Record<string, string>
+  ): Promise<Record<string, unknown> | null> {
+    const reply = await request('GET', `/api/sessions/${encodeURIComponent(sessionId)}`, {
+      headers,
+    });
     if (reply.status === 404) return null;
     if (reply.status < 200 || reply.status >= 300) apiFailure(reply, 'the session lookup');
+    if (headers && !isObject(reply.body))
+      throw new LaunchError('refused', 'The host did not identify the managed chat.');
     return isObject(reply.body) ? reply.body : null;
   }
 
@@ -551,6 +641,7 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
         `DorkOS needs a UUID session id, not "${req.sessionId}".`
       );
     }
+    if (req.onPrepared) return startManaged(req);
     const probed = await probe();
     if (!probed.ok) throw new LaunchError('unavailable', probed.reason);
 
@@ -647,6 +738,12 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
     opts: SendOptions = {}
   ): Promise<SendResult> {
     validateMessageFile(messageFile);
+    const headers = h.launchPath === 'prepared' ? managedHeaders() : undefined;
+    if (headers && h.dorkosUrl !== base)
+      throw new LaunchError('refused', 'The chat belongs to a different DorkOS host.');
+    if (opts.signal?.aborted) throw new LaunchError('not-started', 'The message was canceled.');
+    if (headers && !sameManagedChat(h, await getSession(h.sessionId, headers)))
+      throw new LaunchError('refused', 'DorkOS could not confirm the original chat and account.');
     if (h.runtime === 'doe') {
       const session = await getSession(h.sessionId);
       if (
@@ -664,6 +761,7 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
       // The session's model setting, written before the message so the turn
       // runs on it. DorkOS refusing it means this session cannot switch.
       const patched = await request('PATCH', `/api/sessions/${encodeURIComponent(h.sessionId)}`, {
+        headers,
         body: { model: opts.model },
       });
       if (patched.status === 401 || patched.status === 403) apiFailure(patched, 'the model change');
@@ -676,14 +774,25 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
         );
       }
     }
+    if (opts.signal?.aborted) throw new LaunchError('not-started', 'The message was canceled.');
     const reply = await request(
       'POST',
       `/api/sessions/${encodeURIComponent(h.sessionId)}/messages`,
       {
+        headers,
         body: { content: pointerLine(messageFile) },
       }
     );
     if (reply.status < 200 || reply.status >= 300) apiFailure(reply, 'the message');
+    if (
+      headers &&
+      (reply.status !== 202 ||
+        !isObject(reply.body) ||
+        reply.body.sessionId !== h.sessionId ||
+        typeof reply.body.messageId !== 'string' ||
+        !reply.body.messageId.trim())
+    )
+      uncertain();
     return {
       result: 'delivered',
       handle: opts.model === undefined ? h : { ...h, model: opts.model },
@@ -693,10 +802,25 @@ export function createDorkosLauncher(deps: DorkosLauncherDeps): Launcher {
   async function state(h: SessionHandle): Promise<SessionState> {
     let session: Record<string, unknown> | null;
     try {
-      session = await getSession(h.sessionId);
+      if (h.launchPath === 'prepared' && h.dorkosUrl !== base)
+        return { kind: 'unknown', reason: 'The chat belongs to a different DorkOS host.' };
+      session = await getSession(
+        h.sessionId,
+        h.launchPath === 'prepared' ? managedHeaders() : undefined
+      );
     } catch (error) {
-      return { kind: 'unknown', reason: (error as Error).message };
+      return {
+        kind: 'unknown',
+        reason: (error as Error).message,
+        ...(h.launchPath === 'prepared' ? { cannotTell: true } : {}),
+      };
     }
+    if (session !== null && h.launchPath === 'prepared' && !sameManagedChat(h, session))
+      return {
+        kind: 'unknown',
+        reason: 'DorkOS could not confirm the original chat.',
+        cannotTell: true,
+      };
     if (session === null) {
       const reason = 'DorkOS no longer knows this session';
       // Only the DorkOS that started it can say so: another one never knew it.
