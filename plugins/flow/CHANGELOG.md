@@ -4,6 +4,14 @@ Installs of this plugin are pinned to a commit SHA, so a fix here does not reach
 you until you **reinstall it** (Marketplace → flow → reinstall, or re-run your
 `--plugin-dir` checkout's `git pull`). Each entry below says whether that matters.
 
+## 0.111.1
+
+**Reinstall Flow to receive this change.**
+
+- Flow keeps work started with Dork on Dork. If it cannot choose a Dork account, it waits instead of starting the work on another runtime.
+- Flow checks which worker is running before sending a usage warning. A shorter limit can reset without repeating a weekly warning.
+- Flow records new DorkOS chats for managed Codex and OpenCode drain workers and code reviewers before sending its first message. If confirmation is lost, Flow keeps the claim and asks you to check the original chat.
+
 ## 0.111.0
 
 **Reinstall Flow to receive this change.**
