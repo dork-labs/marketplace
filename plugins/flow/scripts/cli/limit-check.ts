@@ -14,6 +14,7 @@ import { isPlainObject } from '../_shared.ts';
 import { readJsonFile, updateJsonFile } from '../atomic-json.ts';
 import { warnMarginPct } from '../config-files.ts';
 import { limitSignal, modelBucketsFor, type LimitSignal } from '../drain/account-rank.ts';
+import type { DrainPhase } from '../drain/state.ts';
 import { windowLabel } from '../drain/handoff.ts';
 import { render } from '../drain/messages.ts';
 import { PreconditionError, UsageError } from '../errors.ts';
@@ -21,6 +22,7 @@ import { loadAccounts, loadFleetPolicy, resolveDorkHome } from '../fleet/account
 import { readLedger, readSpend, readWindow } from '../fleet/usage-ledger.ts';
 import type { FlowRun } from '../flow-run.ts';
 import { shellQuote } from '../launchers/shell-quote.ts';
+import { handleRuntime, HOST_NAMES } from '../launchers/types.ts';
 import { STATE_RELATIVE_PATH } from '../main-checkout.ts';
 import { gitFreeEnv } from '../project-boundary.ts';
 import type { VerbContext, VerbResult } from './context.ts';
@@ -56,10 +58,11 @@ const CONTEXT_KEYS = [
 ];
 
 type SilentResult = Extract<WarningResult, { kind: 'silent' }>;
+type Episode = Pick<LimitSignal, 'window' | 'resetsAt'> & { periodStart?: string };
 type EpisodeWarning = {
   kind: 'warning';
   hookStdout: string;
-  episode: Pick<LimitSignal, 'window' | 'resetsAt'>;
+  episode: Episode;
 };
 
 function silent(reason: SilentReason): SilentResult {
@@ -131,7 +134,7 @@ function signalFor(
   mainCheckout: string,
   run: FlowRun,
   registeredOnly = false
-): { signal: LimitSignal; label: string } | null {
+): { signal: LimitSignal; label: string; periodStart?: string } | null {
   if (!run.account) return null;
   const runtime = run.runtime ?? 'claude-code';
   if (runtime !== 'claude-code' && runtime !== 'codex' && runtime !== 'opencode') return null;
@@ -178,7 +181,11 @@ function signalFor(
       pluginRoot: ctx.flowRoot,
     }),
   });
-  return { signal, label: account.label ?? account.id };
+  return {
+    signal,
+    label: account.label ?? account.id,
+    ...(signal.window === 'spend' && { periodStart: readSpend(ledger.spend)?.periodStart }),
+  };
 }
 
 function warningFor(
@@ -212,8 +219,54 @@ function warningFor(
   return {
     kind: 'warning',
     hookStdout,
-    episode: { window: signal.window, resetsAt: signal.resetsAt },
+    episode: {
+      window: signal.window,
+      resetsAt: signal.resetsAt,
+      ...(found.periodStart && { periodStart: found.periodStart }),
+    },
   };
+}
+
+/**
+ * Keep the latest warning at the top level for older readers. A shorter window
+ * can take precedence and reset while a weekly warning is still in effect.
+ * Retain one current reset per other window, only until that window resets.
+ */
+function nextMarker(seen: unknown, episode: Episode, now: Date) {
+  if (!isPlainObject(seen)) return episode;
+  const previous = Array.isArray(seen.others) ? seen.others : [];
+  const others: Episode[] = [];
+  for (const entry of [seen, ...previous]) {
+    if (!isPlainObject(entry)) continue;
+    const { window, resetsAt } = entry;
+    if (window === episode.window) {
+      // Spending caps have no reset timestamp. A marker without a period
+      // cannot prove the current budget already received its warning.
+      if (
+        resetsAt === episode.resetsAt &&
+        (window !== 'spend' || entry.periodStart === episode.periodStart)
+      )
+        return undefined;
+      continue;
+    }
+    if (window !== null && typeof window !== 'string') continue;
+    if (
+      resetsAt === null ||
+      (typeof resetsAt === 'string' && Date.parse(resetsAt) > now.getTime())
+    ) {
+      others.push({
+        window,
+        resetsAt,
+        ...(window === 'spend' &&
+          typeof entry.periodStart === 'string' && { periodStart: entry.periodStart }),
+      });
+    }
+  }
+  return others.length ? { ...episode, others } : episode;
+}
+
+function markerKey(sessionId: string) {
+  return sessionId.replace(/[^A-Za-z0-9._-]/g, '_');
 }
 
 /** Re-read the bound run and ledger under the episode lock before committing a warning. */
@@ -228,7 +281,7 @@ async function evaluateWarning(
   if (!active(run)) return silent('closed');
   const initial = warningFor(ctx, mainCheckout, run, registeredOnly);
   if (initial.kind === 'silent') return initial;
-  const sessionId = run.sessionId.replace(/[^A-Za-z0-9._-]/g, '_');
+  const sessionId = markerKey(run.sessionId);
   const marker = path.join(
     run.worktreePath,
     '.dork',
@@ -250,15 +303,10 @@ async function evaluateWarning(
         return undefined;
       }
       const { episode, hookStdout } = warning;
-      if (
-        isPlainObject(seen) &&
-        seen.window === episode.window &&
-        seen.resetsAt === episode.resetsAt
-      ) {
-        return undefined;
-      }
+      const next = nextMarker(seen, episode, ctx.now());
+      if (next === undefined) return undefined;
       result = { v: 1, kind: 'warning', hookStdout };
-      return episode;
+      return next;
     },
     { giveUpMs: LOCK_WAIT_MS }
   );
@@ -291,6 +339,45 @@ async function evaluateHook(ctx: VerbContext, value: unknown): Promise<WarningRe
   return evaluateWarning(ctx, main, findRun, false);
 }
 
+// Keep the evaluator free of the state module's schema imports. A phase this
+// version does not recognize must leave the worker's warning untouched.
+const ACTIVE_PHASES = new Set<DrainPhase>([
+  'working',
+  'reviewing',
+  'fixing',
+  'pr-ready',
+  'watching',
+  'fixing-ci',
+]);
+
+/** A drain's model belongs to its confirmed worker. A plain claim has no drain handle. */
+function boundWorker(run: FlowRun, request: BoundContext): boolean {
+  if (
+    run.status !== 'running' ||
+    (run.host !== undefined && !HOST_NAMES.some((host) => host === run.host))
+  )
+    return false;
+  const { drain } = run;
+  if (drain === undefined) return true;
+  if (drain?.v !== 1 || !ACTIVE_PHASES.has(drain.phase)) {
+    return false;
+  }
+  const { worker } = drain;
+  return (
+    worker != null &&
+    (worker.pending === undefined || worker.pending === false) &&
+    (worker.model === undefined ||
+      (typeof worker.model === 'string' && worker.model.trim() !== '')) &&
+    worker.host === (run.host ?? 'cli') &&
+    worker.sessionId === request.expectedSessionId &&
+    handleRuntime(worker) === request.runtime &&
+    worker.account === request.accountId &&
+    typeof worker.cwd === 'string' &&
+    path.isAbsolute(worker.cwd) &&
+    realpathSync(worker.cwd) === request.cwd
+  );
+}
+
 async function evaluateContext(ctx: VerbContext, value: unknown): Promise<WarningResult> {
   const request = parseContext(value);
   if (request === null || realpathSync(request.cwd) !== request.cwd) return silent('unbound');
@@ -299,15 +386,21 @@ async function evaluateContext(ctx: VerbContext, value: unknown): Promise<Warnin
   const findRun = () => {
     const matching = readRuns(main).filter(
       (run) =>
-        run.sessionId === request.expectedSessionId &&
-        run.runtime === request.runtime &&
-        run.account === request.accountId &&
+        typeof run.sessionId === 'string' &&
+        markerKey(run.sessionId) === markerKey(request.expectedSessionId) &&
         sameWorktree(run, request.cwd) &&
         (run.issueId === request.issueId || active(run))
     );
-    return matching.length === 1 && matching[0].issueId === request.issueId
-      ? matching[0]
-      : undefined;
+    if (matching.length !== 1 || matching[0].issueId !== request.issueId) return undefined;
+    const run = matching[0];
+    if (
+      run.sessionId !== request.expectedSessionId ||
+      run.runtime !== request.runtime ||
+      run.account !== request.accountId ||
+      (active(run) && !boundWorker(run, request))
+    )
+      return undefined;
+    return run;
   };
   return evaluateWarning(ctx, main, findRun, true);
 }
