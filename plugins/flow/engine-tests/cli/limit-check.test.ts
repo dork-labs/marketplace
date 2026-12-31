@@ -124,6 +124,16 @@ const contextPayload = (runtime = 'codex', accountId = 'codex-a') => ({
   cwd: project,
 });
 
+/** The confirmed worker behind the Codex context, including its selected model. */
+const codexWorker = () => ({
+  host: 'cli',
+  runtime: 'codex',
+  sessionId: 's-1',
+  account: 'codex-a',
+  cwd: project,
+  model: 'target',
+});
+
 /** Run the hook with a payload; stdout, stderr and the exit code. */
 function hook(payload: unknown, args: string[] = ['limit-check', '--hook'], cwd = project) {
   const result = spawnSync(process.execPath, childArgs(args), {
@@ -344,6 +354,89 @@ describe('canonical warning evaluator', () => {
     expect(JSON.parse(hook(p, CONTEXT_ARGS).stdout)).toMatchObject({ kind: 'warning' });
   });
 
+  it('leaves the warning for the confirmed worker on the matching account and worktree', () => {
+    // A queued launch has an intent, and a parked run can still say running.
+    const worker = codexWorker();
+    const drain = { v: 1, phase: 'working', worker };
+    const check = () => JSON.parse(hook(contextPayload(), CONTEXT_ARGS).stdout);
+    ledger('rejected', 100, soon(2), { runtime: 'codex', accountId: 'codex-a' });
+    for (const overrides of [
+      { status: 'queued' },
+      { host: 'unknown', drain: { ...drain, worker: { ...worker, host: 'unknown' } } },
+      { drain: { ...drain, phase: 'parked' } },
+      { drain: { ...drain, phase: 'closing' } },
+      { drain: { ...drain, phase: 'unknown' } },
+      { drain: { ...drain, worker: null } },
+      ...[
+        { pending: true },
+        { host: 'dorkos' },
+        { sessionId: 'other' },
+        { runtime: 'opencode' },
+        { account: 'other' },
+        { cwd: dir },
+      ].map((change) => ({ drain: { ...drain, worker: { ...worker, ...change } } })),
+    ]) {
+      runs('codex-a', { runtime: 'codex', drain, ...overrides });
+      expect(check(), JSON.stringify(overrides)).toMatchObject({
+        kind: 'silent',
+        reason: 'unbound',
+      });
+      expect(existsSync(marker())).toBe(false);
+    }
+    runs('codex-a', { runtime: 'codex', drain });
+    expect(check()).toMatchObject({ kind: 'warning' });
+  });
+
+  it('keeps a shared marker untouched until a single active run owns it', () => {
+    const file = path.join(project, '.dork', 'flow', 'flow-state.json');
+    runs('codex-a', { runtime: 'codex', sessionId: 's_1' });
+    const one = JSON.parse(readFileSync(file, 'utf8'));
+    ledger('rejected', 100, soon(2), { runtime: 'codex', accountId: 'codex-a' });
+    const check = () =>
+      JSON.parse(hook({ ...contextPayload(), expectedSessionId: 's_1' }, CONTEXT_ARGS).stdout);
+    for (const sessionId of ['s_1', 's/1']) {
+      put(file, {
+        ...one,
+        'i-2': { ...one['i-1'], issueId: 'i-2', runtime: 'opencode', account: 'oc-a', sessionId },
+      });
+      expect(check()).toMatchObject({ kind: 'silent', reason: 'unbound' });
+      expect(existsSync(marker().replace('s-1.json', 's_1.json'))).toBe(false);
+    }
+    put(file, one);
+    expect(check()).toMatchObject({ kind: 'warning' });
+  });
+
+  it('remembers a weekly warning while a shorter window takes precedence', () => {
+    // The original single-window marker must survive the first overlapping warning.
+    runs('codex-a', { runtime: 'codex' });
+    const check = () => JSON.parse(hook(contextPayload(), CONTEXT_ARGS).stdout);
+    const weeklyReset = soon(96);
+    const shortReset = soon(2);
+    const reading = {
+      usedPct: 96,
+      status: 'allowed',
+      observedAt: new Date().toISOString(),
+      source: 'rollout',
+    };
+    const observe = (short: string, weekly: string) =>
+      ledger('allowed', 0, null, {
+        runtime: 'codex',
+        accountId: 'codex-a',
+        windows: {
+          five_hour: { ...reading, resetsAt: short },
+          seven_day: { ...reading, resetsAt: weekly },
+        },
+      });
+    put(marker(), { window: 'seven_day', resetsAt: weeklyReset });
+    observe(shortReset, weeklyReset);
+    expect(check()).toMatchObject({ kind: 'warning' });
+    expect(check()).toMatchObject({ kind: 'silent', reason: 'closed' });
+    observe(soon(-1), weeklyReset);
+    expect(check()).toMatchObject({ kind: 'silent', reason: 'closed' });
+    observe(soon(-1), soon(168));
+    expect(check()).toMatchObject({ kind: 'warning' });
+  });
+
   it('uses the named linked worktree and the main checkout store', () => {
     // Purpose: a managed launcher starts the evaluator at the main checkout,
     // while the context and the marker belong to the run's linked worktree.
@@ -386,7 +479,7 @@ describe('canonical warning evaluator', () => {
   it('re-reads selected model readings and leaves stale, reset and cost-only paths silent', () => {
     // Purpose: only the selected model's attributable current reading may warn.
     const codex = { runtime: 'codex', accountId: 'codex-a' };
-    runs('codex-a', { runtime: 'codex', drain: { worker: { model: 'target' } } });
+    runs('codex-a', { runtime: 'codex', drain: { v: 1, phase: 'working', worker: codexWorker() } });
     const check = (payload: unknown = contextPayload()) =>
       JSON.parse(hook(payload, CONTEXT_ARGS).stdout);
     expect(check()).toMatchObject({ kind: 'silent', reason: 'unknown' });
@@ -408,17 +501,33 @@ describe('canonical warning evaluator', () => {
     expect(check()).toMatchObject({ kind: 'warning' });
 
     runs('oc-a', { runtime: 'opencode' });
-    ledger('allowed', 0, null, {
-      runtime: 'opencode',
-      accountId: 'oc-a',
-      windows: {},
-      spend: { costUsd: 100, limitUsd: null },
-    });
+    const spend = {
+      costUsd: 100,
+      periodStart: soon(-24),
+      observedAt: new Date().toISOString(),
+      source: 'sidecar',
+    };
+    const meter = (limitUsd: number | null) =>
+      ledger('allowed', 0, null, {
+        runtime: 'opencode',
+        accountId: 'oc-a',
+        windows: {},
+        spend: { ...spend, limitUsd },
+      });
     const openCode = contextPayload('opencode', 'oc-a');
+    meter(null);
     expect(check(openCode)).toMatchObject({ kind: 'silent', reason: 'unknown' });
+    meter(105);
+    expect(check(openCode)).toMatchObject({ kind: 'warning' });
     const reset = soon(3);
     ledger('allowed', 95, reset, { runtime: 'opencode', accountId: 'oc-a' });
     expect(check(openCode)).toMatchObject({ kind: 'warning' });
+    meter(105);
+    expect(check(openCode)).toMatchObject({ kind: 'silent', reason: 'closed' });
+    spend.periodStart = soon(-1);
+    meter(105);
+    expect(check(openCode)).toMatchObject({ kind: 'warning' });
+    expect(check(openCode)).toMatchObject({ kind: 'silent', reason: 'closed' });
   });
 
   it('returns a structured context timeout while the Claude hook remains silent', async () => {
