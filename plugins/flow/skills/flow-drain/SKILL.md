@@ -48,12 +48,11 @@ Schedules remain off until approved.
 1. **Identity.** Resolve it once per tick with the adapter's `getCurrentUser`; never
    hand an oracle the literal `"auto"`. Re-read an item's state through the adapter
    before acting on it.
-2. **Recovery.** Read `.dork/flow/flow-state.json`; drop records whose item is closed.
-   For each `agent/claimed`, started, not `agent/needs-input` item, probe its worker and
-   worktree and run `node --experimental-strip-types "<flow-root>/scripts/recovery.ts"`.
-   `resume`: re-attach the worktree at HEAD and resume its `sessionId`. Otherwise act on
-   its `kind` per `--help`. Skip runs with `drain`
-   set: `flow drain` recovers its own.
+2. **Recovery.** Read `.dork/flow/flow-state.json`. Drop closed items. Leave `drain` runs
+   to `flow drain`. Report pending launches. Keep their chats and claims.
+   For started `agent/claimed` items without `agent/needs-input`, probe worker and worktree.
+   Run `node --experimental-strip-types "<flow-root>/scripts/recovery.ts"`.
+   For `resume`, reattach at HEAD and resume `sessionId`. Otherwise follow `kind` per `--help`.
 2a. **Ships waiting on checks.** For each run with `shipWait` set:
    `flow review <id> --approve --by reviewer-agent --json`, never `--wait`. `"verdict":
    "pending"` or exit 4 (forge/tracker down): next tick. Other refusals or

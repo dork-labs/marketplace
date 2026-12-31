@@ -20,6 +20,7 @@ import {
 import type { DrainState, RunLimit } from '../../scripts/drain/state.ts';
 import type { FlowRun } from '../../scripts/flow-run.ts';
 import type { FlowStateFile } from '../../scripts/flow-state-file.ts';
+import { LaunchError } from '../../scripts/launchers/types.ts';
 import type {
   HostName,
   Launcher,
@@ -194,6 +195,120 @@ afterEach(() => {
 });
 
 describe('executeHandoff: one writer per worktree', () => {
+  it.each(['confirmed', 'uncertain', 'refused'])(
+    'prepares a managed restart before sending (%s)',
+    async (outcome) => {
+      const run = limitedRun('dorkos');
+      run.runtime = 'codex';
+      delete run.account;
+      run.drain!.worker = {
+        ...run.drain!.worker!,
+        account: null,
+        runtime: 'codex',
+        model: 'fixture',
+        permissionMode: 'acceptEdits',
+      };
+      runs = { 'i-1': run };
+      const d = deps();
+      const target = { runtime: 'codex' as const, id: 'default' };
+      d.resolveAccount = async () => ({ ...target, implicit: true, label: null, path: null });
+      script.after = 'idle';
+      const host = launcher('dorkos');
+      d.launcher = () => host;
+      d.ensureCheckpoint = async () => {
+        const current = runs['i-1'];
+        runs['i-1'] = {
+          ...current,
+          checkpointSha: 'a'.repeat(40),
+          checkpointAt: new Date(clock).toISOString(),
+          drain: { ...current.drain!, rev: current.drain!.rev + 2, pushedSha: 'b'.repeat(40) },
+        };
+      };
+      let attempts = 0;
+      let pending: FlowRun | undefined;
+      host.start = async (req) => {
+        attempts++;
+        const handle: SessionHandle = {
+          host: 'dorkos',
+          runtime: req.runtime,
+          sessionId: 'actual',
+          account: null,
+          cwd: req.cwd,
+          model: req.model,
+          permissionMode: req.permissionMode,
+          launchPath: 'prepared',
+          dorkosUrl: 'http://localhost:4242',
+        };
+        await req.onPrepared!({ handle, operation: 'start', launchId: req.sessionId });
+        pending = structuredClone(runs['i-1']);
+        if (outcome === 'uncertain') throw new LaunchError('uncertain', 'lost');
+        if (outcome === 'refused') throw new LaunchError('refused', 'stopped');
+        return { ...handle, acceptedMessageId: '01JABCDEFG1234567890ABCDEF' };
+      };
+      const moved = await executeHandoff(d, run, target, 'stalled');
+      expect(pending).toMatchObject({
+        sessionId: 'actual',
+        limit: { handoffSessionId: 'actual' },
+        drain: { worker: { sessionId: 'actual', model: 'fixture', pending: true } },
+      });
+      const result = runs['i-1'];
+      if (outcome === 'uncertain') {
+        expect(result).toEqual(pending);
+        expect(await adoptOrRevertHandoff(d, result)).toContain('pending confirmation');
+        expect((await executeHandoff(d, result, target, 'manual')).status).toBe('lost');
+      } else if (outcome === 'refused') {
+        expect(result).toMatchObject({
+          sessionId: 'old',
+          limit: { state: 'awaiting-handoff' },
+          checkpointSha: 'a'.repeat(40),
+          drain: { worker: { sessionId: 'old' }, pushedSha: 'b'.repeat(40) },
+        });
+      } else {
+        expect(moved.status).toBe('moved');
+        expect(result.drain?.worker?.pending).toBeUndefined();
+        expect(result.sessionId).toBe('actual');
+        expect(result.limit).toBeUndefined();
+      }
+      expect(attempts).toBe(1);
+    }
+  );
+
+  it.each(['runtime', 'account', 'worker'])(
+    'refuses a managed restart after a change of %s',
+    async (change) => {
+      const run = limitedRun('dorkos');
+      run.runtime = 'codex';
+      delete run.account;
+      run.drain!.worker = {
+        ...run.drain!.worker!,
+        runtime: 'codex',
+        model: 'fixture',
+        account: change === 'account' ? 'other' : null,
+      };
+      runs = { 'i-1': run };
+      const d = deps();
+      const target = {
+        runtime: change === 'runtime' ? ('claude-code' as const) : ('codex' as const),
+        id: 'default',
+      };
+      d.resolveAccount = async () => ({ ...target, implicit: true, label: null, path: null });
+      script.after = 'idle';
+      d.ensureCheckpoint = async () => {
+        const live = runs['i-1'];
+        runs['i-1'] = {
+          ...live,
+          drain: {
+            ...live.drain!,
+            worker: { ...live.drain!.worker!, permissionMode: 'bypassPermissions' },
+          },
+        };
+      };
+      const result = await executeHandoff(d, run, target, 'manual');
+      expect(result.status).toBe(change === 'worker' ? 'lost' : 'failed');
+      expect(script.stops).toHaveLength(0);
+      expect(script.starts).toHaveLength(0);
+    }
+  );
   it('moves a stopped session: stops it, sees it exited, starts the new one', async () => {
     // Purpose: the baseline every guard below departs from.
     const out = await executeHandoff(deps(), runs['i-1'], TO, 'rejected');

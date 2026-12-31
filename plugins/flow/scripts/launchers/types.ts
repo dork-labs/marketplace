@@ -81,8 +81,28 @@ export interface LaunchAccount {
   provider?: string;
 }
 
+/** Proof that the runner persisted this role's actual session before any input. */
+export interface PreparationAck {
+  runRev: number;
+  role: 'worker' | 'reviewer';
+  sessionId: string;
+}
+
+/** Private in-process barrier. Never serialized into a prompt or host request. */
+export type OnPrepared = (launch: {
+  handle: SessionHandle;
+  operation: 'start' | 'resume';
+  replaces?: SessionHandle;
+  launchId: string;
+}) => Promise<PreparationAck>;
+
+interface PreparationOptions {
+  onPrepared?: OnPrepared;
+  signal?: AbortSignal;
+}
+
 /** What the runner asks a launcher to start. */
-export interface LaunchRequest {
+export interface LaunchRequest extends PreparationOptions {
   /** Whether the session writes the change or reviews it. */
   role: 'worker' | 'reviewer';
   /** The runtime the session runs on. A host that cannot run it throws `unsupported`. */
@@ -166,7 +186,9 @@ export interface SessionHandle {
    * minted its id (`mcp`, the `session_start` tool) or flow did (`route`, the
    * messages route; DorkOS may still have rebound it).
    */
-  launchPath?: 'mcp' | 'route';
+  launchPath?: 'mcp' | 'route' | 'prepared';
+  /** The original first message confirmed by the managed host. */
+  acceptedMessageId?: string;
   /**
    * dorkos: the DorkOS that started the session (its base URL). Only that
    * DorkOS may say the session is gone; absent on handles written before it
@@ -209,7 +231,7 @@ export interface SendResult {
 }
 
 /** Options for {@link Launcher.send}. */
-export interface SendOptions {
+export interface SendOptions extends PreparationOptions {
   /** Run the session's next turn on this model (a `models.bindings` value). */
   model?: string;
 }
@@ -269,6 +291,7 @@ export type LaunchErrorCode =
   | 'unsupported'
   | 'wrong-account'
   | 'wrong-runtime'
+  | 'uncertain'
   | 'not-started'
   | 'auth'
   | 'refused';

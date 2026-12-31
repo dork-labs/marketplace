@@ -51,9 +51,10 @@ import path from 'node:path';
 
 import type { ProcessRunner } from '../cli/context.ts';
 import type { RuntimeSlug } from '../fleet/usage-ledger.ts';
+import { pendingConfirmation, preparedLaunch } from './prepared-launch.ts';
 import { FlowError } from '../errors.ts';
 import { armRefusalFor, withArmRefusal, type FlowRun, type RunQuestion } from '../flow-run.ts';
-import { holdsPendingLaunch, type FlowStateFile } from '../flow-state-file.ts';
+import { holdsPendingLaunch, sameExceptStamp, type FlowStateFile } from '../flow-state-file.ts';
 import { judgeEjection } from '../forge/ejection.ts';
 import type { Forge, PrStatus } from '../forge/types.ts';
 import type { ArmGuard } from '../cli/context.ts';
@@ -262,6 +263,8 @@ export interface PassSettings {
 
 /** Everything one pass touches. The verb wires the real ones; tests inject fakes. */
 export interface PassDeps {
+  /** Stop outstanding managed launches before they release first input. */
+  signal?: AbortSignal;
   /** The run store. */
   store: FlowStateFile;
   /** The project's main checkout. */
@@ -334,7 +337,7 @@ export interface PassDeps {
   /** Claim an item with `status: "queued"`. Throws a `PreconditionError` when it cannot. */
   claim(input: DrainClaim): Promise<FlowRun>;
   /** Release a claim to ready at its resume stage, deleting the run. */
-  release(identifier: string): Promise<void>;
+  release(identifier: string, expected: FlowRun): Promise<void>;
   /** The tracker half of a park: the needs-input projection and one signed comment. */
   park(identifier: string, reason: string): Promise<void>;
   /** Look for a session a dead pass may have started; its handle when found. */
@@ -625,7 +628,9 @@ export async function findMintedSession(
  * `CLAUDE_CONFIG_DIR`/`CODEX_HOME` (rev 6d). Only a folder-less account
  * (OpenCode's ambient default) is `null`, the ambient environment.
  */
-function launchAccount(account: PlannedAccount): LaunchAccount | null {
+function launchAccount(account: PlannedAccount, managed: boolean): LaunchAccount | null {
+  // A managed host resolves its own default. Never erase a named choice.
+  if (managed) return account.implicit ? null : launchAccountFor(account);
   return account.path === null ? null : launchAccountFor(account);
 }
 
@@ -678,7 +683,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     update: (run: DrainRun) => DrainRun | undefined
   ): Promise<boolean> => {
     let wrote = false;
-    await deps.store.updateRun(issueId, (run) => {
+    const result = await deps.store.updateRun(issueId, (run) => {
       wrote = false;
       if (!writable(run)) return run;
       const next = update(run);
@@ -686,8 +691,11 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       wrote = true;
       return { ...next, drain: { ...next.drain, rev: run.drain.rev + 1 } };
     });
-    return wrote;
+    return wrote && result.status === 'written';
   };
+
+  const unattached = (role: 'worker' | 'reviewer', id: string) =>
+    `Could not attach ${role} session ${id} to this run. Check that session before retrying.`;
 
   /** A session's state, never throwing. */
   const stateOf = async (handle: DrainWorkerHandle | null): Promise<SessionState | null> => {
@@ -702,7 +710,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
   /** Resolve a reviewer intent a dead pass left: adopt its session, or clear the slot. */
   const settleReviewerIntent = async (run: DrainRun): Promise<void> => {
     const intent = run.drain.reviewer;
-    if (intent === null || !intent.pending) return;
+    if (!intent?.pending || pendingConfirmation(run)) return;
     const since = Date.parse(intent.pendingSince ?? '');
     if (Number.isFinite(since) && now.getTime() - since <= deps.settings.startTimeoutMs) return;
     if (deps.dryRun) {
@@ -714,10 +722,9 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       return;
     }
     const found = await deps.findSession(intent);
-    const matches = (r: DrainRun) =>
-      r.drain.reviewer?.sessionId === intent.sessionId && r.drain.reviewer.pending === true;
+    const matches = (r: DrainRun) => sameExceptStamp(r, run);
     if (found !== null) {
-      await supervisorWrite(run.issueId, (r) =>
+      const adopted = await supervisorWrite(run.issueId, (r) =>
         matches(r)
           ? {
               ...r,
@@ -733,6 +740,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
             }
           : undefined
       );
+      if (!adopted) return;
       note(
         run,
         run.identifier,
@@ -740,9 +748,10 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       );
       return;
     }
-    await supervisorWrite(run.issueId, (r) =>
+    const cleared = await supervisorWrite(run.issueId, (r) =>
       matches(r) ? { ...r, drain: { ...r.drain, reviewer: null } } : undefined
     );
+    if (!cleared) return;
     await removeWorktree(deps.runProcess, deps.mainCheckout, intent.worktree);
     note(
       run,
@@ -879,10 +888,13 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       );
       return;
     }
+    // A queued legacy claim can have no worker slot. In both cases a lookup
+    // belongs only to this run, even if a later claim keeps the same chat id.
+    const matches = (r: FlowRun | undefined) => r !== undefined && sameExceptStamp(r, run);
     const found = await deps.findSession(probe);
     if (found !== null) {
-      await supervisorWrite(run.issueId, (r) =>
-        r.sessionId === run.sessionId
+      const adopted = await supervisorWrite(run.issueId, (r) =>
+        matches(r)
           ? {
               ...r,
               status: 'running',
@@ -892,6 +904,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
             }
           : undefined
       );
+      if (!adopted) return;
       note(
         current(run.issueId),
         run.identifier,
@@ -901,22 +914,29 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     }
     if (probe.host === 'dorkos') {
       const reason = `the supervisor stopped while starting a DorkOS session; check DorkOS for a session in ${run.worktreePath} whose context names flow id ${probe.sessionId}, then flow release or re-run`;
-      await supervisorWrite(run.issueId, (r) => ({
-        ...r,
-        drain: {
-          ...r.drain,
-          phase: 'parked',
-          parkedReason: reason,
-          parkedFrom: r.drain.phase === 'parked' ? (r.drain.parkedFrom ?? null) : r.drain.phase,
-          parkedAt: now.toISOString(),
-          parkedFor: 'other',
-        },
-      }));
+      const parked = await supervisorWrite(run.issueId, (r) =>
+        !matches(r)
+          ? undefined
+          : {
+              ...r,
+              drain: {
+                ...r.drain,
+                phase: 'parked',
+                parkedReason: reason,
+                parkedFrom:
+                  r.drain.phase === 'parked' ? (r.drain.parkedFrom ?? null) : r.drain.phase,
+                parkedAt: now.toISOString(),
+                parkedFor: 'other',
+              },
+            }
+      );
+      if (!parked) return;
       await deps.park(run.identifier, reason);
       note(current(run.issueId), run.identifier, `parked: ${reason}`);
       return;
     }
-    await deps.release(run.identifier);
+    if (!matches(current(run.issueId))) return;
+    await deps.release(run.identifier, run);
     note(undefined, run.identifier, 'released to ready: its worker never started');
   };
 
@@ -957,8 +977,11 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     deltaFrom: string | null
   ): Promise<string> => {
     const { handle, token, account } = intent;
+    const preparation = preparedLaunch(deps.store, run, 'reviewer');
     const matches = (r: DrainRun) =>
-      r.drain.reviewer?.sessionId === handle.sessionId && r.drain.reviewer.pending === true;
+      preparation
+        ? preparation.matches(r)
+        : r.drain.reviewer?.sessionId === handle.sessionId && r.drain.reviewer.pending === true;
     const changed = 'reviewer claim changed; skipped launch';
     if (!holdsPendingLaunch(deps.store, run, 'reviewer')) return changed;
     try {
@@ -990,7 +1013,8 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         role: 'reviewer',
         runtime: account.runtime,
         identifier: run.identifier,
-        account: launchAccount(account),
+        account: launchAccount(account, !!preparation),
+        ...(preparation ? { onPrepared: preparation.onPrepared, signal: deps.signal } : {}),
         cwd: handle.worktree,
         promptFile,
         sessionId: handle.sessionId,
@@ -998,8 +1022,9 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         permissionMode: deps.settings.permissionMode,
         title: `${run.identifier} reviewer`,
       });
-      // The second write: no unchanged rev needed; the intent holds the slot.
-      await supervisorWrite(run.issueId, (r) =>
+      preparation?.check(started);
+      // The final write preserves reports received while the host answered.
+      const attached = await supervisorWrite(run.issueId, (r) =>
         matches(r)
           ? {
               ...r,
@@ -1015,15 +1040,19 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
             }
           : undefined
       );
+      if (!attached) return unattached('reviewer', started.sessionId);
       return `reviewer started at ${short(handle.sha)} on ${account.label ?? account.id} (${handle.host})`;
     } catch (error) {
       if (!(error instanceof LaunchError) && !(error instanceof FlowError)) {
         throw error;
       }
-      if (!holdsPendingLaunch(deps.store, run, 'reviewer')) return changed;
-      await supervisorWrite(run.issueId, (r) =>
+      if (error instanceof LaunchError && error.code === 'uncertain')
+        return 'reviewer launch uncertain; kept the pending chat';
+      if (!(preparation?.owns() ?? holdsPendingLaunch(deps.store, run, 'reviewer'))) return changed;
+      const cleared = await supervisorWrite(run.issueId, (r) =>
         matches(r) ? { ...r, drain: { ...r.drain, reviewer: null } } : undefined
       );
+      if (!cleared) return changed;
       await removeWorktree(deps.runProcess, deps.mainCheckout, handle.worktree);
       return `the reviewer did not start (${(error as Error).message}); the next pass tries again`;
     }
@@ -1035,6 +1064,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       ? null
       : {
           store: deps.store,
+          signal: deps.signal,
           launcher: deps.launcher,
           now: deps.now,
           flow: deps.flow,
@@ -1174,7 +1204,10 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     try {
       sent = await deps
         .launcher(worker.host)
-        .send(cappedHandle(worker, deps.settings.permissionMode), file, { model });
+        .send(cappedHandle(worker, deps.settings.permissionMode), file, {
+          model,
+          signal: deps.signal,
+        });
     } catch (error) {
       if (!(error instanceof LaunchError) || error.code !== 'unsupported') throw error;
       await supervisorWrite(run.issueId, (r) =>
@@ -1247,7 +1280,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         if (model !== undefined) return switchModel(run, worker, file, model);
         const sent = await deps
           .launcher(worker.host)
-          .send(cappedHandle(worker, deps.settings.permissionMode), file);
+          .send(cappedHandle(worker, deps.settings.permissionMode), file, { signal: deps.signal });
         if (!same(sent.handle, launchHandle(worker))) {
           await supervisorWrite(run.issueId, (r) =>
             r.drain.worker?.sessionId === worker.sessionId
@@ -1500,6 +1533,8 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     const run = fresh;
     considered.add(`${run.runtime ?? 'claude-code'}:${run.account ?? 'default'}`);
 
+    const waiting = pendingConfirmation(run);
+    if (waiting) return note(run, run.identifier, waiting);
     const { facts, offsets } = await gather(run);
     const handed = await handoffStep(run, facts, now);
     // A pass that clears a limit leaves the worker to the handoff's own message
@@ -1562,12 +1597,24 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
     // The compare-and-set: the decision stands only if no report landed since the gather.
     let committed = run;
     let outcome = 'gone' as 'written' | 'dropped' | 'gone';
+    // Gathering a verified answer clears this park's question under the lock.
+    // Permit exactly that removal. A new question or any other change still
+    // invalidates the decision, even when the drain revision did not move.
+    const expected = { ...run };
+    if (
+      run.drain.phase === 'parked' &&
+      facts.item.answer &&
+      facts.item.claimed &&
+      !facts.item.needsInput
+    ) {
+      delete expected.question;
+    }
     const result = await deps.store.updateRun(run.issueId, (latest) => {
       if (!writable(latest)) {
         outcome = 'gone';
         return latest;
       }
-      if (latest.drain.rev !== run.drain.rev) {
+      if (!sameExceptStamp(latest, expected)) {
         outcome = 'dropped';
         return latest;
       }
@@ -1601,7 +1648,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
       else committed.limit = step.run.limit;
       return committed;
     });
-    if (result.status === 'dropped') outcome = 'dropped';
+    if (result.status !== 'written' && outcome === 'written') outcome = 'dropped';
     if (outcome !== 'written') {
       if (outcome === 'dropped') {
         note(run, run.identifier, 'a report landed during the pass; deciding again next pass');
@@ -1780,7 +1827,9 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         parkedFor: null,
       },
     });
-    const ownsClaim = () => holdsPendingLaunch(deps.store, claimed, 'worker');
+    const preparation = preparedLaunch(deps.store, claimed, 'worker');
+    const ownsClaim = () =>
+      preparation?.owns() ?? holdsPendingLaunch(deps.store, claimed, 'worker');
     if (!ownsClaim())
       return note(undefined, pick.identifier, 'worker claim changed; skipped launch');
     let handle: SessionHandle;
@@ -1789,7 +1838,8 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         role: 'worker',
         runtime: account.runtime,
         identifier: pick.identifier,
-        account: launchAccount(account),
+        account: launchAccount(account, !!preparation),
+        ...(preparation ? { onPrepared: preparation.onPrepared, signal: deps.signal } : {}),
         cwd: worktree,
         promptFile,
         sessionId,
@@ -1797,20 +1847,27 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
         permissionMode: deps.settings.permissionMode,
         title: `${pick.identifier} worker`,
       });
+      preparation?.check(handle);
     } catch (error) {
       if (!(error instanceof LaunchError)) throw error;
+      if (error.code === 'uncertain')
+        return note(
+          current(claimed.issueId),
+          pick.identifier,
+          'worker launch uncertain; kept the pending chat'
+        );
       if (!ownsClaim())
         return note(undefined, pick.identifier, 'worker claim changed; skipped release');
-      await deps.release(pick.identifier);
+      await deps.release(pick.identifier, preparation?.expected() ?? claimed);
       const reason = `${error.code}: ${error.message}`;
       note(undefined, pick.identifier, `did not start (${reason}); released to ready`);
       return;
     }
-    await supervisorWrite(claimed.issueId, (r) =>
-      r.drain.worker?.sessionId === sessionId
+    const attached = await supervisorWrite(claimed.issueId, (r) =>
+      (preparation ? preparation.matches(r) : r.drain.worker?.sessionId === sessionId)
         ? {
             ...r,
-            status: 'running',
+            status: preparation && r.status !== 'queued' ? r.status : 'running',
             sessionId: handle.sessionId,
             workerPid: handle.pid ?? -1,
             host,
@@ -1820,6 +1877,7 @@ export async function runPass(deps: PassDeps): Promise<PassReport> {
           }
         : undefined
     );
+    if (!attached) return note(undefined, pick.identifier, unattached('worker', handle.sessionId));
     const label = account.label ?? account.id;
     note(current(claimed.issueId), pick.identifier, `claimed on ${label} (${host})`);
   }

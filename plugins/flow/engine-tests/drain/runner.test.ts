@@ -10,7 +10,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -30,7 +30,7 @@ import { realProcessRunner, type ProcessRunner } from '../../scripts/cli/context
 import { drain, type DrainOptions } from '../../scripts/cli/drain.ts';
 import { grantFile, makeGrant } from '../../scripts/drain-bypass.ts';
 import { BRIEF_VARS, renderBrief, renderTemplate } from '../../scripts/drain/briefs.ts';
-import { cappedHandle, prStatusFact } from '../../scripts/drain/runner.ts';
+import { cappedHandle, prStatusFact, REVIEWER_BRIEF_PATH } from '../../scripts/drain/runner.ts';
 import type { DrainState } from '../../scripts/drain/state.ts';
 import { dueForSnapshot } from '../../scripts/drain/usage-sample.ts';
 import { EXIT } from '../../scripts/errors.ts';
@@ -39,6 +39,7 @@ import { openFlowStateFile } from '../../scripts/flow-state-file.ts';
 import { main, VERBS } from '../../scripts/flow.ts';
 import type { CreatePrInput, Forge, PrStatus } from '../../scripts/forge/types.ts';
 import { LaunchError, type SessionState } from '../../scripts/launchers/types.ts';
+import { createDorkosLauncher } from '../../scripts/launchers/dorkos.ts';
 import * as claim from '../../scripts/cli/claim.ts';
 import { fakeLaunchers, type LauncherLog, type LauncherScript } from './recording-launchers.ts';
 import { FakeTracker } from '../../scripts/tracker/fake.ts';
@@ -202,6 +203,7 @@ const runner: ProcessRunner = async (cmd, args, opts) => {
 
 /** The world one test drives. */
 interface World {
+  managed?: ReturnType<typeof createDorkosLauncher>;
   tracker: FakeTracker;
   log: LauncherLog;
   script: LauncherScript;
@@ -243,7 +245,7 @@ async function flow(argv: string[], cwd = project.dir, env?: Record<string, stri
     runProcess: runner,
     createForge: () => world.forge.forge,
     armGuard: armGuard.guard,
-    createLauncher: fakeLaunchers(world.log, world.script),
+    createLauncher: world.managed ? () => world.managed! : fakeLaunchers(world.log, world.script),
     // A private OS home, so `default` (machine-wide, rev 6d) never reads the real ~/.claude.
     io: {
       load: () => load,
@@ -339,20 +341,24 @@ function lastReviewer() {
 }
 
 /** The reviewer records its verdict with the token from its own brief. */
-async function reviewerSays(identifier: string, sha: string, verdict: 'clean' | 'changes') {
-  const start = lastReviewer();
-  const brief = readFileSync(start.req.promptFile, 'utf8');
+async function reviewerSays(
+  identifier: string,
+  sha: string,
+  verdict: 'clean' | 'changes',
+  request: { cwd: string; promptFile: string } = lastReviewer().req
+) {
+  const brief = readFileSync(request.promptFile, 'utf8');
   const token = /--token ([0-9a-f]{32})/.exec(brief)?.[1];
   expect(token).toBeDefined();
   const extra: string[] = ['--clean'];
   if (verdict === 'changes') {
-    const findings = path.join(start.req.cwd, 'findings.md');
+    const findings = path.join(request.cwd, 'findings.md');
     writeFileSync(findings, '1. blocker: a.txt:1 breaks on empty input. Fix: guard it.\n');
     extra.splice(0, 1, '--changes', '--findings-file', findings);
   }
   const result = await flow(
     ['report', identifier, 'verdict', '--sha', sha, '--token', token as string, ...extra],
-    start.req.cwd
+    request.cwd
   );
   expect(result.code, result.stderr).toBe(0);
 }
@@ -436,6 +442,184 @@ afterEach(() => {
 });
 
 describe('flow drain: one item from pick to closing', () => {
+  const changedSlots = ['changed worker', 'changed reviewer'];
+  it.each(['replaced', 'uncertain worker', 'uncertain reviewer', ...changedSlots, 'confirmed'])(
+    'keeps independent canonical claims across a prepared DorkOS launch (%s)',
+    async (outcome) => {
+      fleet({}, { runtimes: ['codex'] });
+      world.tracker = new FakeTracker({
+        team: ACME_TEAM,
+        user: { id: 'agent-1' },
+        items: [item('ACME-1')],
+      });
+      const leaseSecret = 'r'.repeat(43);
+      const acceptedMessageId = '01JABCDEFG1234567890ABCDEF';
+      const ids: string[] = [];
+      const released: FlowRun[] = [];
+      let leaseId = '';
+      let cancelled = 0;
+      let replacement: FlowRun | undefined;
+      world.managed = createDorkosLauncher({
+        env: {
+          DORK_HOME: dorkHome,
+          DORKOS_API_URL: 'http://localhost:4242',
+          DORKOS_API_KEY: 'api-fixture',
+          DORKOS_AGENT_TOKEN: 'agent-fixture',
+        },
+        osHome: dorkHome,
+        now: () => clock,
+        sleep: async () => {},
+        startTimeoutMs: 0,
+        fetch: async (url, init) => {
+          const op = new URL(String(url)).pathname.split('/').at(-1)!;
+          if (op === 'health') return Response.json({});
+          if (op === 'capabilities')
+            return Response.json({
+              v: 1,
+              preparedStart: { version: 1, sameChatId: true, ttlSeconds: 120 },
+            });
+          if (op === 'starts') {
+            expect(JSON.parse(String(init?.body))).toMatchObject({
+              runtime: 'codex',
+              model: 'model-x',
+            });
+            if (outcome === 'replaced')
+              await openFlowStateFile(project.dir).updateRun(runOf('ACME-1').issueId, (run) => ({
+                ...run,
+                branch: 'later-claim',
+              }));
+            leaseId = randomUUID();
+            ids.push(randomUUID());
+            return Response.json({
+              v: 1,
+              sessionId: ids.at(-1),
+              leaseId,
+              leaseSecret,
+              expiresAt: clock + 120000,
+            });
+          }
+          if (ids.includes(op))
+            return Response.json({
+              id: op,
+              runtime: 'codex',
+              account: null,
+              status: { lifecycle: 'streaming' },
+            });
+          if (op === 'cancellations') cancelled++;
+          if (op === 'releases') {
+            released.push(runOf('ACME-1'));
+            const role = ids.length === 1 ? 'worker' : 'reviewer';
+            if (outcome === 'changed ' + role) {
+              const store = openFlowStateFile(project.dir);
+              const id = randomUUID();
+              await store.updateRun(runOf('ACME-1').issueId, (run) => ({
+                ...run,
+                ...(role === 'worker' ? { sessionId: id } : {}),
+                drain: {
+                  ...run.drain!,
+                  rev: run.drain!.rev + 1,
+                  [role]: { ...run.drain![role]!, sessionId: id },
+                },
+              }));
+              replacement = runOf('ACME-1');
+            }
+          }
+          if (
+            outcome === 'uncertain worker' ||
+            (outcome === 'uncertain reviewer' && ids.length === 2)
+          )
+            throw new Error('Lost confirmation');
+          return Response.json({
+            v: 1,
+            sessionId: ids.at(-1),
+            leaseId,
+            state: op === 'cancellations' ? 'canceled' : 'released',
+            acceptedMessageId,
+          });
+        },
+      });
+      const pass = async () => {
+        const result = await tick('--host', 'dorkos');
+        expect(result.code, result.stderr).toBe(0);
+        return result.stdout;
+      };
+      const first = await pass();
+      expect(ids, first).toHaveLength(1);
+      if (outcome === 'replaced') {
+        expect(cancelled).toBe(1);
+        expect(released).toHaveLength(0);
+        expect(runOf('ACME-1').branch).toBe('later-claim');
+        return;
+      }
+      expect(released[0]).toMatchObject({
+        sessionId: ids[0],
+        status: 'queued',
+        drain: {
+          worker: { pending: true, sessionId: ids[0], launchPath: 'prepared' },
+        },
+      });
+      const worker = drainOf('ACME-1').worker;
+      if (outcome === 'changed worker') {
+        expect(runOf('ACME-1')).toEqual(replacement);
+        expect(cancelled).toBe(0);
+        expect(released).toHaveLength(1);
+        expect(first).not.toContain('claimed on');
+        expect(first).toContain('Could not attach worker session ' + ids[0]);
+        return;
+      }
+      if (outcome === 'uncertain worker') {
+        clock += 180_000;
+        expect(await pass()).toContain('pending confirmation');
+        expect(runOf('ACME-1')).toEqual(released[0]);
+        const reported = await workerPushes('ACME-1', 'first');
+        expect(await pass()).toContain('pending confirmation');
+        expect(drainOf('ACME-1')).toMatchObject({ pushedSha: reported, worker });
+        expect(released).toHaveLength(1);
+        return;
+      }
+      expect(worker).toMatchObject({ sessionId: ids[0], acceptedMessageId });
+      expect(worker?.pending).toBeUndefined();
+      const sha = await workerPushes('ACME-1', 'first');
+      const second = await pass();
+      expect(ids, second).toHaveLength(2);
+      expect(released[1].sessionId).toBe(ids[0]);
+      const reviewer = released[1].drain!.reviewer!;
+      expect(reviewer).toMatchObject({ sessionId: ids[1], pending: true, sha });
+      expect(reviewer.tokenHash).toBeTruthy();
+      expect(reviewer.cwd).toBe(reviewer.worktree);
+      if (outcome === 'changed reviewer') {
+        expect(runOf('ACME-1')).toEqual(replacement);
+        expect(cancelled).toBe(0);
+        expect(released).toHaveLength(2);
+        expect(second).not.toContain('reviewer started at');
+        expect(second).toContain('Could not attach reviewer session ' + ids[1]);
+        return;
+      }
+      if (outcome === 'uncertain reviewer') {
+        await reviewerSays('ACME-1', sha, 'clean', {
+          cwd: reviewer.cwd,
+          promptFile: path.join(reviewer.cwd, REVIEWER_BRIEF_PATH),
+        });
+        clock += 180_000;
+        expect(await pass()).toContain('pending confirmation');
+        expect(drainOf('ACME-1')).toMatchObject({ reviewedSha: sha, verdict: 'clean' });
+        expect(drainOf('ACME-1').reviewer).toEqual(reviewer);
+      } else {
+        expect(drainOf('ACME-1').reviewer).toMatchObject({
+          sessionId: ids[1],
+          acceptedMessageId,
+          sha,
+          tokenHash: reviewer.tokenHash,
+          worktree: reviewer.worktree,
+        });
+        expect(drainOf('ACME-1').reviewer?.pending).toBeUndefined();
+      }
+      expect(drainOf('ACME-1').worker).toEqual(worker);
+      expect(released).toHaveLength(2);
+      expect(JSON.stringify(project.runs())).not.toContain(leaseSecret);
+    }
+  );
+
   it('claims queued, reviews every push in a separate session, and opens and arms the PR only after a clean review at the head', async () => {
     // Purpose: the whole loop the drain exists for, with the forge fake
     // checking at every createPr and arm that a clean verdict covers the branch
@@ -1299,6 +1483,38 @@ describe('flow drain: adopt before releasing', () => {
     expect(drainOf('ACME-1').worker?.pending).toBeUndefined();
     expect(JSON.stringify(pass.json)).toContain('adopted the worker session');
   });
+
+  it.each(['prepared', 'replaced'])(
+    'leaves a worker claim %s during restart lookup untouched',
+    async (change) => {
+      fleet({}, { runtimes: ['codex'] });
+      world.script.crashNext = true;
+      await tick('--host', 'dorkos');
+      const initial = runOf('ACME-1');
+      const store = openFlowStateFile(project.dir);
+      let replacement: FlowRun | undefined;
+      world.options.findSession = async (probe) => {
+        if (probe.sessionId !== initial.sessionId) return null;
+        await store.updateRun(initial.issueId, (run) => ({
+          ...run,
+          branch: 'later-claim',
+          drain: {
+            ...run.drain!,
+            rev: run.drain!.rev + 1,
+            worker: change === 'prepared' ? { ...probe, launchPath: 'prepared' } : probe,
+          },
+        }));
+        replacement = store.read()[initial.issueId];
+        return world.log.starts[0].handle;
+      };
+      clock += 5 * 60_000;
+      const pass = await tick('--host', 'dorkos');
+      expect(pass.code, pass.stderr).toBe(0);
+      expect(replacement?.branch).toBe('later-claim');
+      expect(runOf('ACME-1')).toEqual(replacement);
+      expect(JSON.stringify(pass.json)).not.toContain('adopted the worker session');
+    }
+  );
 
   it('releases a queued claim whose session is nowhere, and parks one on DorkOS instead', async () => {
     // Purpose: not found proves the worker never started on this machine, so
