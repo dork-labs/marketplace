@@ -1784,7 +1784,7 @@ describe('bounded panel reads', () => {
     ).toThrow();
   });
   it('recognizes throttling before auth and preserves a reset from GraphQL extensions', async () => {
-    const reset = '2027-01-01T00:00:00.000Z';
+    const reset = '2099-01-01T00:00:00.000Z'; // must be in the future
     const { adapter } = build(() => ({
       successful: true,
       data: {
@@ -1907,7 +1907,7 @@ describe('panel delta safety', () => {
 describe('panel transport limits and reset headers', () => {
   afterEach(() => vi.restoreAllMocks());
   it('keeps a later mixed-case response header reset even when throttling is a later GraphQL error', async () => {
-    const reset = Date.parse('2027-01-01T00:00:00.000Z');
+    const reset = Date.parse('2099-01-01T00:00:00.000Z'); // must be in the future
     const { adapter } = build(() => ({
       successful: true,
       headers: { 'X-RateLimit-Complexity-Reset': String(reset) },
