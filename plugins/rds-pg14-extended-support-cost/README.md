@@ -1,12 +1,13 @@
 # rds-pg14-extended-support-cost
 
-From March 1, 2027, every PostgreSQL 14 database still on Amazon RDS or Aurora is enrolled in RDS Extended Support and billed per vCPU, every hour, on top of the instance. Multi-AZ standbys, read replicas and staging databases count too. The rate steps up on March 1, 2029.
+From March 1, 2027, every PostgreSQL 14 database still on Amazon RDS or Aurora is enrolled in RDS Extended Support, unless you turned it off, and billed per vCPU, every hour, on top of the instance. Multi-AZ standbys, read replicas and staging databases count too. The rate steps up on March 1, 2029.
 
 This pack has one skill, `estimating-rds-pg14-extended-support`. Ask your agent "what will PostgreSQL 14 cost us on RDS?" and it:
 
-- lists your PostgreSQL 14 databases with read-only AWS CLI calls,
+- lists your PostgreSQL 14 databases with read-only AWS CLI calls, and shows which are enrolled in Extended Support,
 - counts the vCPUs AWS will bill, reads the current rate from AWS and puts a monthly number on it,
-- lays out the upgrade path to 17 or 18, with the pre-checks and a rollback plan.
+- lays out the upgrade path to 17 or 18, with the pre-checks and a rollback plan,
+- explains what happens if you turn Extended Support off: AWS upgrades the database for you, to a version it picks, with downtime.
 
 It never upgrades a database or changes a setting without your yes, and it warns where a step has side effects.
 
